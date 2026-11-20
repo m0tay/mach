@@ -68,13 +68,13 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | vm ls [--system] | vm inspect [MACHINE] | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system migrate [--rollback] | vm ls [--system] | vm inspect [MACHINE] | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
 	}
 
-	readArgs, ok := parseReadCommand(args)
+	adminArgs, ok := parseAdminCommand(args)
 	if !ok {
 		fmt.Fprintln(stderr, usage)
 		return exitUsage
@@ -95,15 +95,17 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	request, cancel := context.WithTimeout(ctx, control.RequestTimeout)
 	defer cancel()
 	var response proto.Message
-	switch readArgs.command {
+	switch adminArgs.command {
 	case "system status":
 		response, err = api.NewSystemServiceClient(conn).Status(request, &api.StatusRequest{})
+	case "system migrate":
+		response, err = api.NewSystemServiceClient(conn).Migrate(request, &api.MigrateRequest{Rollback: adminArgs.rollback})
 	case "vm ls":
 		response, err = api.NewMachineServiceClient(conn).ListMachines(request,
-			&api.ListMachinesRequest{IncludeSystem: readArgs.system})
+			&api.ListMachinesRequest{IncludeSystem: adminArgs.system})
 	case "vm inspect":
 		response, err = api.NewMachineServiceClient(conn).GetMachine(request,
-			&api.GetMachineRequest{Name: readArgs.name})
+			&api.GetMachineRequest{Name: adminArgs.name})
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, status.Convert(err).Message())
@@ -120,40 +122,43 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			return exitFailure
 		}
 	}
-	if err := printResponse(stdout, response, readArgs.json); err != nil {
+	if err := printResponse(stdout, response, adminArgs.json); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitFailure
 	}
 	return 0
 }
 
-type readCommand struct {
-	command string
-	json    bool
-	system  bool
-	name    string
+type adminCommand struct {
+	command  string
+	json     bool
+	system   bool
+	rollback bool
+	name     string
 }
 
-func parseReadCommand(args []string) (readCommand, bool) {
+func parseAdminCommand(args []string) (adminCommand, bool) {
 	if len(args) < 2 {
-		return readCommand{}, false
+		return adminCommand{}, false
 	}
-	result := readCommand{command: args[0] + " " + args[1]}
+	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
-	case "system status", "vm ls", "vm inspect":
+	case "system status", "system migrate", "vm ls", "vm inspect":
 	default:
-		return readCommand{}, false
+		return adminCommand{}, false
 	}
 	for _, arg := range args[2:] {
 		switch {
-		case arg == "--json" && !result.json:
+		case arg == "--rollback" && result.command == "system migrate" && !result.rollback:
+			result.rollback = true
+		case arg == "--json" && result.command != "system migrate" && !result.json:
 			result.json = true
 		case arg == "--system" && !result.system && result.command == "vm ls":
 			result.system = true
 		case len(arg) > 0 && arg[0] != '-' && result.name == "" && result.command == "vm inspect":
 			result.name = arg
 		default:
-			return readCommand{}, false
+			return adminCommand{}, false
 		}
 	}
 	return result, true
@@ -170,6 +175,13 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 	switch message := response.(type) {
 	case *api.StatusResponse:
 		_, err := fmt.Fprintf(out, "machd %s (%s)\n", message.GetVersion(), message.GetState())
+		return err
+	case *api.MigrateResponse:
+		if !message.GetChanged() {
+			_, err := fmt.Fprintf(out, "Configuration already uses schema %d.\n", message.GetSchemaVersion())
+			return err
+		}
+		_, err := fmt.Fprintf(out, "Configuration uses schema %d. Backup retained at %s.\n", message.GetSchemaVersion(), message.GetBackupPath())
 		return err
 	case *api.GetMachineResponse:
 		m := message.GetMachine()

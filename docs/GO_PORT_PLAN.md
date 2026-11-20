@@ -138,13 +138,17 @@ Record Rust baselines before replacing it. Targets are acceptance criteria, not 
 
 Commit completed phases separately. Only the coordinator runs signed installs, live suites, final migration, version synchronization, release, and push operations.
 
-## Staged controller checkpoint
+## Staged controller and migration checkpoint
 
 The Rust release still owns VM lifecycle and installed CLI entry points. The Go controller can be exercised in a separate state directory with a foreground `machd` and the same Go binary invoked as `machctl`. Build `./cmd/mach`, create the two invocation symlinks in a scratch directory, and set `MACH_HOME` to copied metadata or the synthetic fixture layout described in the baseline procedure.
 
 The staged `system status`, `vm ls [--system]`, and `vm inspect [MACHINE]` commands accept `--json`. The controller checks same-user credentials on the local socket and requires unary deadlines. Its machine API exposes static metadata. Runtime state is unknown until the worker reconciliation path exists. Event sequence 1 is the controller startup event and the cursor is local to that process.
 
-Complete the Rust signed CLI capture and performance baselines on the dedicated Mac before cutover work. The next state milestone is controller-owned migration and rollback on copied metadata. Launchd activation, worker reconciliation, guest execution, and the engine integrations remain to be implemented.
+Complete the Rust signed CLI capture and performance baselines on the dedicated Mac before cutover work. The staged controller now provides `machctl system migrate` and `machctl system migrate --rollback`. During development, run them against copied metadata. Stop Rust services and VMs and avoid running the Rust CLI against the same state root during the operation. The controller serializes its own metadata operations and checks recorded Rust PIDs, but the Rust runtime has no shared migration lock.
+
+Migration writes schema 2 to `config.yaml` and retains a private timestamped copy of the source configuration. A legacy JSON source remains in place. Rollback requires matching configuration and backup digests, restores the original YAML bytes and mode or removes the generated YAML, and retains the backup. Destructive Go-only disk operations must durably create `migration-rollback-blocked` in the state root before changing a disk. Rollback refuses to proceed while that marker exists.
+
+The next implementation phase is isolated native VZ/vmnet workers. Launchd activation, worker reconciliation, guest execution, and the engine integrations remain to be implemented. Validate migration and rollback against cloned real disks on the dedicated Mac before cutover.
 
 ## Acceptance tests
 

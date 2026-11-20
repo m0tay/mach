@@ -83,6 +83,10 @@ func TestReadOnlyController(t *testing.T) {
 		{"vm inspect --json", 0, `"default_machine":true`, ""},
 		{"vm inspect missing", exitNotFound, "not found", ""},
 		{"vm ls --unknown", exitUsage, "Usage:", ""},
+		{"system migrate", 0, "Configuration uses schema 2", ""},
+		{"system migrate", 0, "Configuration already uses schema 2", ""},
+		{"system migrate --rollback", 0, "Configuration uses schema 1", ""},
+		{"system migrate --rollback", 0, "Configuration already uses schema 1", ""},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := run(ctx, "machctl", strings.Fields(tc.args), &stdout, &stderr)
@@ -102,6 +106,34 @@ func TestReadOnlyController(t *testing.T) {
 	}
 	defer conn.Close()
 	client := api.NewSystemServiceClient(conn)
+	type migrationCall struct {
+		response *api.MigrateResponse
+		err      error
+	}
+	calls := make(chan migrationCall, 4)
+	for range cap(calls) {
+		go func() {
+			response, err := client.Migrate(ctx, &api.MigrateRequest{})
+			calls <- migrationCall{response, err}
+		}()
+	}
+	changes := 0
+	for range cap(calls) {
+		result := <-calls
+		if result.err != nil || result.response.GetSchemaVersion() != 2 {
+			t.Fatalf("concurrent migration: %v, %v", result.response, result.err)
+		}
+		if result.response.GetChanged() {
+			changes++
+		}
+	}
+	if changes != 1 {
+		t.Fatalf("expected one concurrent request to commit migration, got %d", changes)
+	}
+	if _, err := client.Migrate(ctx, &api.MigrateRequest{Rollback: true}); err != nil {
+		t.Fatal(err)
+	}
+
 	noDeadline, stop := context.WithCancel(context.Background())
 	defer stop()
 	if _, err := client.Status(noDeadline, &api.StatusRequest{}); status.Code(err) != codes.InvalidArgument {

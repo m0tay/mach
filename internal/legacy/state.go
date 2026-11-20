@@ -16,6 +16,7 @@ import (
 )
 
 type Config struct {
+	DataDir        string `json:"data_dir" yaml:"data_dir"`
 	DefaultMachine string `json:"default_machine" yaml:"default_machine"`
 	MachinesDir    string `json:"machines_dir" yaml:"machines_dir"`
 }
@@ -66,7 +67,7 @@ type State struct {
 // invalid descriptor is reported so callers cannot mistake an incomplete
 // inventory for an empty one.
 func Load(root string) (State, error) {
-	state := State{Config: Config{MachinesDir: filepath.Join(root, "machines")}}
+	state := State{Config: Config{DataDir: root, MachinesDir: filepath.Join(root, "machines")}}
 	if err := readMetadata(root, "config", &state.Config); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return State{}, err
 	}

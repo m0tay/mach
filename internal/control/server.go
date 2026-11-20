@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -27,8 +28,9 @@ type server struct {
 	api.UnimplementedSystemServiceServer
 	api.UnimplementedMachineServiceServer
 	api.UnimplementedEngineServiceServer
-	root      string
-	startedAt *timestamppb.Timestamp
+	metadataMu sync.RWMutex
+	root       string
+	startedAt  *timestamppb.Timestamp
 }
 
 func Serve(ctx context.Context, root string) error {
@@ -132,7 +134,25 @@ func (s *server) GetMachine(_ context.Context, req *api.GetMachineRequest) (*api
 	return nil, status.Errorf(codes.NotFound, "machine %q not found", name)
 }
 
+func (s *server) Migrate(ctx context.Context, req *api.MigrateRequest) (*api.MigrateResponse, error) {
+	s.metadataMu.Lock()
+	defer s.metadataMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	result, err := migrateMetadata(s.root, req.GetRollback())
+	if errors.Is(err, errMigrationConflict) {
+		return nil, status.Error(codes.Aborted, err.Error())
+	}
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	return &api.MigrateResponse{SchemaVersion: result.schema, BackupPath: result.backup, Changed: result.changed}, nil
+}
+
 func (s *server) load() (legacy.State, error) {
+	s.metadataMu.RLock()
+	defer s.metadataMu.RUnlock()
 	state, err := legacy.Load(s.root)
 	if err != nil {
 		return legacy.State{}, status.Error(codes.FailedPrecondition, err.Error())

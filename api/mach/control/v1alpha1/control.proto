@@ -8,6 +8,7 @@ import "google/protobuf/timestamp.proto";
 
 service SystemService {
   rpc Status(StatusRequest) returns (StatusResponse);
+  rpc Migrate(MigrateRequest) returns (MigrateResponse);
   rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse);
 }
 
@@ -26,6 +27,16 @@ service EngineService {
   rpc ListEngines(ListEnginesRequest) returns (ListEnginesResponse);
   rpc GetEngine(GetEngineRequest) returns (GetEngineResponse);
   rpc SetEngineState(SetEngineStateRequest) returns (SetEngineStateResponse);
+}
+
+message MigrateRequest {
+  bool rollback = 1;
+}
+
+message MigrateResponse {
+  uint32 schema_version = 1;
+  string backup_path = 2;
+  bool changed = 3;
 }
 
 message StatusRequest {}
