@@ -150,6 +150,10 @@ Migration writes schema 2 to `config.yaml` and retains a private timestamped cop
 
 The isolated native worker phase has started. The staged Go `machctl system doctor [--json]` launches a short-lived subprocess that loads the Objective-C runtime and Virtualization.framework, checks host support, and reports CPU and memory limits. The worker can also build and validate an EFI configuration using an aligned raw disk attached read-only and one Virtio socket device. On the dedicated Mac, build the staged binary with `go build -trimpath -o /path/to/scratch/machd ./cmd/mach`, sign it with `codesign --force --entitlements entitlements.plist --sign - /path/to/scratch/machd`, and run `/path/to/scratch/machd worker-validate /path/to/copied/disk.raw 2 2048`. Verify the copied disk hash before and after the command. Run the same signed binary with `worker-boot` in place of `worker-validate` to exercise Virtualization.framework start and forced stop callbacks. This smoke test measures the hypervisor lifecycle and uses a read-only disk attachment. Linux userspace readiness and graceful shutdown require the guest agent and a writable fixture. Signed execution and vmnet integration are still pending. Launchd activation, worker reconciliation, guest execution, and the engine integrations remain to be implemented. Validate migration and rollback against cloned real disks on the dedicated Mac before cutover.
 
+## Staged guest agent
+
+Build the static Linux arm64 agent with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o mach-agent ./cmd/mach-agent`. In a test guest, invoke it with `--machine-id ID --user USER`. It listens on Virtio socket port 10240 and accepts the host CID. Health and non-TTY command streams can be exercised locally through the gRPC integration tests. A signed worker still needs to connect the host side to the guest port. The remaining stream work includes terminal allocation and resize, signals, file transfer, socket relay, and shutdown.
+
 ## Acceptance tests
 
 - Golden tests for CLI parsing/output/exit codes, JSON output, completion, and old YAML fixtures.

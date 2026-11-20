@@ -1,0 +1,87 @@
+// Package guest implements the Linux side of the Mach guest protocol.
+package guest
+
+import (
+	"context"
+	"errors"
+	"net"
+	"time"
+
+	api "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
+	"github.com/m0tay/mach/internal/version"
+	"github.com/mdlayher/vsock"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+const Port = 10240
+
+const (
+	maxMessage = 4 << 20
+	maxChunk   = 64 << 10
+	maxExec    = 32
+)
+
+type Agent struct {
+	api.UnimplementedGuestServiceServer
+	machineID   string
+	defaultUser string
+	started     time.Time
+	executions  chan struct{}
+}
+
+func Listen(ctx context.Context, port uint32, machineID, defaultUser string) error {
+	listener, err := vsock.Listen(port, nil)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	return serve(ctx, hostListener{listener}, machineID, defaultUser)
+}
+
+func serve(ctx context.Context, listener net.Listener, machineID, defaultUser string) error {
+	server := grpc.NewServer(
+		grpc.MaxRecvMsgSize(maxMessage), grpc.MaxSendMsgSize(maxMessage),
+		grpc.MaxConcurrentStreams(maxExec), grpc.UnaryInterceptor(requireDeadline),
+	)
+	api.RegisterGuestServiceServer(server, &Agent{
+		machineID: machineID, defaultUser: defaultUser, started: time.Now(), executions: make(chan struct{}, maxExec),
+	})
+	stop := context.AfterFunc(ctx, server.Stop)
+	defer stop()
+	if err := server.Serve(listener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+		return err
+	}
+	return nil
+}
+
+func requireDeadline(ctx context.Context, request any, _ *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, status.Error(codes.InvalidArgument, "unary RPC requires a deadline")
+	}
+	return handle(ctx, request)
+}
+
+func (a *Agent) Health(context.Context, *api.HealthRequest) (*api.HealthResponse, error) {
+	return &api.HealthResponse{
+		Version: version.Version, MachineId: a.machineID, UptimeSeconds: uint64(time.Since(a.started) / time.Second),
+	}, nil
+}
+
+type hostListener struct {
+	net.Listener
+}
+
+func (l hostListener) Accept() (net.Conn, error) {
+	for {
+		conn, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		if peer, ok := conn.RemoteAddr().(*vsock.Addr); ok && peer.ContextID == vsock.Host {
+			return conn, nil
+		}
+		conn.Close()
+	}
+}

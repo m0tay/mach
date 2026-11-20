@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/m0tay/mach/internal/version"
 )
@@ -12,6 +17,11 @@ func main() {
 		fmt.Printf("mach-agent %s\n", version.Version)
 		return
 	}
-	fmt.Fprintln(os.Stderr, "guest agent transport is not implemented yet")
-	os.Exit(5)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := serveGuest(ctx, os.Args[1:], os.Stderr)
+	stop()
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(5)
+	}
 }
