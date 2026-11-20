@@ -107,26 +107,44 @@ func startCommand(cmd *exec.Cmd, start *api.ExecStart, stream grpc.BidiStreaming
 }
 
 func receiveInput(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse], input *os.File, terminal bool, process *os.Process) error {
+	stdinEnded := false
+	endStdin := func() error {
+		if stdinEnded {
+			return nil
+		}
+		stdinEnded = true
+		if terminal {
+			return sendTerminalEOF(input)
+		}
+		input.Close()
+		return nil
+	}
 	for {
 		request, err := stream.Recv()
 		if err == io.EOF {
-			if terminal {
-				return sendTerminalEOF(input)
-			}
-			input.Close()
-			return nil
+			return endStdin()
 		}
 		if err != nil {
 			return err
 		}
 		switch payload := request.GetPayload().(type) {
 		case *api.ExecRequest_Stdin:
+			if stdinEnded {
+				return status.Error(codes.InvalidArgument, "stdin is already closed")
+			}
 			if len(payload.Stdin) > maxChunk {
 				return status.Error(codes.InvalidArgument, "stdin chunks must be at most 64 KiB")
 			}
 			if _, err := input.Write(payload.Stdin); err != nil &&
 				!errors.Is(err, syscall.EPIPE) && !errors.Is(err, syscall.EIO) && !errors.Is(err, os.ErrClosed) {
 				return status.Error(codes.Internal, err.Error())
+			}
+		case *api.ExecRequest_StdinEof:
+			if !payload.StdinEof {
+				return status.Error(codes.InvalidArgument, "stdin_eof must be true")
+			}
+			if err := endStdin(); err != nil {
+				return err
 			}
 		case *api.ExecRequest_Resize:
 			if !terminal || payload.Resize == nil {

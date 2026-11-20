@@ -324,6 +324,7 @@ type ExecRequest struct {
 	//	*ExecRequest_Stdin
 	//	*ExecRequest_Resize
 	//	*ExecRequest_Signal
+	//	*ExecRequest_StdinEof
 	Payload       isExecRequest_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -402,6 +403,15 @@ func (x *ExecRequest) GetSignal() ExecSignal {
 	return ExecSignal_EXEC_SIGNAL_UNSPECIFIED
 }
 
+func (x *ExecRequest) GetStdinEof() bool {
+	if x != nil {
+		if x, ok := x.Payload.(*ExecRequest_StdinEof); ok {
+			return x.StdinEof
+		}
+	}
+	return false
+}
+
 type isExecRequest_Payload interface {
 	isExecRequest_Payload()
 }
@@ -422,6 +432,10 @@ type ExecRequest_Signal struct {
 	Signal ExecSignal `protobuf:"varint,4,opt,name=signal,proto3,enum=mach.guest.v1alpha1.ExecSignal,oneof"`
 }
 
+type ExecRequest_StdinEof struct {
+	StdinEof bool `protobuf:"varint,5,opt,name=stdin_eof,json=stdinEof,proto3,oneof"`
+}
+
 func (*ExecRequest_Start) isExecRequest_Payload() {}
 
 func (*ExecRequest_Stdin) isExecRequest_Payload() {}
@@ -429,6 +443,8 @@ func (*ExecRequest_Stdin) isExecRequest_Payload() {}
 func (*ExecRequest_Resize) isExecRequest_Payload() {}
 
 func (*ExecRequest_Signal) isExecRequest_Payload() {}
+
+func (*ExecRequest_StdinEof) isExecRequest_Payload() {}
 
 type ExecResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1085,12 +1101,13 @@ const file_mach_guest_v1alpha1_guest_proto_rawDesc = "" +
 	"\acolumns\x18\a \x01(\rR\acolumns\">\n" +
 	"\x0eTerminalResize\x12\x12\n" +
 	"\x04rows\x18\x01 \x01(\rR\x04rows\x12\x18\n" +
-	"\acolumns\x18\x02 \x01(\rR\acolumns\"\xe2\x01\n" +
+	"\acolumns\x18\x02 \x01(\rR\acolumns\"\x81\x02\n" +
 	"\vExecRequest\x126\n" +
 	"\x05start\x18\x01 \x01(\v2\x1e.mach.guest.v1alpha1.ExecStartH\x00R\x05start\x12\x16\n" +
 	"\x05stdin\x18\x02 \x01(\fH\x00R\x05stdin\x12=\n" +
 	"\x06resize\x18\x03 \x01(\v2#.mach.guest.v1alpha1.TerminalResizeH\x00R\x06resize\x129\n" +
-	"\x06signal\x18\x04 \x01(\x0e2\x1f.mach.guest.v1alpha1.ExecSignalH\x00R\x06signalB\t\n" +
+	"\x06signal\x18\x04 \x01(\x0e2\x1f.mach.guest.v1alpha1.ExecSignalH\x00R\x06signal\x12\x1d\n" +
+	"\tstdin_eof\x18\x05 \x01(\bH\x00R\bstdinEofB\t\n" +
 	"\apayload\"\x84\x01\n" +
 	"\fExecResponse\x12\x18\n" +
 	"\x06stdout\x18\x01 \x01(\fH\x00R\x06stdout\x12\x18\n" +
@@ -1202,6 +1219,7 @@ func file_mach_guest_v1alpha1_guest_proto_init() {
 		(*ExecRequest_Stdin)(nil),
 		(*ExecRequest_Resize)(nil),
 		(*ExecRequest_Signal)(nil),
+		(*ExecRequest_StdinEof)(nil),
 	}
 	file_mach_guest_v1alpha1_guest_proto_msgTypes[5].OneofWrappers = []any{
 		(*ExecResponse_Stdout)(nil),

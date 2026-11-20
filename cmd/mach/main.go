@@ -38,8 +38,12 @@ func init() {
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, filepath.Base(os.Args[0]), os.Args[1:], os.Stdout, os.Stderr)
+	name := filepath.Base(os.Args[0])
+	ctx, stop := context.Background(), func() {}
+	if name == "machd" || name == "machctl" {
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	}
+	code := run(ctx, name, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
@@ -94,8 +98,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 			fmt.Fprintln(stdout, "Usage: mach [-m MACHINE] [-u USER] [-C DIRECTORY] [-e KEY[=VALUE]] [--] [COMMAND...]")
 			return 0
 		}
-		fmt.Fprintln(stderr, "guest execution is unavailable in this Go build")
-		return exitUnavailable
+		return runPortal(ctx, args, os.Stdin, stdout, stderr)
 	}
 }
 

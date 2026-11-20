@@ -22,6 +22,61 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ExecSignal int32
+
+const (
+	ExecSignal_EXEC_SIGNAL_UNSPECIFIED ExecSignal = 0
+	ExecSignal_EXEC_SIGNAL_INTERRUPT   ExecSignal = 1
+	ExecSignal_EXEC_SIGNAL_TERMINATE   ExecSignal = 2
+	ExecSignal_EXEC_SIGNAL_HANGUP      ExecSignal = 3
+	ExecSignal_EXEC_SIGNAL_QUIT        ExecSignal = 4
+)
+
+// Enum value maps for ExecSignal.
+var (
+	ExecSignal_name = map[int32]string{
+		0: "EXEC_SIGNAL_UNSPECIFIED",
+		1: "EXEC_SIGNAL_INTERRUPT",
+		2: "EXEC_SIGNAL_TERMINATE",
+		3: "EXEC_SIGNAL_HANGUP",
+		4: "EXEC_SIGNAL_QUIT",
+	}
+	ExecSignal_value = map[string]int32{
+		"EXEC_SIGNAL_UNSPECIFIED": 0,
+		"EXEC_SIGNAL_INTERRUPT":   1,
+		"EXEC_SIGNAL_TERMINATE":   2,
+		"EXEC_SIGNAL_HANGUP":      3,
+		"EXEC_SIGNAL_QUIT":        4,
+	}
+)
+
+func (x ExecSignal) Enum() *ExecSignal {
+	p := new(ExecSignal)
+	*p = x
+	return p
+}
+
+func (x ExecSignal) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ExecSignal) Descriptor() protoreflect.EnumDescriptor {
+	return file_mach_control_v1alpha1_control_proto_enumTypes[0].Descriptor()
+}
+
+func (ExecSignal) Type() protoreflect.EnumType {
+	return &file_mach_control_v1alpha1_control_proto_enumTypes[0]
+}
+
+func (x ExecSignal) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ExecSignal.Descriptor instead.
+func (ExecSignal) EnumDescriptor() ([]byte, []int) {
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{0}
+}
+
 type DoctorRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1501,6 +1556,8 @@ type ExecRequest struct {
 	//	*ExecRequest_Start
 	//	*ExecRequest_Stdin
 	//	*ExecRequest_Resize
+	//	*ExecRequest_Signal
+	//	*ExecRequest_StdinEof
 	Payload       isExecRequest_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1570,6 +1627,24 @@ func (x *ExecRequest) GetResize() *TerminalResize {
 	return nil
 }
 
+func (x *ExecRequest) GetSignal() ExecSignal {
+	if x != nil {
+		if x, ok := x.Payload.(*ExecRequest_Signal); ok {
+			return x.Signal
+		}
+	}
+	return ExecSignal_EXEC_SIGNAL_UNSPECIFIED
+}
+
+func (x *ExecRequest) GetStdinEof() bool {
+	if x != nil {
+		if x, ok := x.Payload.(*ExecRequest_StdinEof); ok {
+			return x.StdinEof
+		}
+	}
+	return false
+}
+
 type isExecRequest_Payload interface {
 	isExecRequest_Payload()
 }
@@ -1586,11 +1661,23 @@ type ExecRequest_Resize struct {
 	Resize *TerminalResize `protobuf:"bytes,3,opt,name=resize,proto3,oneof"`
 }
 
+type ExecRequest_Signal struct {
+	Signal ExecSignal `protobuf:"varint,4,opt,name=signal,proto3,enum=mach.control.v1alpha1.ExecSignal,oneof"`
+}
+
+type ExecRequest_StdinEof struct {
+	StdinEof bool `protobuf:"varint,5,opt,name=stdin_eof,json=stdinEof,proto3,oneof"`
+}
+
 func (*ExecRequest_Start) isExecRequest_Payload() {}
 
 func (*ExecRequest_Stdin) isExecRequest_Payload() {}
 
 func (*ExecRequest_Resize) isExecRequest_Payload() {}
+
+func (*ExecRequest_Signal) isExecRequest_Payload() {}
+
+func (*ExecRequest_StdinEof) isExecRequest_Payload() {}
 
 type ExecResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2167,11 +2254,13 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\acolumns\x18\b \x01(\rR\acolumns\">\n" +
 	"\x0eTerminalResize\x12\x12\n" +
 	"\x04rows\x18\x01 \x01(\rR\x04rows\x12\x18\n" +
-	"\acolumns\x18\x02 \x01(\rR\acolumns\"\xab\x01\n" +
+	"\acolumns\x18\x02 \x01(\rR\acolumns\"\x87\x02\n" +
 	"\vExecRequest\x128\n" +
 	"\x05start\x18\x01 \x01(\v2 .mach.control.v1alpha1.ExecStartH\x00R\x05start\x12\x16\n" +
 	"\x05stdin\x18\x02 \x01(\fH\x00R\x05stdin\x12?\n" +
-	"\x06resize\x18\x03 \x01(\v2%.mach.control.v1alpha1.TerminalResizeH\x00R\x06resizeB\t\n" +
+	"\x06resize\x18\x03 \x01(\v2%.mach.control.v1alpha1.TerminalResizeH\x00R\x06resize\x12;\n" +
+	"\x06signal\x18\x04 \x01(\x0e2!.mach.control.v1alpha1.ExecSignalH\x00R\x06signal\x12\x1d\n" +
+	"\tstdin_eof\x18\x05 \x01(\bH\x00R\bstdinEofB\t\n" +
 	"\apayload\"\x84\x01\n" +
 	"\fExecResponse\x12\x18\n" +
 	"\x06stdout\x18\x01 \x01(\fH\x00R\x06stdout\x12\x18\n" +
@@ -2202,7 +2291,14 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
 	"\rdesired_state\x18\x02 \x01(\tR\fdesiredState\"X\n" +
 	"\x16SetEngineStateResponse\x12>\n" +
-	"\toperation\x18\x01 \x01(\v2 .mach.control.v1alpha1.OperationR\toperation2\xff\x02\n" +
+	"\toperation\x18\x01 \x01(\v2 .mach.control.v1alpha1.OperationR\toperation*\x8d\x01\n" +
+	"\n" +
+	"ExecSignal\x12\x1b\n" +
+	"\x17EXEC_SIGNAL_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15EXEC_SIGNAL_INTERRUPT\x10\x01\x12\x19\n" +
+	"\x15EXEC_SIGNAL_TERMINATE\x10\x02\x12\x16\n" +
+	"\x12EXEC_SIGNAL_HANGUP\x10\x03\x12\x14\n" +
+	"\x10EXEC_SIGNAL_QUIT\x10\x042\xff\x02\n" +
 	"\rSystemService\x12U\n" +
 	"\x06Status\x12$.mach.control.v1alpha1.StatusRequest\x1a%.mach.control.v1alpha1.StatusResponse\x12U\n" +
 	"\x06Doctor\x12$.mach.control.v1alpha1.DoctorRequest\x1a%.mach.control.v1alpha1.DoctorResponse\x12X\n" +
@@ -2235,95 +2331,98 @@ func file_mach_control_v1alpha1_control_proto_rawDescGZIP() []byte {
 	return file_mach_control_v1alpha1_control_proto_rawDescData
 }
 
+var file_mach_control_v1alpha1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_mach_control_v1alpha1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_mach_control_v1alpha1_control_proto_goTypes = []any{
-	(*DoctorRequest)(nil),             // 0: mach.control.v1alpha1.DoctorRequest
-	(*DoctorResponse)(nil),            // 1: mach.control.v1alpha1.DoctorResponse
-	(*MigrateRequest)(nil),            // 2: mach.control.v1alpha1.MigrateRequest
-	(*MigrateResponse)(nil),           // 3: mach.control.v1alpha1.MigrateResponse
-	(*StatusRequest)(nil),             // 4: mach.control.v1alpha1.StatusRequest
-	(*StatusResponse)(nil),            // 5: mach.control.v1alpha1.StatusResponse
-	(*WatchEventsRequest)(nil),        // 6: mach.control.v1alpha1.WatchEventsRequest
-	(*WatchEventsResponse)(nil),       // 7: mach.control.v1alpha1.WatchEventsResponse
-	(*Machine)(nil),                   // 8: mach.control.v1alpha1.Machine
-	(*ListMachinesRequest)(nil),       // 9: mach.control.v1alpha1.ListMachinesRequest
-	(*ListMachinesResponse)(nil),      // 10: mach.control.v1alpha1.ListMachinesResponse
-	(*GetMachineRequest)(nil),         // 11: mach.control.v1alpha1.GetMachineRequest
-	(*GetMachineResponse)(nil),        // 12: mach.control.v1alpha1.GetMachineResponse
-	(*CreateMachineRequest)(nil),      // 13: mach.control.v1alpha1.CreateMachineRequest
-	(*CreateMachineResponse)(nil),     // 14: mach.control.v1alpha1.CreateMachineResponse
-	(*StartMachineRequest)(nil),       // 15: mach.control.v1alpha1.StartMachineRequest
-	(*StartMachineResponse)(nil),      // 16: mach.control.v1alpha1.StartMachineResponse
-	(*StopMachineRequest)(nil),        // 17: mach.control.v1alpha1.StopMachineRequest
-	(*StopMachineResponse)(nil),       // 18: mach.control.v1alpha1.StopMachineResponse
-	(*DeleteMachineRequest)(nil),      // 19: mach.control.v1alpha1.DeleteMachineRequest
-	(*DeleteMachineResponse)(nil),     // 20: mach.control.v1alpha1.DeleteMachineResponse
-	(*SetDefaultMachineRequest)(nil),  // 21: mach.control.v1alpha1.SetDefaultMachineRequest
-	(*SetDefaultMachineResponse)(nil), // 22: mach.control.v1alpha1.SetDefaultMachineResponse
-	(*Operation)(nil),                 // 23: mach.control.v1alpha1.Operation
-	(*ExecStart)(nil),                 // 24: mach.control.v1alpha1.ExecStart
-	(*TerminalResize)(nil),            // 25: mach.control.v1alpha1.TerminalResize
-	(*ExecRequest)(nil),               // 26: mach.control.v1alpha1.ExecRequest
-	(*ExecResponse)(nil),              // 27: mach.control.v1alpha1.ExecResponse
-	(*Engine)(nil),                    // 28: mach.control.v1alpha1.Engine
-	(*ListEnginesResponse)(nil),       // 29: mach.control.v1alpha1.ListEnginesResponse
-	(*ListEnginesRequest)(nil),        // 30: mach.control.v1alpha1.ListEnginesRequest
-	(*GetEngineRequest)(nil),          // 31: mach.control.v1alpha1.GetEngineRequest
-	(*GetEngineResponse)(nil),         // 32: mach.control.v1alpha1.GetEngineResponse
-	(*SetEngineStateRequest)(nil),     // 33: mach.control.v1alpha1.SetEngineStateRequest
-	(*SetEngineStateResponse)(nil),    // 34: mach.control.v1alpha1.SetEngineStateResponse
-	(*timestamppb.Timestamp)(nil),     // 35: google.protobuf.Timestamp
+	(ExecSignal)(0),                   // 0: mach.control.v1alpha1.ExecSignal
+	(*DoctorRequest)(nil),             // 1: mach.control.v1alpha1.DoctorRequest
+	(*DoctorResponse)(nil),            // 2: mach.control.v1alpha1.DoctorResponse
+	(*MigrateRequest)(nil),            // 3: mach.control.v1alpha1.MigrateRequest
+	(*MigrateResponse)(nil),           // 4: mach.control.v1alpha1.MigrateResponse
+	(*StatusRequest)(nil),             // 5: mach.control.v1alpha1.StatusRequest
+	(*StatusResponse)(nil),            // 6: mach.control.v1alpha1.StatusResponse
+	(*WatchEventsRequest)(nil),        // 7: mach.control.v1alpha1.WatchEventsRequest
+	(*WatchEventsResponse)(nil),       // 8: mach.control.v1alpha1.WatchEventsResponse
+	(*Machine)(nil),                   // 9: mach.control.v1alpha1.Machine
+	(*ListMachinesRequest)(nil),       // 10: mach.control.v1alpha1.ListMachinesRequest
+	(*ListMachinesResponse)(nil),      // 11: mach.control.v1alpha1.ListMachinesResponse
+	(*GetMachineRequest)(nil),         // 12: mach.control.v1alpha1.GetMachineRequest
+	(*GetMachineResponse)(nil),        // 13: mach.control.v1alpha1.GetMachineResponse
+	(*CreateMachineRequest)(nil),      // 14: mach.control.v1alpha1.CreateMachineRequest
+	(*CreateMachineResponse)(nil),     // 15: mach.control.v1alpha1.CreateMachineResponse
+	(*StartMachineRequest)(nil),       // 16: mach.control.v1alpha1.StartMachineRequest
+	(*StartMachineResponse)(nil),      // 17: mach.control.v1alpha1.StartMachineResponse
+	(*StopMachineRequest)(nil),        // 18: mach.control.v1alpha1.StopMachineRequest
+	(*StopMachineResponse)(nil),       // 19: mach.control.v1alpha1.StopMachineResponse
+	(*DeleteMachineRequest)(nil),      // 20: mach.control.v1alpha1.DeleteMachineRequest
+	(*DeleteMachineResponse)(nil),     // 21: mach.control.v1alpha1.DeleteMachineResponse
+	(*SetDefaultMachineRequest)(nil),  // 22: mach.control.v1alpha1.SetDefaultMachineRequest
+	(*SetDefaultMachineResponse)(nil), // 23: mach.control.v1alpha1.SetDefaultMachineResponse
+	(*Operation)(nil),                 // 24: mach.control.v1alpha1.Operation
+	(*ExecStart)(nil),                 // 25: mach.control.v1alpha1.ExecStart
+	(*TerminalResize)(nil),            // 26: mach.control.v1alpha1.TerminalResize
+	(*ExecRequest)(nil),               // 27: mach.control.v1alpha1.ExecRequest
+	(*ExecResponse)(nil),              // 28: mach.control.v1alpha1.ExecResponse
+	(*Engine)(nil),                    // 29: mach.control.v1alpha1.Engine
+	(*ListEnginesResponse)(nil),       // 30: mach.control.v1alpha1.ListEnginesResponse
+	(*ListEnginesRequest)(nil),        // 31: mach.control.v1alpha1.ListEnginesRequest
+	(*GetEngineRequest)(nil),          // 32: mach.control.v1alpha1.GetEngineRequest
+	(*GetEngineResponse)(nil),         // 33: mach.control.v1alpha1.GetEngineResponse
+	(*SetEngineStateRequest)(nil),     // 34: mach.control.v1alpha1.SetEngineStateRequest
+	(*SetEngineStateResponse)(nil),    // 35: mach.control.v1alpha1.SetEngineStateResponse
+	(*timestamppb.Timestamp)(nil),     // 36: google.protobuf.Timestamp
 }
 var file_mach_control_v1alpha1_control_proto_depIdxs = []int32{
-	35, // 0: mach.control.v1alpha1.StatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	35, // 1: mach.control.v1alpha1.WatchEventsResponse.occurred_at:type_name -> google.protobuf.Timestamp
-	8,  // 2: mach.control.v1alpha1.ListMachinesResponse.machines:type_name -> mach.control.v1alpha1.Machine
-	8,  // 3: mach.control.v1alpha1.GetMachineResponse.machine:type_name -> mach.control.v1alpha1.Machine
-	23, // 4: mach.control.v1alpha1.CreateMachineResponse.operation:type_name -> mach.control.v1alpha1.Operation
-	23, // 5: mach.control.v1alpha1.StartMachineResponse.operation:type_name -> mach.control.v1alpha1.Operation
-	23, // 6: mach.control.v1alpha1.StopMachineResponse.operation:type_name -> mach.control.v1alpha1.Operation
-	23, // 7: mach.control.v1alpha1.DeleteMachineResponse.operation:type_name -> mach.control.v1alpha1.Operation
-	8,  // 8: mach.control.v1alpha1.SetDefaultMachineResponse.machine:type_name -> mach.control.v1alpha1.Machine
-	24, // 9: mach.control.v1alpha1.ExecRequest.start:type_name -> mach.control.v1alpha1.ExecStart
-	25, // 10: mach.control.v1alpha1.ExecRequest.resize:type_name -> mach.control.v1alpha1.TerminalResize
-	28, // 11: mach.control.v1alpha1.ListEnginesResponse.engines:type_name -> mach.control.v1alpha1.Engine
-	28, // 12: mach.control.v1alpha1.GetEngineResponse.engine:type_name -> mach.control.v1alpha1.Engine
-	23, // 13: mach.control.v1alpha1.SetEngineStateResponse.operation:type_name -> mach.control.v1alpha1.Operation
-	4,  // 14: mach.control.v1alpha1.SystemService.Status:input_type -> mach.control.v1alpha1.StatusRequest
-	0,  // 15: mach.control.v1alpha1.SystemService.Doctor:input_type -> mach.control.v1alpha1.DoctorRequest
-	2,  // 16: mach.control.v1alpha1.SystemService.Migrate:input_type -> mach.control.v1alpha1.MigrateRequest
-	6,  // 17: mach.control.v1alpha1.SystemService.WatchEvents:input_type -> mach.control.v1alpha1.WatchEventsRequest
-	9,  // 18: mach.control.v1alpha1.MachineService.ListMachines:input_type -> mach.control.v1alpha1.ListMachinesRequest
-	11, // 19: mach.control.v1alpha1.MachineService.GetMachine:input_type -> mach.control.v1alpha1.GetMachineRequest
-	13, // 20: mach.control.v1alpha1.MachineService.CreateMachine:input_type -> mach.control.v1alpha1.CreateMachineRequest
-	15, // 21: mach.control.v1alpha1.MachineService.StartMachine:input_type -> mach.control.v1alpha1.StartMachineRequest
-	17, // 22: mach.control.v1alpha1.MachineService.StopMachine:input_type -> mach.control.v1alpha1.StopMachineRequest
-	19, // 23: mach.control.v1alpha1.MachineService.DeleteMachine:input_type -> mach.control.v1alpha1.DeleteMachineRequest
-	21, // 24: mach.control.v1alpha1.MachineService.SetDefaultMachine:input_type -> mach.control.v1alpha1.SetDefaultMachineRequest
-	26, // 25: mach.control.v1alpha1.MachineService.Exec:input_type -> mach.control.v1alpha1.ExecRequest
-	30, // 26: mach.control.v1alpha1.EngineService.ListEngines:input_type -> mach.control.v1alpha1.ListEnginesRequest
-	31, // 27: mach.control.v1alpha1.EngineService.GetEngine:input_type -> mach.control.v1alpha1.GetEngineRequest
-	33, // 28: mach.control.v1alpha1.EngineService.SetEngineState:input_type -> mach.control.v1alpha1.SetEngineStateRequest
-	5,  // 29: mach.control.v1alpha1.SystemService.Status:output_type -> mach.control.v1alpha1.StatusResponse
-	1,  // 30: mach.control.v1alpha1.SystemService.Doctor:output_type -> mach.control.v1alpha1.DoctorResponse
-	3,  // 31: mach.control.v1alpha1.SystemService.Migrate:output_type -> mach.control.v1alpha1.MigrateResponse
-	7,  // 32: mach.control.v1alpha1.SystemService.WatchEvents:output_type -> mach.control.v1alpha1.WatchEventsResponse
-	10, // 33: mach.control.v1alpha1.MachineService.ListMachines:output_type -> mach.control.v1alpha1.ListMachinesResponse
-	12, // 34: mach.control.v1alpha1.MachineService.GetMachine:output_type -> mach.control.v1alpha1.GetMachineResponse
-	14, // 35: mach.control.v1alpha1.MachineService.CreateMachine:output_type -> mach.control.v1alpha1.CreateMachineResponse
-	16, // 36: mach.control.v1alpha1.MachineService.StartMachine:output_type -> mach.control.v1alpha1.StartMachineResponse
-	18, // 37: mach.control.v1alpha1.MachineService.StopMachine:output_type -> mach.control.v1alpha1.StopMachineResponse
-	20, // 38: mach.control.v1alpha1.MachineService.DeleteMachine:output_type -> mach.control.v1alpha1.DeleteMachineResponse
-	22, // 39: mach.control.v1alpha1.MachineService.SetDefaultMachine:output_type -> mach.control.v1alpha1.SetDefaultMachineResponse
-	27, // 40: mach.control.v1alpha1.MachineService.Exec:output_type -> mach.control.v1alpha1.ExecResponse
-	29, // 41: mach.control.v1alpha1.EngineService.ListEngines:output_type -> mach.control.v1alpha1.ListEnginesResponse
-	32, // 42: mach.control.v1alpha1.EngineService.GetEngine:output_type -> mach.control.v1alpha1.GetEngineResponse
-	34, // 43: mach.control.v1alpha1.EngineService.SetEngineState:output_type -> mach.control.v1alpha1.SetEngineStateResponse
-	29, // [29:44] is the sub-list for method output_type
-	14, // [14:29] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	36, // 0: mach.control.v1alpha1.StatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	36, // 1: mach.control.v1alpha1.WatchEventsResponse.occurred_at:type_name -> google.protobuf.Timestamp
+	9,  // 2: mach.control.v1alpha1.ListMachinesResponse.machines:type_name -> mach.control.v1alpha1.Machine
+	9,  // 3: mach.control.v1alpha1.GetMachineResponse.machine:type_name -> mach.control.v1alpha1.Machine
+	24, // 4: mach.control.v1alpha1.CreateMachineResponse.operation:type_name -> mach.control.v1alpha1.Operation
+	24, // 5: mach.control.v1alpha1.StartMachineResponse.operation:type_name -> mach.control.v1alpha1.Operation
+	24, // 6: mach.control.v1alpha1.StopMachineResponse.operation:type_name -> mach.control.v1alpha1.Operation
+	24, // 7: mach.control.v1alpha1.DeleteMachineResponse.operation:type_name -> mach.control.v1alpha1.Operation
+	9,  // 8: mach.control.v1alpha1.SetDefaultMachineResponse.machine:type_name -> mach.control.v1alpha1.Machine
+	25, // 9: mach.control.v1alpha1.ExecRequest.start:type_name -> mach.control.v1alpha1.ExecStart
+	26, // 10: mach.control.v1alpha1.ExecRequest.resize:type_name -> mach.control.v1alpha1.TerminalResize
+	0,  // 11: mach.control.v1alpha1.ExecRequest.signal:type_name -> mach.control.v1alpha1.ExecSignal
+	29, // 12: mach.control.v1alpha1.ListEnginesResponse.engines:type_name -> mach.control.v1alpha1.Engine
+	29, // 13: mach.control.v1alpha1.GetEngineResponse.engine:type_name -> mach.control.v1alpha1.Engine
+	24, // 14: mach.control.v1alpha1.SetEngineStateResponse.operation:type_name -> mach.control.v1alpha1.Operation
+	5,  // 15: mach.control.v1alpha1.SystemService.Status:input_type -> mach.control.v1alpha1.StatusRequest
+	1,  // 16: mach.control.v1alpha1.SystemService.Doctor:input_type -> mach.control.v1alpha1.DoctorRequest
+	3,  // 17: mach.control.v1alpha1.SystemService.Migrate:input_type -> mach.control.v1alpha1.MigrateRequest
+	7,  // 18: mach.control.v1alpha1.SystemService.WatchEvents:input_type -> mach.control.v1alpha1.WatchEventsRequest
+	10, // 19: mach.control.v1alpha1.MachineService.ListMachines:input_type -> mach.control.v1alpha1.ListMachinesRequest
+	12, // 20: mach.control.v1alpha1.MachineService.GetMachine:input_type -> mach.control.v1alpha1.GetMachineRequest
+	14, // 21: mach.control.v1alpha1.MachineService.CreateMachine:input_type -> mach.control.v1alpha1.CreateMachineRequest
+	16, // 22: mach.control.v1alpha1.MachineService.StartMachine:input_type -> mach.control.v1alpha1.StartMachineRequest
+	18, // 23: mach.control.v1alpha1.MachineService.StopMachine:input_type -> mach.control.v1alpha1.StopMachineRequest
+	20, // 24: mach.control.v1alpha1.MachineService.DeleteMachine:input_type -> mach.control.v1alpha1.DeleteMachineRequest
+	22, // 25: mach.control.v1alpha1.MachineService.SetDefaultMachine:input_type -> mach.control.v1alpha1.SetDefaultMachineRequest
+	27, // 26: mach.control.v1alpha1.MachineService.Exec:input_type -> mach.control.v1alpha1.ExecRequest
+	31, // 27: mach.control.v1alpha1.EngineService.ListEngines:input_type -> mach.control.v1alpha1.ListEnginesRequest
+	32, // 28: mach.control.v1alpha1.EngineService.GetEngine:input_type -> mach.control.v1alpha1.GetEngineRequest
+	34, // 29: mach.control.v1alpha1.EngineService.SetEngineState:input_type -> mach.control.v1alpha1.SetEngineStateRequest
+	6,  // 30: mach.control.v1alpha1.SystemService.Status:output_type -> mach.control.v1alpha1.StatusResponse
+	2,  // 31: mach.control.v1alpha1.SystemService.Doctor:output_type -> mach.control.v1alpha1.DoctorResponse
+	4,  // 32: mach.control.v1alpha1.SystemService.Migrate:output_type -> mach.control.v1alpha1.MigrateResponse
+	8,  // 33: mach.control.v1alpha1.SystemService.WatchEvents:output_type -> mach.control.v1alpha1.WatchEventsResponse
+	11, // 34: mach.control.v1alpha1.MachineService.ListMachines:output_type -> mach.control.v1alpha1.ListMachinesResponse
+	13, // 35: mach.control.v1alpha1.MachineService.GetMachine:output_type -> mach.control.v1alpha1.GetMachineResponse
+	15, // 36: mach.control.v1alpha1.MachineService.CreateMachine:output_type -> mach.control.v1alpha1.CreateMachineResponse
+	17, // 37: mach.control.v1alpha1.MachineService.StartMachine:output_type -> mach.control.v1alpha1.StartMachineResponse
+	19, // 38: mach.control.v1alpha1.MachineService.StopMachine:output_type -> mach.control.v1alpha1.StopMachineResponse
+	21, // 39: mach.control.v1alpha1.MachineService.DeleteMachine:output_type -> mach.control.v1alpha1.DeleteMachineResponse
+	23, // 40: mach.control.v1alpha1.MachineService.SetDefaultMachine:output_type -> mach.control.v1alpha1.SetDefaultMachineResponse
+	28, // 41: mach.control.v1alpha1.MachineService.Exec:output_type -> mach.control.v1alpha1.ExecResponse
+	30, // 42: mach.control.v1alpha1.EngineService.ListEngines:output_type -> mach.control.v1alpha1.ListEnginesResponse
+	33, // 43: mach.control.v1alpha1.EngineService.GetEngine:output_type -> mach.control.v1alpha1.GetEngineResponse
+	35, // 44: mach.control.v1alpha1.EngineService.SetEngineState:output_type -> mach.control.v1alpha1.SetEngineStateResponse
+	30, // [30:45] is the sub-list for method output_type
+	15, // [15:30] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_mach_control_v1alpha1_control_proto_init() }
@@ -2335,6 +2434,8 @@ func file_mach_control_v1alpha1_control_proto_init() {
 		(*ExecRequest_Start)(nil),
 		(*ExecRequest_Stdin)(nil),
 		(*ExecRequest_Resize)(nil),
+		(*ExecRequest_Signal)(nil),
+		(*ExecRequest_StdinEof)(nil),
 	}
 	file_mach_control_v1alpha1_control_proto_msgTypes[27].OneofWrappers = []any{
 		(*ExecResponse_Stdout)(nil),
@@ -2347,13 +2448,14 @@ func file_mach_control_v1alpha1_control_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mach_control_v1alpha1_control_proto_rawDesc), len(file_mach_control_v1alpha1_control_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   3,
 		},
 		GoTypes:           file_mach_control_v1alpha1_control_proto_goTypes,
 		DependencyIndexes: file_mach_control_v1alpha1_control_proto_depIdxs,
+		EnumInfos:         file_mach_control_v1alpha1_control_proto_enumTypes,
 		MessageInfos:      file_mach_control_v1alpha1_control_proto_msgTypes,
 	}.Build()
 	File_mach_control_v1alpha1_control_proto = out.File

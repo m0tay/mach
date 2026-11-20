@@ -173,11 +173,21 @@ message TerminalResize {
   uint32 columns = 2;
 }
 
+enum ExecSignal {
+  EXEC_SIGNAL_UNSPECIFIED = 0;
+  EXEC_SIGNAL_INTERRUPT = 1;
+  EXEC_SIGNAL_TERMINATE = 2;
+  EXEC_SIGNAL_HANGUP = 3;
+  EXEC_SIGNAL_QUIT = 4;
+}
+
 message ExecRequest {
   oneof payload {
     ExecStart start = 1;
     bytes stdin = 2;
     TerminalResize resize = 3;
+    ExecSignal signal = 4;
+    bool stdin_eof = 5;
   }
 }
 

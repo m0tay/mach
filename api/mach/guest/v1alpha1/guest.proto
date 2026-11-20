@@ -49,6 +49,7 @@ message ExecRequest {
     bytes stdin = 2;
     TerminalResize resize = 3;
     ExecSignal signal = 4;
+    bool stdin_eof = 5;
   }
 }
 
