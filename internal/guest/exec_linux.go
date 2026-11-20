@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,9 +40,6 @@ func (a *Agent) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecRe
 	if start == nil {
 		return status.Error(codes.InvalidArgument, "first request must start a command")
 	}
-	if start.GetTerminal() {
-		return status.Error(codes.Unimplemented, "guest terminal allocation is unavailable")
-	}
 
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
@@ -49,32 +47,20 @@ func (a *Agent) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecRe
 	if err != nil {
 		return err
 	}
-	read, write, err := os.Pipe()
+	input, terminal, wait, err := startCommand(cmd, start, stream)
 	if err != nil {
-		return status.Error(codes.Internal, err.Error())
+		return err
 	}
-	defer read.Close()
-	defer write.Close()
-	cmd.Stdin = read
-
-	// gRPC permits one sender at a time. Both output pipes share this lock.
-	var send sync.Mutex
-	cmd.Stdout = execOutput{stream: stream, send: &send}
-	cmd.Stderr = execOutput{stream: stream, send: &send, stderr: true}
-	if err := cmd.Start(); err != nil {
-		return status.Error(codes.FailedPrecondition, err.Error())
-	}
-	read.Close()
+	defer input.Close()
 	inputResult := make(chan error, 1)
 	go func() {
-		defer write.Close()
-		if err := receiveInput(stream, write); err != nil {
+		if err := receiveInput(stream, input, terminal, cmd.Process); err != nil {
 			inputResult <- err
 			cancel()
 		}
 	}()
 
-	waitErr := cmd.Wait()
+	waitErr := wait()
 	select {
 	case err := <-inputResult:
 		return err
@@ -98,26 +84,85 @@ func (a *Agent) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecRe
 	return stream.Send(&api.ExecResponse{Payload: &api.ExecResponse_ExitCode{ExitCode: int32(exitCode)}})
 }
 
-func receiveInput(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse], input *os.File) error {
+func startCommand(cmd *exec.Cmd, start *api.ExecStart, stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse]) (*os.File, bool, func() error, error) {
+	if start.GetTerminal() {
+		master, wait, err := startTerminal(cmd, start, execOutput{stream: stream})
+		return master, true, wait, err
+	}
+	read, write, err := os.Pipe()
+	if err != nil {
+		return nil, false, nil, status.Error(codes.Internal, err.Error())
+	}
+	defer read.Close()
+	cmd.Stdin = read
+	// gRPC permits one sender at a time. Both output pipes share this lock.
+	var send sync.Mutex
+	cmd.Stdout = execOutput{stream: stream, send: &send}
+	cmd.Stderr = execOutput{stream: stream, send: &send, stderr: true}
+	if err := cmd.Start(); err != nil {
+		write.Close()
+		return nil, false, nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	return write, false, cmd.Wait, nil
+}
+
+func receiveInput(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse], input *os.File, terminal bool, process *os.Process) error {
 	for {
 		request, err := stream.Recv()
 		if err == io.EOF {
+			if terminal {
+				return sendTerminalEOF(input)
+			}
+			input.Close()
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		data, ok := request.GetPayload().(*api.ExecRequest_Stdin)
-		if !ok || len(data.Stdin) > maxChunk {
-			return status.Error(codes.InvalidArgument, "expected a stdin chunk of at most 64 KiB")
-		}
-		if _, err := input.Write(data.Stdin); err != nil {
-			if errors.Is(err, syscall.EPIPE) || errors.Is(err, os.ErrClosed) {
-				return nil
+		switch payload := request.GetPayload().(type) {
+		case *api.ExecRequest_Stdin:
+			if len(payload.Stdin) > maxChunk {
+				return status.Error(codes.InvalidArgument, "stdin chunks must be at most 64 KiB")
 			}
-			return status.Error(codes.Internal, err.Error())
+			if _, err := input.Write(payload.Stdin); err != nil &&
+				!errors.Is(err, syscall.EPIPE) && !errors.Is(err, syscall.EIO) && !errors.Is(err, os.ErrClosed) {
+				return status.Error(codes.Internal, err.Error())
+			}
+		case *api.ExecRequest_Resize:
+			if !terminal || payload.Resize == nil {
+				return status.Error(codes.InvalidArgument, "resize requires a terminal")
+			}
+			if err := resizeTerminal(input, payload.Resize.GetRows(), payload.Resize.GetColumns()); err != nil {
+				return err
+			}
+		case *api.ExecRequest_Signal:
+			if err := signalCommand(process, payload.Signal); err != nil {
+				return err
+			}
+		default:
+			return status.Error(codes.InvalidArgument, "expected stdin, terminal resize, or signal")
 		}
 	}
+}
+
+func signalCommand(process *os.Process, requested api.ExecSignal) error {
+	var signal syscall.Signal
+	switch requested {
+	case api.ExecSignal_EXEC_SIGNAL_INTERRUPT:
+		signal = syscall.SIGINT
+	case api.ExecSignal_EXEC_SIGNAL_TERMINATE:
+		signal = syscall.SIGTERM
+	case api.ExecSignal_EXEC_SIGNAL_HANGUP:
+		signal = syscall.SIGHUP
+	case api.ExecSignal_EXEC_SIGNAL_QUIT:
+		signal = syscall.SIGQUIT
+	default:
+		return status.Error(codes.InvalidArgument, "unsupported guest signal")
+	}
+	if err := process.Signal(signal); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return status.Error(codes.Internal, err.Error())
+	}
+	return nil
 }
 
 type execOutput struct {
@@ -127,8 +172,10 @@ type execOutput struct {
 }
 
 func (w execOutput) Write(data []byte) (int, error) {
-	w.send.Lock()
-	defer w.send.Unlock()
+	if w.send != nil {
+		w.send.Lock()
+		defer w.send.Unlock()
+	}
 	written := 0
 	for len(data) != 0 {
 		n := min(len(data), maxChunk)
@@ -166,10 +213,17 @@ func (a *Agent) command(ctx context.Context, start *api.ExecStart) (*exec.Cmd, e
 	}
 
 	args := start.GetArguments()
-	if len(args) == 0 || args[0] == "" {
-		return nil, status.Error(codes.InvalidArgument, "a guest executable is required")
+	shell := loginShell(identity.Username)
+	var cmd *exec.Cmd
+	switch {
+	case len(args) == 0:
+		cmd = exec.CommandContext(ctx, shell)
+		cmd.Args[0] = "-" + filepath.Base(shell)
+	case args[0] == "":
+		return nil, status.Error(codes.InvalidArgument, "guest executable must not be empty")
+	default:
+		cmd = exec.CommandContext(ctx, args[0], args[1:]...)
 	}
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.SysProcAttr = process
 	cmd.Dir = start.GetWorkingDirectory()
 	if cmd.Dir == "" {
@@ -177,7 +231,7 @@ func (a *Agent) command(ctx context.Context, start *api.ExecStart) (*exec.Cmd, e
 	}
 	cmd.Env = []string{
 		"HOME=" + identity.HomeDir, "USER=" + identity.Username, "LOGNAME=" + identity.Username,
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"SHELL=" + shell, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 	}
 	for _, entry := range start.GetEnvironment() {
 		key, _, ok := strings.Cut(entry, "=")
@@ -195,6 +249,19 @@ func (a *Agent) command(ctx context.Context, start *api.ExecStart) (*exec.Cmd, e
 	}
 	cmd.WaitDelay = 2 * time.Second
 	return cmd, nil
+}
+
+func loginShell(username string) string {
+	passwd, err := os.ReadFile("/etc/passwd")
+	if err == nil {
+		for line := range strings.SplitSeq(string(passwd), "\n") {
+			fields := strings.Split(line, ":")
+			if len(fields) == 7 && fields[0] == username && filepath.IsAbs(fields[6]) {
+				return fields[6]
+			}
+		}
+	}
+	return "/bin/sh"
 }
 
 func credentials(identity *user.User) (*syscall.Credential, error) {

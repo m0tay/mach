@@ -21,6 +21,61 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ExecSignal int32
+
+const (
+	ExecSignal_EXEC_SIGNAL_UNSPECIFIED ExecSignal = 0
+	ExecSignal_EXEC_SIGNAL_INTERRUPT   ExecSignal = 1
+	ExecSignal_EXEC_SIGNAL_TERMINATE   ExecSignal = 2
+	ExecSignal_EXEC_SIGNAL_HANGUP      ExecSignal = 3
+	ExecSignal_EXEC_SIGNAL_QUIT        ExecSignal = 4
+)
+
+// Enum value maps for ExecSignal.
+var (
+	ExecSignal_name = map[int32]string{
+		0: "EXEC_SIGNAL_UNSPECIFIED",
+		1: "EXEC_SIGNAL_INTERRUPT",
+		2: "EXEC_SIGNAL_TERMINATE",
+		3: "EXEC_SIGNAL_HANGUP",
+		4: "EXEC_SIGNAL_QUIT",
+	}
+	ExecSignal_value = map[string]int32{
+		"EXEC_SIGNAL_UNSPECIFIED": 0,
+		"EXEC_SIGNAL_INTERRUPT":   1,
+		"EXEC_SIGNAL_TERMINATE":   2,
+		"EXEC_SIGNAL_HANGUP":      3,
+		"EXEC_SIGNAL_QUIT":        4,
+	}
+)
+
+func (x ExecSignal) Enum() *ExecSignal {
+	p := new(ExecSignal)
+	*p = x
+	return p
+}
+
+func (x ExecSignal) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ExecSignal) Descriptor() protoreflect.EnumDescriptor {
+	return file_mach_guest_v1alpha1_guest_proto_enumTypes[0].Descriptor()
+}
+
+func (ExecSignal) Type() protoreflect.EnumType {
+	return &file_mach_guest_v1alpha1_guest_proto_enumTypes[0]
+}
+
+func (x ExecSignal) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ExecSignal.Descriptor instead.
+func (ExecSignal) EnumDescriptor() ([]byte, []int) {
+	return file_mach_guest_v1alpha1_guest_proto_rawDescGZIP(), []int{0}
+}
+
 type HealthRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -268,6 +323,7 @@ type ExecRequest struct {
 	//	*ExecRequest_Start
 	//	*ExecRequest_Stdin
 	//	*ExecRequest_Resize
+	//	*ExecRequest_Signal
 	Payload       isExecRequest_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -337,6 +393,15 @@ func (x *ExecRequest) GetResize() *TerminalResize {
 	return nil
 }
 
+func (x *ExecRequest) GetSignal() ExecSignal {
+	if x != nil {
+		if x, ok := x.Payload.(*ExecRequest_Signal); ok {
+			return x.Signal
+		}
+	}
+	return ExecSignal_EXEC_SIGNAL_UNSPECIFIED
+}
+
 type isExecRequest_Payload interface {
 	isExecRequest_Payload()
 }
@@ -353,11 +418,17 @@ type ExecRequest_Resize struct {
 	Resize *TerminalResize `protobuf:"bytes,3,opt,name=resize,proto3,oneof"`
 }
 
+type ExecRequest_Signal struct {
+	Signal ExecSignal `protobuf:"varint,4,opt,name=signal,proto3,enum=mach.guest.v1alpha1.ExecSignal,oneof"`
+}
+
 func (*ExecRequest_Start) isExecRequest_Payload() {}
 
 func (*ExecRequest_Stdin) isExecRequest_Payload() {}
 
 func (*ExecRequest_Resize) isExecRequest_Payload() {}
+
+func (*ExecRequest_Signal) isExecRequest_Payload() {}
 
 type ExecResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1014,11 +1085,12 @@ const file_mach_guest_v1alpha1_guest_proto_rawDesc = "" +
 	"\acolumns\x18\a \x01(\rR\acolumns\">\n" +
 	"\x0eTerminalResize\x12\x12\n" +
 	"\x04rows\x18\x01 \x01(\rR\x04rows\x12\x18\n" +
-	"\acolumns\x18\x02 \x01(\rR\acolumns\"\xa7\x01\n" +
+	"\acolumns\x18\x02 \x01(\rR\acolumns\"\xe2\x01\n" +
 	"\vExecRequest\x126\n" +
 	"\x05start\x18\x01 \x01(\v2\x1e.mach.guest.v1alpha1.ExecStartH\x00R\x05start\x12\x16\n" +
 	"\x05stdin\x18\x02 \x01(\fH\x00R\x05stdin\x12=\n" +
-	"\x06resize\x18\x03 \x01(\v2#.mach.guest.v1alpha1.TerminalResizeH\x00R\x06resizeB\t\n" +
+	"\x06resize\x18\x03 \x01(\v2#.mach.guest.v1alpha1.TerminalResizeH\x00R\x06resize\x129\n" +
+	"\x06signal\x18\x04 \x01(\x0e2\x1f.mach.guest.v1alpha1.ExecSignalH\x00R\x06signalB\t\n" +
 	"\apayload\"\x84\x01\n" +
 	"\fExecResponse\x12\x18\n" +
 	"\x06stdout\x18\x01 \x01(\fH\x00R\x06stdout\x12\x18\n" +
@@ -1051,7 +1123,14 @@ const file_mach_guest_v1alpha1_guest_proto_rawDesc = "" +
 	"\apayload\")\n" +
 	"\x0fShutdownRequest\x12\x16\n" +
 	"\x06reboot\x18\x01 \x01(\bR\x06reboot\"\x12\n" +
-	"\x10ShutdownResponse2\xbc\x03\n" +
+	"\x10ShutdownResponse*\x8d\x01\n" +
+	"\n" +
+	"ExecSignal\x12\x1b\n" +
+	"\x17EXEC_SIGNAL_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15EXEC_SIGNAL_INTERRUPT\x10\x01\x12\x19\n" +
+	"\x15EXEC_SIGNAL_TERMINATE\x10\x02\x12\x16\n" +
+	"\x12EXEC_SIGNAL_HANGUP\x10\x03\x12\x14\n" +
+	"\x10EXEC_SIGNAL_QUIT\x10\x042\xbc\x03\n" +
 	"\fGuestService\x12Q\n" +
 	"\x06Health\x12\".mach.guest.v1alpha1.HealthRequest\x1a#.mach.guest.v1alpha1.HealthResponse\x12O\n" +
 	"\x04Exec\x12 .mach.guest.v1alpha1.ExecRequest\x1a!.mach.guest.v1alpha1.ExecResponse(\x010\x01\x12[\n" +
@@ -1071,43 +1150,46 @@ func file_mach_guest_v1alpha1_guest_proto_rawDescGZIP() []byte {
 	return file_mach_guest_v1alpha1_guest_proto_rawDescData
 }
 
+var file_mach_guest_v1alpha1_guest_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_mach_guest_v1alpha1_guest_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_mach_guest_v1alpha1_guest_proto_goTypes = []any{
-	(*HealthRequest)(nil),    // 0: mach.guest.v1alpha1.HealthRequest
-	(*HealthResponse)(nil),   // 1: mach.guest.v1alpha1.HealthResponse
-	(*ExecStart)(nil),        // 2: mach.guest.v1alpha1.ExecStart
-	(*TerminalResize)(nil),   // 3: mach.guest.v1alpha1.TerminalResize
-	(*ExecRequest)(nil),      // 4: mach.guest.v1alpha1.ExecRequest
-	(*ExecResponse)(nil),     // 5: mach.guest.v1alpha1.ExecResponse
-	(*TransferHeader)(nil),   // 6: mach.guest.v1alpha1.TransferHeader
-	(*TransferRequest)(nil),  // 7: mach.guest.v1alpha1.TransferRequest
-	(*TransferResponse)(nil), // 8: mach.guest.v1alpha1.TransferResponse
-	(*ProxyOpen)(nil),        // 9: mach.guest.v1alpha1.ProxyOpen
-	(*ProxyRequest)(nil),     // 10: mach.guest.v1alpha1.ProxyRequest
-	(*ProxyResponse)(nil),    // 11: mach.guest.v1alpha1.ProxyResponse
-	(*ShutdownRequest)(nil),  // 12: mach.guest.v1alpha1.ShutdownRequest
-	(*ShutdownResponse)(nil), // 13: mach.guest.v1alpha1.ShutdownResponse
+	(ExecSignal)(0),          // 0: mach.guest.v1alpha1.ExecSignal
+	(*HealthRequest)(nil),    // 1: mach.guest.v1alpha1.HealthRequest
+	(*HealthResponse)(nil),   // 2: mach.guest.v1alpha1.HealthResponse
+	(*ExecStart)(nil),        // 3: mach.guest.v1alpha1.ExecStart
+	(*TerminalResize)(nil),   // 4: mach.guest.v1alpha1.TerminalResize
+	(*ExecRequest)(nil),      // 5: mach.guest.v1alpha1.ExecRequest
+	(*ExecResponse)(nil),     // 6: mach.guest.v1alpha1.ExecResponse
+	(*TransferHeader)(nil),   // 7: mach.guest.v1alpha1.TransferHeader
+	(*TransferRequest)(nil),  // 8: mach.guest.v1alpha1.TransferRequest
+	(*TransferResponse)(nil), // 9: mach.guest.v1alpha1.TransferResponse
+	(*ProxyOpen)(nil),        // 10: mach.guest.v1alpha1.ProxyOpen
+	(*ProxyRequest)(nil),     // 11: mach.guest.v1alpha1.ProxyRequest
+	(*ProxyResponse)(nil),    // 12: mach.guest.v1alpha1.ProxyResponse
+	(*ShutdownRequest)(nil),  // 13: mach.guest.v1alpha1.ShutdownRequest
+	(*ShutdownResponse)(nil), // 14: mach.guest.v1alpha1.ShutdownResponse
 }
 var file_mach_guest_v1alpha1_guest_proto_depIdxs = []int32{
-	2,  // 0: mach.guest.v1alpha1.ExecRequest.start:type_name -> mach.guest.v1alpha1.ExecStart
-	3,  // 1: mach.guest.v1alpha1.ExecRequest.resize:type_name -> mach.guest.v1alpha1.TerminalResize
-	6,  // 2: mach.guest.v1alpha1.TransferRequest.header:type_name -> mach.guest.v1alpha1.TransferHeader
-	9,  // 3: mach.guest.v1alpha1.ProxyRequest.open:type_name -> mach.guest.v1alpha1.ProxyOpen
-	0,  // 4: mach.guest.v1alpha1.GuestService.Health:input_type -> mach.guest.v1alpha1.HealthRequest
-	4,  // 5: mach.guest.v1alpha1.GuestService.Exec:input_type -> mach.guest.v1alpha1.ExecRequest
-	7,  // 6: mach.guest.v1alpha1.GuestService.Transfer:input_type -> mach.guest.v1alpha1.TransferRequest
-	10, // 7: mach.guest.v1alpha1.GuestService.Proxy:input_type -> mach.guest.v1alpha1.ProxyRequest
-	12, // 8: mach.guest.v1alpha1.GuestService.Shutdown:input_type -> mach.guest.v1alpha1.ShutdownRequest
-	1,  // 9: mach.guest.v1alpha1.GuestService.Health:output_type -> mach.guest.v1alpha1.HealthResponse
-	5,  // 10: mach.guest.v1alpha1.GuestService.Exec:output_type -> mach.guest.v1alpha1.ExecResponse
-	8,  // 11: mach.guest.v1alpha1.GuestService.Transfer:output_type -> mach.guest.v1alpha1.TransferResponse
-	11, // 12: mach.guest.v1alpha1.GuestService.Proxy:output_type -> mach.guest.v1alpha1.ProxyResponse
-	13, // 13: mach.guest.v1alpha1.GuestService.Shutdown:output_type -> mach.guest.v1alpha1.ShutdownResponse
-	9,  // [9:14] is the sub-list for method output_type
-	4,  // [4:9] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	3,  // 0: mach.guest.v1alpha1.ExecRequest.start:type_name -> mach.guest.v1alpha1.ExecStart
+	4,  // 1: mach.guest.v1alpha1.ExecRequest.resize:type_name -> mach.guest.v1alpha1.TerminalResize
+	0,  // 2: mach.guest.v1alpha1.ExecRequest.signal:type_name -> mach.guest.v1alpha1.ExecSignal
+	7,  // 3: mach.guest.v1alpha1.TransferRequest.header:type_name -> mach.guest.v1alpha1.TransferHeader
+	10, // 4: mach.guest.v1alpha1.ProxyRequest.open:type_name -> mach.guest.v1alpha1.ProxyOpen
+	1,  // 5: mach.guest.v1alpha1.GuestService.Health:input_type -> mach.guest.v1alpha1.HealthRequest
+	5,  // 6: mach.guest.v1alpha1.GuestService.Exec:input_type -> mach.guest.v1alpha1.ExecRequest
+	8,  // 7: mach.guest.v1alpha1.GuestService.Transfer:input_type -> mach.guest.v1alpha1.TransferRequest
+	11, // 8: mach.guest.v1alpha1.GuestService.Proxy:input_type -> mach.guest.v1alpha1.ProxyRequest
+	13, // 9: mach.guest.v1alpha1.GuestService.Shutdown:input_type -> mach.guest.v1alpha1.ShutdownRequest
+	2,  // 10: mach.guest.v1alpha1.GuestService.Health:output_type -> mach.guest.v1alpha1.HealthResponse
+	6,  // 11: mach.guest.v1alpha1.GuestService.Exec:output_type -> mach.guest.v1alpha1.ExecResponse
+	9,  // 12: mach.guest.v1alpha1.GuestService.Transfer:output_type -> mach.guest.v1alpha1.TransferResponse
+	12, // 13: mach.guest.v1alpha1.GuestService.Proxy:output_type -> mach.guest.v1alpha1.ProxyResponse
+	14, // 14: mach.guest.v1alpha1.GuestService.Shutdown:output_type -> mach.guest.v1alpha1.ShutdownResponse
+	10, // [10:15] is the sub-list for method output_type
+	5,  // [5:10] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_mach_guest_v1alpha1_guest_proto_init() }
@@ -1119,6 +1201,7 @@ func file_mach_guest_v1alpha1_guest_proto_init() {
 		(*ExecRequest_Start)(nil),
 		(*ExecRequest_Stdin)(nil),
 		(*ExecRequest_Resize)(nil),
+		(*ExecRequest_Signal)(nil),
 	}
 	file_mach_guest_v1alpha1_guest_proto_msgTypes[5].OneofWrappers = []any{
 		(*ExecResponse_Stdout)(nil),
@@ -1147,13 +1230,14 @@ func file_mach_guest_v1alpha1_guest_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mach_guest_v1alpha1_guest_proto_rawDesc), len(file_mach_guest_v1alpha1_guest_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_mach_guest_v1alpha1_guest_proto_goTypes,
 		DependencyIndexes: file_mach_guest_v1alpha1_guest_proto_depIdxs,
+		EnumInfos:         file_mach_guest_v1alpha1_guest_proto_enumTypes,
 		MessageInfos:      file_mach_guest_v1alpha1_guest_proto_msgTypes,
 	}.Build()
 	File_mach_guest_v1alpha1_guest_proto = out.File

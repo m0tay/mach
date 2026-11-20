@@ -2,10 +2,10 @@ package guest
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net"
 	"os/user"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,8 +28,7 @@ func TestAgentHealthAndExec(t *testing.T) {
 	go func() { done <- serve(ctx, listener, "fixture", current.Username) }()
 	t.Cleanup(func() {
 		cancel()
-		listener.Close()
-		if err := <-done; err != nil && !errors.Is(err, net.ErrClosed) {
+		if err := <-done; err != nil {
 			t.Errorf("serve: %v", err)
 		}
 	})
@@ -93,6 +92,78 @@ func TestAgentHealthAndExec(t *testing.T) {
 	}
 	if stdout != "value:$literal with spaces:input" || stderr != "err" || exit != 37 {
 		t.Fatalf("exec stdout=%q stderr=%q exit=%d", stdout, stderr, exit)
+	}
+
+	terminal, err := client.Exec(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminalStart := &api.ExecStart{
+		Terminal: true, Rows: 24, Columns: 80,
+		Arguments: []string{"/bin/sh", "-c", "stty size; read line; stty size; exit 23"},
+	}
+	if err := terminal.Send(&api.ExecRequest{Payload: &api.ExecRequest_Start{Start: terminalStart}}); err != nil {
+		t.Fatal(err)
+	}
+	var transcript strings.Builder
+	for !strings.Contains(transcript.String(), "24 80") {
+		message, err := terminal.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(message.GetStdout()) == 0 {
+			t.Fatalf("expected initial terminal output: %v", message)
+		}
+		transcript.Write(message.GetStdout())
+	}
+	for _, request := range []*api.ExecRequest{
+		{Payload: &api.ExecRequest_Resize{Resize: &api.TerminalResize{Rows: 33, Columns: 99}}},
+		{Payload: &api.ExecRequest_Stdin{Stdin: []byte("continue\n")}},
+	} {
+		if err := terminal.Send(request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exit = -1
+	for {
+		message, err := terminal.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch payload := message.GetPayload().(type) {
+		case *api.ExecResponse_Stdout:
+			transcript.Write(payload.Stdout)
+		case *api.ExecResponse_ExitCode:
+			exit = payload.ExitCode
+		default:
+			t.Fatalf("unexpected terminal output: %v", message)
+		}
+	}
+	if exit != 23 || !strings.Contains(transcript.String(), "33 99") {
+		t.Fatalf("terminal output %q, exit %d", transcript.String(), exit)
+	}
+
+	signaled, err := client.Exec(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := &api.ExecStart{Arguments: []string{"/bin/sh", "-c", "printf ready; exec sleep 60"}}
+	if err := signaled.Send(&api.ExecRequest{Payload: &api.ExecRequest_Start{Start: wait}}); err != nil {
+		t.Fatal(err)
+	}
+	message, err := signaled.Recv()
+	if err != nil || string(message.GetStdout()) != "ready" {
+		t.Fatalf("command readiness: %v, %v", message, err)
+	}
+	if err := signaled.Send(&api.ExecRequest{Payload: &api.ExecRequest_Signal{Signal: api.ExecSignal_EXEC_SIGNAL_TERMINATE}}); err != nil {
+		t.Fatal(err)
+	}
+	message, err = signaled.Recv()
+	if err != nil || message.GetExitCode() != 143 {
+		t.Fatalf("signal exit: %v, %v", message, err)
 	}
 
 	stream, err = client.Exec(ctx)

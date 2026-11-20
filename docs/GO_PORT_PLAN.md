@@ -152,7 +152,7 @@ The isolated native worker phase has started. The staged Go `machctl system doct
 
 ## Staged guest agent
 
-Build the static Linux arm64 agent with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o mach-agent ./cmd/mach-agent`. In a test guest, invoke it with `--machine-id ID --user USER`. It listens on Virtio socket port 10240 and accepts the host CID. Health and non-TTY command streams can be exercised locally through the gRPC integration tests. A signed worker still needs to connect the host side to the guest port. The remaining stream work includes terminal allocation and resize, signals, file transfer, socket relay, and shutdown.
+Build the static Linux arm64 agent with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o mach-agent ./cmd/mach-agent`. In a test guest, invoke it with `--machine-id ID --user USER`. It listens on Virtio socket port 10240 and accepts the host CID. Health and command streams, including PTY resize and named signals, can be exercised locally through the gRPC integration tests. A signed worker still needs to connect the host side to the guest port. The remaining stream work includes file transfer, socket relay, and shutdown.
 
 ## Acceptance tests
 

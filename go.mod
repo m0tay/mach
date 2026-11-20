@@ -5,6 +5,7 @@ go 1.27
 toolchain go1.27.4
 
 require (
+	github.com/creack/pty v1.1.24
 	github.com/ebitengine/purego v0.11.3
 	github.com/mdlayher/vsock v1.3.0
 	go.yaml.in/yaml/v3 v3.0.4
