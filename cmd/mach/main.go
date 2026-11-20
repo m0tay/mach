@@ -34,7 +34,7 @@ const (
 
 func init() {
 	// VZVirtualMachine's default dispatch queue is the native main queue.
-	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve"}, os.Args[1]) {
+	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve", "worker-network-check"}, os.Args[1]) {
 		runtime.LockOSThread()
 	}
 }
@@ -59,6 +59,14 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 	case "machctl":
 		return runAdmin(ctx, args, stdout, stderr)
 	case "machd":
+		if len(args) == 6 && args[0] == "worker-network-check" {
+			if err := worker.BootNetworkSmoke(ctx, args[1], args[2], args[3], args[4], args[5]); err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitFailure
+			}
+			fmt.Fprintln(stdout, "VM worker started and stopped with a host-only vmnet attachment")
+			return 0
+		}
 		if len(args) == 5 && args[0] == "worker-agent-serve" {
 			root, err := stateRoot()
 			if err == nil {

@@ -56,8 +56,8 @@ func newCompletionBlock(encoding string, callback any) (*completionBlock, error)
 	return block, nil
 }
 
-func bootSmoke(ctx context.Context, path string, cpus, memory uint64, expectedAgent string, listener net.Listener) error {
-	return withConfiguration(path, cpus, memory, func(native objcRuntime, config objcID, describe func(string, objcID) error) error {
+func bootSmoke(ctx context.Context, path string, cpus, memory uint64, expectedAgent string, listener net.Listener, network *networkOptions) error {
+	return withConfiguration(path, cpus, memory, network, func(native objcRuntime, config objcID, describe func(string, objcID) error) error {
 		var isMainThread func() int32
 		purego.RegisterLibFunc(&isMainThread, purego.RTLD_DEFAULT, "pthread_main_np")
 		if isMainThread() == 0 {

@@ -8,12 +8,12 @@ import (
 )
 
 func validateConfiguration(path string, cpus, memory uint64) error {
-	return withConfiguration(path, cpus, memory, func(objcRuntime, objcID, func(string, objcID) error) error {
+	return withConfiguration(path, cpus, memory, nil, func(objcRuntime, objcID, func(string, objcID) error) error {
 		return nil
 	})
 }
 
-func withConfiguration(path string, cpus, memory uint64, use func(objcRuntime, objcID, func(string, objcID) error) error) error {
+func withConfiguration(path string, cpus, memory uint64, network *networkOptions, use func(objcRuntime, objcID, func(string, objcID) error) error) error {
 	return withRuntime(func(native objcRuntime) error {
 		limits, err := native.capabilities()
 		if err != nil {
@@ -96,6 +96,11 @@ func withConfiguration(path string, cpus, memory uint64, use func(objcRuntime, o
 		sockets := fromObject(array, sel("arrayWithObject:"), socket)
 		setObject(config, sel("setSocketDevices:"), sockets)
 
+		if network != nil {
+			if err := attachNetwork(native, config, *network); err != nil {
+				return err
+			}
+		}
 		failure = 0
 		ok := validate(config, sel("validateWithError:"), &failure)
 		runtime.KeepAlive(&failure)

@@ -18,7 +18,7 @@ func ValidateConfiguration(disk, cpuArg, memoryArg string) error {
 // BootSmoke starts and stops an EFI VM using a read-only raw disk attachment.
 func BootSmoke(ctx context.Context, disk, cpuArg, memoryArg string) error {
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return bootSmoke(ctx, path, cpus, memory, "", nil)
+		return bootSmoke(ctx, path, cpus, memory, "", nil, nil)
 	})
 }
 
@@ -28,7 +28,7 @@ func CheckGuestAgent(ctx context.Context, disk, cpuArg, memoryArg, machineID str
 		return fmt.Errorf("expected guest machine ID must not be empty")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return bootSmoke(ctx, path, cpus, memory, machineID, nil)
+		return bootSmoke(ctx, path, cpus, memory, machineID, nil, nil)
 	})
 }
 
@@ -38,7 +38,7 @@ func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, m
 		return fmt.Errorf("expected guest machine ID must not be empty")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return bootSmoke(ctx, path, cpus, memory, machineID, listener)
+		return bootSmoke(ctx, path, cpus, memory, machineID, listener, nil)
 	})
 }
 
