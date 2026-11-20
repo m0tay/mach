@@ -24,6 +24,17 @@ check: agent-check
 test:
     cargo test --workspace --locked
 
+# Generate protobuf bindings and test the staged Go implementation.
+go-check:
+    nix develop --command buf lint
+    nix develop --command buf generate
+    nix develop --command go test ./...
+    git diff --exit-code -- internal/gen
+
+# Evaluate and build every Nix flake check.
+nix-check:
+    nix flake check
+
 # Run the live CLI primitive suite.
 test-cli:
     ./tests/test_cli_primitives.sh

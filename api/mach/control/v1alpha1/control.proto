@@ -1,0 +1,203 @@
+syntax = "proto3";
+
+package mach.control.v1alpha1;
+
+option go_package = "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1;controlv1alpha1";
+
+import "google/protobuf/timestamp.proto";
+
+service SystemService {
+  rpc Status(StatusRequest) returns (StatusResponse);
+  rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse);
+}
+
+service MachineService {
+  rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
+  rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
+  rpc CreateMachine(CreateMachineRequest) returns (CreateMachineResponse);
+  rpc StartMachine(StartMachineRequest) returns (StartMachineResponse);
+  rpc StopMachine(StopMachineRequest) returns (StopMachineResponse);
+  rpc DeleteMachine(DeleteMachineRequest) returns (DeleteMachineResponse);
+  rpc SetDefaultMachine(SetDefaultMachineRequest) returns (SetDefaultMachineResponse);
+  rpc Exec(stream ExecRequest) returns (stream ExecResponse);
+}
+
+service EngineService {
+  rpc ListEngines(ListEnginesRequest) returns (ListEnginesResponse);
+  rpc GetEngine(GetEngineRequest) returns (GetEngineResponse);
+  rpc SetEngineState(SetEngineStateRequest) returns (SetEngineStateResponse);
+}
+
+message StatusRequest {}
+
+message StatusResponse {
+  string version = 1;
+  string state = 2;
+  string socket_path = 3;
+  google.protobuf.Timestamp started_at = 4;
+}
+
+message WatchEventsRequest {
+  uint64 after_sequence = 1;
+}
+
+message WatchEventsResponse {
+  uint64 sequence = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  string kind = 3;
+  string resource = 4;
+  string message = 5;
+}
+
+message Machine {
+  string id = 1;
+  string name = 2;
+  string distro = 3;
+  string architecture = 4;
+  uint32 cpus = 5;
+  uint64 memory_mib = 6;
+  uint64 disk_gib = 7;
+  string state = 8;
+  string ip_address = 9;
+  uint32 pid = 10;
+  bool isolated = 11;
+  bool system = 12;
+  bool default_machine = 13;
+}
+
+message ListMachinesRequest {
+  bool include_system = 1;
+}
+
+message ListMachinesResponse {
+  repeated Machine machines = 1;
+}
+
+message GetMachineRequest {
+  string name = 1;
+}
+
+message GetMachineResponse {
+  Machine machine = 1;
+}
+
+message CreateMachineRequest {
+  string name = 1;
+  string image = 2;
+  uint32 cpus = 3;
+  uint64 memory_mib = 4;
+  uint64 disk_gib = 5;
+  bool isolated = 6;
+  bool ephemeral = 7;
+}
+
+message CreateMachineResponse {
+  Operation operation = 1;
+}
+
+message StartMachineRequest {
+  string name = 1;
+}
+
+message StartMachineResponse {
+  Operation operation = 1;
+}
+
+message StopMachineRequest {
+  string name = 1;
+  bool force = 2;
+}
+
+message StopMachineResponse {
+  Operation operation = 1;
+}
+
+message DeleteMachineRequest {
+  string name = 1;
+  bool force = 2;
+}
+
+message DeleteMachineResponse {
+  Operation operation = 1;
+}
+
+message SetDefaultMachineRequest {
+  string name = 1;
+}
+
+message SetDefaultMachineResponse {
+  Machine machine = 1;
+}
+
+message Operation {
+  string id = 1;
+  string resource = 2;
+  string state = 3;
+  string error = 4;
+}
+
+message ExecStart {
+  string machine = 1;
+  string user = 2;
+  string working_directory = 3;
+  repeated string arguments = 4;
+  repeated string environment = 5;
+  bool terminal = 6;
+  uint32 rows = 7;
+  uint32 columns = 8;
+}
+
+message TerminalResize {
+  uint32 rows = 1;
+  uint32 columns = 2;
+}
+
+message ExecRequest {
+  oneof payload {
+    ExecStart start = 1;
+    bytes stdin = 2;
+    TerminalResize resize = 3;
+  }
+}
+
+message ExecResponse {
+  oneof payload {
+    bytes stdout = 1;
+    bytes stderr = 2;
+    int32 exit_code = 3;
+    string error = 4;
+  }
+}
+
+message Engine {
+  string name = 1;
+  string kind = 2;
+  string version = 3;
+  string state = 4;
+  bool primary = 5;
+  bool compatible = 6;
+  string diagnostic = 7;
+}
+
+message ListEnginesResponse {
+  repeated Engine engines = 1;
+}
+
+message ListEnginesRequest {}
+
+message GetEngineRequest {
+  string name = 1;
+}
+
+message GetEngineResponse {
+  Engine engine = 1;
+}
+
+message SetEngineStateRequest {
+  string name = 1;
+  string desired_state = 2;
+}
+
+message SetEngineStateResponse {
+  Operation operation = 1;
+}

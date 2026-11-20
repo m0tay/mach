@@ -1,0 +1,98 @@
+syntax = "proto3";
+
+package mach.guest.v1alpha1;
+
+option go_package = "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1;guestv1alpha1";
+
+service GuestService {
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc Exec(stream ExecRequest) returns (stream ExecResponse);
+  rpc Transfer(stream TransferRequest) returns (stream TransferResponse);
+  rpc Proxy(stream ProxyRequest) returns (stream ProxyResponse);
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string version = 1;
+  string machine_id = 2;
+  uint64 uptime_seconds = 3;
+}
+
+message ExecStart {
+  string user = 1;
+  string working_directory = 2;
+  repeated string arguments = 3;
+  repeated string environment = 4;
+  bool terminal = 5;
+  uint32 rows = 6;
+  uint32 columns = 7;
+}
+
+message TerminalResize {
+  uint32 rows = 1;
+  uint32 columns = 2;
+}
+
+message ExecRequest {
+  oneof payload {
+    ExecStart start = 1;
+    bytes stdin = 2;
+    TerminalResize resize = 3;
+  }
+}
+
+message ExecResponse {
+  oneof payload {
+    bytes stdout = 1;
+    bytes stderr = 2;
+    int32 exit_code = 3;
+    string error = 4;
+  }
+}
+
+message TransferHeader {
+  string path = 1;
+  uint32 mode = 2;
+  bool upload = 3;
+}
+
+message TransferRequest {
+  oneof payload {
+    TransferHeader header = 1;
+    bytes data = 2;
+  }
+}
+
+message TransferResponse {
+  oneof payload {
+    bytes data = 1;
+    string error = 2;
+  }
+}
+
+message ProxyOpen {
+  string network = 1;
+  string address = 2;
+}
+
+message ProxyRequest {
+  oneof payload {
+    ProxyOpen open = 1;
+    bytes data = 2;
+  }
+}
+
+message ProxyResponse {
+  oneof payload {
+    bytes data = 1;
+    string error = 2;
+  }
+}
+
+message ShutdownRequest {
+  bool reboot = 1;
+}
+
+message ShutdownResponse {}

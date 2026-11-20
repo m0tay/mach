@@ -1,0 +1,154 @@
+# Go 1.27 Port: Apple Containers and gRPC
+
+## Goal
+
+Replace Mach's Rust host implementation with Go 1.27 on Apple Silicon and macOS 26+, while preserving existing VM disks and user data. The finished product has three workload paths:
+
+- Mach owns persistent and ephemeral full Linux VMs through Virtualization.framework.
+- Apple `container` is the default OCI microVM and new Kubernetes engine.
+- Docker Engine remains an opt-in compatibility backend for Docker API, Compose, and existing `mach-system` data.
+
+Do the work as a side-by-side migration. Keep the working Rust release available until the Go implementation passes migration, live VM, engine, and performance gates. Do not ship a mixed Rust/Go runtime.
+
+## User interface
+
+### `mach`: transparent VM portal
+
+```text
+mach [-m MACHINE] [-u USER] [-C DIRECTORY] [-e KEY[=VALUE]] [--] [COMMAND...]
+```
+
+- No command opens a shell in the selected/default VM.
+- Every other command is passed unchanged to Linux. Never intercept lifecycle words: `mach start` executes guest `start`.
+- Preserve stdin, stdout, stderr, TTY dimensions, signals, environment selection, and the exact guest exit status.
+- Automatically start a stopped VM.
+- Map host working directories under `/Users` to the identical guest path.
+- Default to a guest user matching the macOS username and UID/GID; allow `-u root`.
+- Prompt to create the default Ubuntu VM only in an interactive terminal. Automation gets a clear error.
+- Prefer the Virtio-socket agent and fall back to SSH for recovery or migrated guests awaiting upgrade.
+
+### `machctl`: administration
+
+```text
+machctl vm create|ls|inspect|start|stop|restart|rm|clone|run|logs|ssh|default
+machctl container setup|start|stop|status|doctor
+machctl docker enable|disable|start|stop|restart|status|logs|reset
+machctl system start|stop|restart|status|doctor|logs|install|uninstall|migrate
+machctl config list|get|set
+machctl network status
+machctl completion
+machctl version
+```
+
+- `machctl vm run --rm DISTRO -- COMMAND` creates an APFS copy-on-write ephemeral full VM.
+- Use Apple's `container` CLI directly for OCI run/build/image/volume/network operations.
+- Use `container cluster` and `kubectl` directly for new Kubernetes clusters.
+- Use standard `docker` and `docker compose` after `machctl docker enable`.
+- Do not duplicate workload CLIs inside `machctl`.
+- Read operations support `--json`.
+- Exit codes are `0` success, `2` usage, `3` not found, `4` conflict, `5` unavailable, and `1` other failure.
+
+## Engine policy
+
+- Fresh installs use Apple container and do not create `mach-system`.
+- Existing Docker/K3s installations remain intact and operational as a legacy compatibility backend.
+- Never delete or silently convert Docker images, volumes, or K3s data.
+- New Kubernetes clusters use Apple container clusters. Existing K3s remains available until explicitly migrated or removed.
+- Document image export/import because Apple and Docker image stores are independent.
+- Use `<name>.mach.local` for VMs, `<name>.container.mach.local` for Apple containers, and `<name>.docker.mach.local` for Docker containers.
+
+Pin and validate Apple container 1.7.1 initially. Treat its signed installer and XPC helpers as an external runtime dependency. Record release URL, SHA256, package signature identity, and minimum version in a dependency lock. `machctl container setup` verifies these values before requesting installation authorization. Use only documented CLI and structured-output contracts; never bind undocumented XPC APIs.
+
+## Runtime architecture
+
+- Ship one multicall Go host binary for `mach`, `machctl`, the launchd controller, menu worker, and isolated VMM workers.
+- Build a separate static `linux/arm64` guest-agent binary.
+- Run an on-demand per-user launchd controller as the only metadata writer and lifecycle coordinator.
+- Run every full VM in a separate worker process so native crashes cannot corrupt the controller.
+- Bind libobjc, Virtualization.framework, AppKit, vmnet, and libdispatch directly from Go through `purego`.
+- Use typed ownership wrappers, native-allocated Objective-C blocks, integer callback handles, autorelease pools, and locked native threads. Do not pass native pointers between arbitrary goroutines.
+- Keep packet, disk, and filesystem data paths in VZ, vmnet, and VirtioFS. Native calls from Go remain control-plane-only.
+- Use a macOS 26 vmnet network with DHCP reservations and native TCP/UDP forwarding. Remove DHCP lease-file scraping after the new network path is live.
+- Configure one VZ Virtio socket device per VM for guest control, command streams, file transfer, Docker/Kubernetes relays, and host integration.
+- Eliminate the public TCP host bridge once migrated guests use the authenticated Virtio channel.
+- Retain raw disks and APFS cloning for migrated machines. Change disk formats only after separate measurements.
+
+## gRPC contracts
+
+Use protobuf and grpc-go over both transports:
+
+- `mach.control.v1alpha1` over `~/.mach/run/machd.sock` mode `0600`.
+- `mach.guest.v1alpha1` over VZ Virtio sockets.
+
+The controller API covers system health/events, VMs, engines, configuration, and migration. The guest API covers health, bidirectional exec, terminal resize, file transfer, socket relay, and shutdown.
+
+- Verify Unix peer credentials in addition to filesystem permissions.
+- Use bidirectional streams for exec, transfer, and proxy operations.
+- Use server streams for logs and lifecycle events.
+- Enable gRPC health and reflection only on the same-user local socket.
+- Require deadlines for unary operations.
+- Default to 4 MiB control messages and 64 KiB stream chunks.
+- Do not compress local or Virtio traffic unless benchmarks justify it.
+- Use Buf for lint, generation, and breaking-change checks.
+- Keep the API experimental as `v1alpha1`; do not promise compatibility until it graduates.
+
+## State migration
+
+- Preserve `~/.mach/config.yaml`, machine directories, raw disks, assets, SSH keys, Docker volumes, and Kubernetes data.
+- Add `schema_version: 2`, create a timestamped metadata backup, and write changes atomically.
+- Make the controller the sole state writer; runtime state is reconciled from workers rather than trusted blindly from disk.
+- Bootstrap the Go guest agent into an existing machine over SSH on its first Go-managed start, verify health, then select Virtio transport.
+- Provide `machctl system migrate --rollback` for metadata. Refuse unsafe rollback after destructive Go-only disk mutations.
+- Preserve existing default-machine selection and protected system-machine rules.
+
+## Nix and build policy
+
+- Target `aarch64-darwin` and pin nixpkgs in `flake.lock`.
+- Use Go 1.27.4. If pinned nixpkgs lags, temporarily overlay the official Go source and remove the overlay when nixpkgs catches up.
+- The development shell owns Go, protobuf, Buf, protoc plugins, gopls, golangci-lint, gotestsum, govulncheck, just, shellcheck, and packaging tools.
+- Xcode Command Line Tools/macOS SDK 26 remain host prerequisites.
+- Use `go 1.27`, `toolchain go1.27.4`, `go.mod`, `go.sum`, and `buildGoModule` with a fixed vendor hash.
+- Build with `-trimpath`, deterministic version injection, reproducible archives, and entitlement signing after linking.
+- Keep Apple's signed runtime package outside the Nix store so its signatures and launchd/XPC layout remain intact.
+
+## Performance gates
+
+Record Rust baselines before replacing it. Targets are acceptance criteria, not current performance claims:
+
+- `machctl status` and `vm ls` p95 no slower than Rust, targeting under 25 ms.
+- Warm `mach true` host overhead under 50 ms.
+- VM boot-to-agent no more than 5% slower than the Rust boot-to-SSH baseline.
+- File/socket relay throughput at least 95% of baseline.
+- Idle controller below 0.1% CPU and 50 MiB RSS.
+- No unbounded goroutines, queues, buffers, or Apple-container polling.
+- Benchmark Apple container separately from Mach VMs; do not assume it is faster.
+
+## Implementation sequence
+
+1. Capture Rust CLI/state characterization fixtures and performance baselines.
+2. Establish the pinned flake, Go module, Buf configuration, protobuf APIs, and generated bindings.
+3. Implement the multicall CLI, controller, read-only legacy-state loader, versioned API, and event model.
+4. Implement backup, schema migration, rollback, and controller-only state ownership.
+5. Implement direct Go Objective-C runtime bindings and isolated VZ/vmnet workers.
+6. Implement the Linux guest agent and transparent `mach` streaming behavior.
+7. Integrate Apple container 1.7.1, dependency verification, DNS, status, and Kubernetes visibility.
+8. Port Docker/K3s compatibility without enabling it on fresh installations.
+9. Implement ephemeral full VMs, menu integration, crash recovery, and cleanup.
+10. Pass all acceptance gates, cut packaging to Go, remove Rust, and release as Mach v0.16.0.
+
+Commit completed phases separately. Only the coordinator runs signed installs, live suites, final migration, version synchronization, release, and push operations.
+
+## Acceptance tests
+
+- Golden tests for CLI parsing/output/exit codes, JSON output, completion, and old YAML fixtures.
+- Buf lint and breaking-change checks; gRPC malformed-input, deadline, peer-identity, and reconnect tests.
+- Controller restart, concurrent lifecycle, stale PID, worker crash, and event-resume tests.
+- Native ownership, block callback, delegate, thread, VZ startup, vmnet, and graceful-stop tests.
+- Live VM tests for create/start/exec/TTY/signals/files/VirtioFS/Rosetta/network/clone/ephemeral cleanup.
+- Migration and rollback tests using copied Rust metadata and cloned real disks.
+- Apple container run/build/volume/port/Rosetta and cluster tests against the pinned release.
+- Docker API/Compose and volume-persistence tests when compatibility mode is enabled.
+- Existing K3s preservation tests with no destructive automatic conversion.
+- Signed live and performance suites on dedicated macOS 26 Apple Silicon hardware.
+
+Do not remove Rust or declare the port complete based only on compilation, unit tests, or source inspection.

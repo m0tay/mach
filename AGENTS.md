@@ -6,6 +6,8 @@ Mach provides Linux VMs and container integration for Apple Silicon through Rust
 
 The current implementation includes VirtioFS host sharing, APFS clone attempts with copy fallbacks, SSH guest execution, a Docker socket tunnel, port forwarding, DNS/proxy services, and optional K3s. Source presence does not prove live correctness; use the applicable validation tier below.
 
+The staged Go 1.27 replacement is specified in `docs/GO_PORT_PLAN.md`. During that migration, keep the Rust release working until the plan's migration, live, engine, and performance gates pass; do not infer that the Go path is production-ready from scaffolding or compilation.
+
 Docker and K3s share the protected `mach-system` infrastructure VM but use separate dockerd and K3s containerd image stores. Docker images are not automatically available to Kubernetes. The host bridge listens on `0.0.0.0:32222` and validates peers. Host `/Users` sharing exposes host files to guest commands.
 
 ## Interface contracts
@@ -35,6 +37,8 @@ Use the root `justfile`; its language-neutral recipe names are the stable human 
 | Signed install + package | `just install` |
 | Agent metadata | `just agent-check` |
 | Version consistency | `just version-check` |
+| Go/protobuf checks | `just go-check` |
+| Nix flake checks | `just nix-check` |
 | Clone-mode Codex sandbox | `just agent-codex` |
 | Clone-mode Claude sandbox | `just agent-claude` |
 
