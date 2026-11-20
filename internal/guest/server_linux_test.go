@@ -17,7 +17,8 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 )
 
-func TestAgentHealthAndExec(t *testing.T) {
+func testAgent(t *testing.T) (context.Context, api.GuestServiceClient) {
+	t.Helper()
 	current, err := user.Current()
 	if err != nil {
 		t.Fatal(err)
@@ -41,8 +42,12 @@ func TestAgentHealthAndExec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	client := api.NewGuestServiceClient(conn)
+	t.Cleanup(func() { conn.Close() })
+	return ctx, api.NewGuestServiceClient(conn)
+}
+
+func TestAgentHealthAndExec(t *testing.T) {
+	ctx, client := testAgent(t)
 	health, err := client.Health(ctx, &api.HealthRequest{})
 	if err != nil || health.GetMachineId() != "fixture" {
 		t.Fatalf("health: %v, %v", health, err)

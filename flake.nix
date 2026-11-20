@@ -9,21 +9,25 @@
       pkgs = import nixpkgs { inherit system; };
       go = pkgs.go_1_27;
       version = builtins.replaceStrings [ "\n" ] [ "" ] (builtins.readFile ./VERSION);
+      versionFlag = "-X github.com/m0tay/mach/internal/version.Version=${version}";
       mach = pkgs.buildGoModule {
         pname = "mach";
         inherit version;
         src = self;
         vendorHash = "sha256-6qITVDsU+KmvX0FGENbXT8mhWBVUw208zu8w6Hk57xA=";
         nativeBuildInputs = [ pkgs.makeWrapper ];
-        subPackages = [ "cmd/mach" "cmd/mach-agent" ];
-        ldflags = [ "-s" "-w" "-X github.com/m0tay/mach/internal/version.Version=${version}" ];
+        subPackages = [ "cmd/mach" ];
+        ldflags = [ "-s" "-w" versionFlag ];
+        postBuild = ''
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath \
+            -ldflags="-s -w ${versionFlag}" -o mach-agent-linux-arm64 ./cmd/mach-agent
+        '';
         postInstall = ''
           mv $out/bin/mach $out/bin/.mach-real
-          mv $out/bin/mach-agent $out/bin/.mach-agent-real
+          install -m 0755 mach-agent-linux-arm64 $out/bin/mach-agent
           ln -s .mach-real $out/bin/mach
           ln -s .mach-real $out/bin/machctl
           ln -s .mach-real $out/bin/machd
-          ln -s .mach-agent-real $out/bin/mach-agent
         '';
       };
     in {

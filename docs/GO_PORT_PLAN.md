@@ -152,7 +152,7 @@ The isolated native worker phase has started. The staged Go `machctl system doct
 
 ## Staged guest agent
 
-Build the static Linux arm64 agent with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o mach-agent ./cmd/mach-agent`. In a test guest, invoke it with `--machine-id ID --user USER`. It listens on Virtio socket port 10240 and accepts the host CID. Health and command streams, including PTY resize and named signals, can be exercised locally through the gRPC integration tests. The staged `mach` portal now sends the selected user, working directory, environment, stdin, terminal size, and signals over the control API. It returns the command's exact exit status. A signed worker still needs to connect the controller's exec stream to the guest port. The remaining stream work includes file transfer, socket relay, and shutdown.
+Build the static Linux arm64 agent with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o mach-agent ./cmd/mach-agent`. In a test guest, invoke it with `--machine-id ID --user USER`. It listens on Virtio socket port 10240 and accepts the host CID. Health and command streams, including PTY resize and named signals, can be exercised locally through the gRPC integration tests. The staged `mach` portal now sends the selected user, working directory, environment, stdin, terminal size, and signals over the control API. It returns the command's exact exit status. A signed worker still needs to connect the controller's exec stream to the guest port. The agent supports atomic file uploads, regular-file downloads, and Unix or loopback TCP socket relay. The Nix package builds the static Linux arm64 agent alongside the host binary. Guest shutdown and live transport validation remain.
 
 ## Acceptance tests
 
