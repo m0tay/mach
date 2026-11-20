@@ -17,7 +17,17 @@ func ValidateConfiguration(disk, cpuArg, memoryArg string) error {
 // BootSmoke starts and stops an EFI VM using a read-only raw disk attachment.
 func BootSmoke(ctx context.Context, disk, cpuArg, memoryArg string) error {
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return bootSmoke(ctx, path, cpus, memory)
+		return bootSmoke(ctx, path, cpus, memory, "")
+	})
+}
+
+// CheckGuestAgent boots a test VM and verifies its agent identity over Virtio.
+func CheckGuestAgent(ctx context.Context, disk, cpuArg, memoryArg, machineID string) error {
+	if machineID == "" {
+		return fmt.Errorf("expected guest machine ID must not be empty")
+	}
+	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
+		return bootSmoke(ctx, path, cpus, memory, machineID)
 	})
 }
 

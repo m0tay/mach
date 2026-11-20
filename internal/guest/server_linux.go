@@ -15,8 +15,6 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-const Port = 10240
-
 const (
 	maxMessage = 4 << 20
 	maxChunk   = 64 << 10

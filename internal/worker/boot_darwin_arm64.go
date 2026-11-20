@@ -29,7 +29,7 @@ type blockDescriptor struct {
 	signature *byte
 }
 
-func newCompletionBlock(callback func(*completionBlock, objcID)) (*completionBlock, error) {
+func newCompletionBlock(encoding string, callback any) (*completionBlock, error) {
 	const blockFlags = 1<<28 | 1<<30 // BLOCK_IS_GLOBAL | BLOCK_HAS_SIGNATURE
 	class, err := purego.Dlsym(purego.RTLD_DEFAULT, "_NSConcreteGlobalBlock")
 	if err != nil {
@@ -43,7 +43,7 @@ func newCompletionBlock(callback func(*completionBlock, objcID)) (*completionBlo
 	purego.RegisterLibFunc(&duplicateString, purego.RTLD_DEFAULT, "strdup")
 	descriptor := allocateDescriptor(1, unsafe.Sizeof(blockDescriptor{}))
 	block := allocateBlock(1, unsafe.Sizeof(completionBlock{}))
-	signature := duplicateString("v16@?0@8")
+	signature := duplicateString(encoding)
 	if descriptor == nil || block == nil || signature == nil {
 		return nil, errors.New("allocate VM completion block")
 	}
@@ -55,7 +55,7 @@ func newCompletionBlock(callback func(*completionBlock, objcID)) (*completionBlo
 	return block, nil
 }
 
-func bootSmoke(ctx context.Context, path string, cpus, memory uint64) error {
+func bootSmoke(ctx context.Context, path string, cpus, memory uint64, expectedAgent string) error {
 	return withConfiguration(path, cpus, memory, func(native objcRuntime, config objcID, describe func(string, objcID) error) error {
 		var isMainThread func() int32
 		purego.RegisterLibFunc(&isMainThread, purego.RTLD_DEFAULT, "pthread_main_np")
@@ -95,12 +95,13 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64) error {
 		}
 		defer release(vm, sel("release"))
 
+		pump := func() { runLoop(mode, 0.05, false) }
 		runOperation := func(operationCtx context.Context, selector, operation string) error {
 			if err := operationCtx.Err(); err != nil {
 				return err
 			}
 			done := make(chan error, 1)
-			block, err := newCompletionBlock(func(_ *completionBlock, failure objcID) {
+			block, err := newCompletionBlock("v16@?0@8", func(_ *completionBlock, failure objcID) {
 				var result error
 				if failure != 0 {
 					result = describe(operation, failure)
@@ -121,7 +122,7 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64) error {
 				case <-operationCtx.Done():
 					return fmt.Errorf("%s: %w", operation, operationCtx.Err())
 				default:
-					runLoop(mode, 0.05, false)
+					pump()
 				}
 			}
 		}
@@ -132,8 +133,14 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64) error {
 			return err
 		}
 
+		var healthErr error
+		if expectedAgent != "" {
+			healthCtx, cancelHealth := context.WithTimeout(ctx, 45*time.Second)
+			healthErr = checkAgentHealth(healthCtx, native, vm, expectedAgent, describe, pump)
+			cancelHealth()
+		}
 		stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancelStop()
-		return runOperation(stopCtx, "stopWithCompletionHandler:", "stop VM")
+		return errors.Join(healthErr, runOperation(stopCtx, "stopWithCompletionHandler:", "stop VM"))
 	})
 }

@@ -16,7 +16,7 @@ func validateConfiguration(string, uint64, uint64) error {
 	return err
 }
 
-func bootSmoke(context.Context, string, uint64, uint64) error {
+func bootSmoke(context.Context, string, uint64, uint64, string) error {
 	_, err := probe()
 	return err
 }

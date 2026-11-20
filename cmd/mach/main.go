@@ -32,7 +32,7 @@ const (
 
 func init() {
 	// VZVirtualMachine's default dispatch queue is the native main queue.
-	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && os.Args[1] == "worker-boot" {
+	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check"}, os.Args[1]) {
 		runtime.LockOSThread()
 	}
 }
@@ -57,6 +57,14 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 	case "machctl":
 		return runAdmin(ctx, args, stdout, stderr)
 	case "machd":
+		if len(args) == 5 && args[0] == "worker-agent-check" {
+			if err := worker.CheckGuestAgent(ctx, args[1], args[2], args[3], args[4]); err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitFailure
+			}
+			fmt.Fprintln(stdout, "Guest agent identity verified over Virtio")
+			return 0
+		}
 		if len(args) == 4 && args[0] == "worker-boot" {
 			if err := worker.BootSmoke(ctx, args[1], args[2], args[3]); err != nil {
 				fmt.Fprintln(stderr, err)
