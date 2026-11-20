@@ -1,0 +1,8 @@
+{
+  "release_url": "https://github.com/apple/container/releases/tag/1.7.1",
+  "package_url": "https://github.com/apple/container/releases/download/1.7.1/container-1.7.1-installer-signed.pkg",
+  "package_bytes": 169630704,
+  "sha256": "b6739caf3d47ca53a78f1a7edf32521420a75c7941838c3cefa75f30b80f5a97",
+  "installer_identity": "Developer ID Installer: Apple Inc. - Containerization (UPBK2H6LZM)",
+  "minimum_version": "1.7.1"
+}

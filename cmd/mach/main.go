@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"syscall"
+	"time"
 
 	"github.com/m0tay/mach/internal/control"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
@@ -111,10 +112,14 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system migrate [--rollback] | vm ls [--system] | vm inspect [MACHINE] | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system migrate [--rollback] | container setup|start|stop|status|doctor | vm ls [--system] | vm inspect [MACHINE] | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
+	}
+
+	if len(args) >= 2 && args[0] == "container" && args[1] == "setup" {
+		return runContainerSetup(ctx, args[2:], stdout, stderr)
 	}
 
 	adminArgs, ok := parseAdminCommand(args)
@@ -135,10 +140,27 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	defer conn.Close()
 
-	request, cancel := context.WithTimeout(ctx, control.RequestTimeout)
+	timeout := control.RequestTimeout
+	switch adminArgs.command {
+	case "container start", "container stop":
+		timeout = 90 * time.Second
+	case "container status", "container doctor":
+		timeout = 20 * time.Second
+	}
+	request, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var response proto.Message
 	switch adminArgs.command {
+	case "container status", "container doctor":
+		response, err = api.NewEngineServiceClient(conn).GetEngine(request,
+			&api.GetEngineRequest{Name: "container", IncludeClusters: adminArgs.command == "container doctor"})
+	case "container start", "container stop":
+		desired := "stopped"
+		if adminArgs.command == "container start" {
+			desired = "running"
+		}
+		response, err = api.NewEngineServiceClient(conn).SetEngineState(request,
+			&api.SetEngineStateRequest{Name: "container", DesiredState: desired})
 	case "system status":
 		response, err = api.NewSystemServiceClient(conn).Status(request, &api.StatusRequest{})
 	case "system doctor":
@@ -188,7 +210,8 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	}
 	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
-	case "system status", "system doctor", "system migrate", "vm ls", "vm inspect":
+	case "system status", "system doctor", "system migrate", "vm ls", "vm inspect",
+		"container status", "container doctor", "container start", "container stop":
 	default:
 		return adminCommand{}, false
 	}
@@ -196,7 +219,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		switch {
 		case arg == "--rollback" && result.command == "system migrate" && !result.rollback:
 			result.rollback = true
-		case arg == "--json" && result.command != "system migrate" && !result.json:
+		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && !result.json:
 			result.json = true
 		case arg == "--system" && !result.system && result.command == "vm ls":
 			result.system = true
@@ -224,6 +247,24 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 	case *api.DoctorResponse:
 		_, err := fmt.Fprintf(out, "Virtualization.framework available\nCPUs: %d–%d\nMemory: %d–%d bytes\n",
 			message.GetMinimumCpus(), message.GetMaximumCpus(), message.GetMinimumMemoryBytes(), message.GetMaximumMemoryBytes())
+		return err
+	case *api.GetEngineResponse:
+		engine := message.GetEngine()
+		if _, err := fmt.Fprintf(out, "Apple container %s (%s)\n", engine.GetVersion(), engine.GetState()); err != nil {
+			return err
+		}
+		if engine.GetDiagnostic() != "" {
+			if _, err := fmt.Fprintln(out, engine.GetDiagnostic()); err != nil {
+				return err
+			}
+		}
+		for _, cluster := range engine.GetClusters() {
+			if _, err := fmt.Fprintf(out, "%s\t%s\n", cluster.GetId(), cluster.GetState()); err != nil {
+				return err
+			}
+		}
+	case *api.SetEngineStateResponse:
+		_, err := fmt.Fprintf(out, "Apple container %s\n", message.GetOperation().GetState())
 		return err
 	case *api.MigrateResponse:
 		if !message.GetChanged() {

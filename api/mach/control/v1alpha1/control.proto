@@ -208,6 +208,12 @@ message Engine {
   bool primary = 5;
   bool compatible = 6;
   string diagnostic = 7;
+  repeated Cluster clusters = 8;
+}
+
+message Cluster {
+  string id = 1;
+  string state = 2;
 }
 
 message ListEnginesResponse {
@@ -218,6 +224,7 @@ message ListEnginesRequest {}
 
 message GetEngineRequest {
   string name = 1;
+  bool include_clusters = 2;
 }
 
 message GetEngineResponse {

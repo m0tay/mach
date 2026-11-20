@@ -33,6 +33,7 @@ type server struct {
 	api.UnimplementedEngineServiceServer
 	metadataMu sync.RWMutex
 	probeMu    sync.Mutex
+	engineMu   sync.RWMutex
 	root       string
 	startedAt  *timestamppb.Timestamp
 }

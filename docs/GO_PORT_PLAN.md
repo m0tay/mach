@@ -154,6 +154,12 @@ The isolated native worker phase has started. The staged Go `machctl system doct
 
 Build the static Linux arm64 agent with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o mach-agent ./cmd/mach-agent`. In a test guest, invoke it with `--machine-id ID --user USER`. It listens on Virtio socket port 10240 and accepts the host CID. Health and command streams, including PTY resize and named signals, can be exercised locally through the gRPC integration tests. The staged `mach` portal now sends the selected user, working directory, environment, stdin, terminal size, and signals over the control API. It returns the command's exact exit status. A signed worker can exercise the Virtio health path with `machd worker-agent-check DISK CPUS MEMORY_MIB EXPECTED_MACHINE_ID` using a fixture that boots with its raw disk attached read-only and has the agent configured at port 10240. The controller's exec relay remains pending. The agent supports atomic file uploads, regular-file downloads, and Unix or loopback TCP socket relay. The Nix package builds the static Linux arm64 agent alongside the host binary. Guest shutdown and live transport validation remain.
 
+## Staged Apple container integration
+
+The dependency lock records the signed Apple container 1.7.1 installer. `machctl container setup --verify-only` checks the package size, SHA256, leaf installer identity, and macOS trust policy. Setup accepts `--package PATH` to use an existing copy of that exact package. Invoking setup without `--verify-only` calls the macOS installer after verification and requests authorization through the terminal.
+
+The staged controller delegates container start, stop, and status to the documented Apple CLI. `machctl container doctor --json` includes cluster IDs and states when the service is running. Keep using Apple `container` and `kubectl` for workload operations. Apple container DNS integration and signed runtime validation are still pending.
+
 ## Acceptance tests
 
 - Golden tests for CLI parsing/output/exit codes, JSON output, completion, and old YAML fixtures.
