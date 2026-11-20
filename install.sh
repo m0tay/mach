@@ -13,7 +13,8 @@ esac
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || {
     echo "Mach release packaging requires macOS on Apple Silicon." >&2; exit 1;
 }
-VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+python3 scripts/version.py check
+VERSION=$(tr -d '[:space:]' < VERSION)
 REPOSITORY="https://github.com/m0tay/mach"
 ARCHIVE_NAME="mach-$VERSION-aarch64-apple-darwin.tar.gz"
 RELEASE_URL="$REPOSITORY/releases/download/v$VERSION/$ARCHIVE_NAME"

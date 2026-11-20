@@ -1,0 +1,82 @@
+set shell := ["bash", "-euo", "pipefail", "-c"]
+set positional-arguments := true
+
+# Show the available project commands.
+default: list
+
+list:
+    @just --list
+
+# Build and ad-hoc sign the debug binary.
+build:
+    cargo build
+    codesign --force --entitlements entitlements.plist --sign - target/debug/mach
+
+# Format the Rust workspace.
+fmt:
+    cargo fmt --all
+
+# Validate repository metadata and type-check the current implementation.
+check: agent-check
+    cargo check --workspace --locked
+
+# Run unit and documentation tests.
+test:
+    cargo test --workspace --locked
+
+# Run the live CLI primitive suite.
+test-cli:
+    ./tests/test_cli_primitives.sh
+
+# Run the full live virtualization suite.
+test-live:
+    ./tests/test_real_deal.sh
+
+# Build, sign, install, and package Mach locally.
+install:
+    ./install.sh
+
+# Package a release candidate using the signed install pipeline.
+package: install
+
+# Check canonical version metadata for drift.
+version-check:
+    python3 scripts/version.py check
+
+# Set and synchronize the next product version.
+version-set version:
+    python3 scripts/version.py set "$1"
+    cargo check --workspace
+    python3 scripts/version.py check
+
+# Validate portable agent instructions, adapters, and skills.
+agent-check: version-check
+    python3 scripts/validate_agent_workflow.py
+
+# Run a supported coding agent in a clone-mode Docker Sandbox.
+agent agent:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "$1" in
+        codex|claude) ;;
+        *) echo "agent must be codex or claude" >&2; exit 2 ;;
+    esac
+    sbx run --clone --name "mach-$1" "$1" .
+
+agent-codex: (agent "codex")
+
+agent-claude: (agent "claude")
+
+# Remove only the selected named agent sandbox.
+agent-rm agent:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "$1" in
+        codex|claude) ;;
+        *) echo "agent must be codex or claude" >&2; exit 2 ;;
+    esac
+    sbx rm "mach-$1"
+
+# Remove Cargo build outputs.
+clean:
+    cargo clean

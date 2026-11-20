@@ -13,7 +13,7 @@ Requires an Apple Silicon Mac running macOS Sonoma or later. The packaging scrip
 From a source checkout with the Rust toolchain and Apple command line tools installed:
 
 ```bash
-./install.sh
+just install
 ```
 
 This builds and signs the executable with virtualization entitlements, installs development binaries in `~/.cargo/bin`, and packages the distribution. Check `command -v mach` and `mach --version` to confirm which installation your shell uses.
@@ -68,6 +68,16 @@ Run `mach --help`, `machctl --help`, or a command's `--help` for options. Unix d
 
 ### Development and validation
 
-Read [AGENTS.md](AGENTS.md) before changing the project. Build and sign with `./install.sh`; validate with `cargo test --workspace`, `./tests/test_cli_primitives.sh`, and `./tests/test_real_deal.sh`. Live tests create machines and require a working macOS virtualization environment. A passing typecheck alone does not establish that VM boot, NAT, Docker forwarding, or Rosetta works.
+Read [AGENTS.md](AGENTS.md) before changing the project. The root `justfile` is the stable command interface for humans and coding agents:
+
+```bash
+just check       # metadata and type checks
+just test        # unit and documentation tests
+just install     # signed build, local install, and package
+just test-cli    # live CLI primitive suite
+just test-live   # full live virtualization suite
+```
+
+Project-specific agent skills live under `.agents/skills`; `just agent-codex` and `just agent-claude` start clone-mode Docker Sandboxes. Live tests create task-owned machines and require a working macOS virtualization environment. A passing typecheck alone does not establish that VM boot, NAT, Docker forwarding, or Rosetta works.
 
 MIT License.

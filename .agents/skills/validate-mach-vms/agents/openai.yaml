@@ -1,0 +1,4 @@
+interface:
+  display_name: "Validate Mach VMs"
+  short_description: "Run safe live Mach VM validation"
+  default_prompt: "Use $validate-mach-vms to plan and run task-owned live VM validation for this change."

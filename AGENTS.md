@@ -1,215 +1,79 @@
-# AGENTS.md — AI Agent Pairing & Engineering Guide for Mach
+# Mach Agent Guide
 
-Welcome, AI Coding Agent! This document is the definitive guide for developing, maintaining, and extending **Mach**. Read this thoroughly before planning, implementing, or running tests.
+## Project truth
 
----
+Mach provides Linux VMs and container integration for Apple Silicon through Rust and Objective-C bindings to Apple's Virtualization.framework. Low overhead, fast startup, and OrbStack interface parity are goals, not measured guarantees. Do not publish performance or competitor claims without reproducible evidence.
 
-## 1. Project Vision and Verified Architecture
+The current implementation includes VirtioFS host sharing, APFS clone attempts with copy fallbacks, SSH guest execution, a Docker socket tunnel, port forwarding, DNS/proxy services, and optional K3s. Source presence does not prove live correctness; use the applicable validation tier below.
 
-Mach provides Linux VMs and container integration for Apple Silicon through Rust and Objective-C bindings to Apple's Virtualization.framework. Low overhead, fast startup, and OrbStack interface parity are goals, not established measurements or completed feature claims. Do not publish numeric performance or competitor comparisons without reproducible measurements and sources.
+Docker and K3s share the protected `mach-system` infrastructure VM but use separate dockerd and K3s containerd image stores. Docker images are not automatically available to Kubernetes. The host bridge listens on `0.0.0.0:32222` and validates peers. Host `/Users` sharing exposes host files to guest commands.
 
-Implemented components include VirtioFS host sharing, APFS clone attempts with copy fallbacks, SSH guest execution, a Docker socket tunnel, a background port forwarder and DNS/proxy services, and optional K3s. Their presence in source does not establish live correctness: verify the relevant behavior on real VMs.
+## Interface contracts
 
-Docker and K3s use the protected `mach-system` infrastructure VM, with separate dockerd and K3s containerd image stores. Docker builds are not automatically available to Kubernetes. The host bridge listens on `0.0.0.0:32222` and validates peers; it is not a localhost-only listener. Host `/Users` sharing exposes host files to guest commands.
+- `mach` opens a Linux shell or runs a guest command. Reserve only `start`, `stop`, `restart`, `shell`, `create`, `delete`, `list`/`ls`, `menu`, and help/version handling.
+- `mach docker ...` always invokes the selected guest's Docker executable.
+- Administration belongs exclusively to `machctl`, including inspection, diagnostics, configuration, daemons, Docker/Kubernetes control, mounts, export/import, clone, and rename.
+- If an administrative command is entered through `mach`, direct the user to `machctl`; never duplicate the host operation.
+- Infrastructure Docker clients use `docker --context mach` with `~/.mach/run/docker.sock`.
+- Domain and published-port availability depends on daemon, resolver, tunnel, and guest service health; configuration alone is not proof of reachability.
 
-## 2. Interface Contract
+Use `$review-mach-architecture` before changing these boundaries, VM ownership, host sharing, Docker/K3s storage, networking, or public claims.
 
-- `mach` opens a Linux shell or runs a guest command. Reserve only daily lifecycle verbs (`start`, `stop`, `restart`, `shell`, `create`, `delete`, `list`/`ls`) and `menu`, alongside help/version handling.
-- Administration belongs to `machctl`. `mach docker ...` always means the guest Docker executable; `machctl docker ...` manages the infrastructure engine.
-- Use host `docker --context mach ...` with `~/.mach/run/docker.sock` for the infrastructure Docker engine. Optional `machctl docker start --system` configures the legacy system socket and may require privileges.
-- Local domains and published Docker ports depend on daemon, resolver, tunnel, and guest service health. Do not promise universal domain or port availability from configuration alone.
+## Canonical commands
 
----
-
-## 3. Workspace & Crate Structure
-
-```
-mach/
-├── Cargo.toml                  # Workspace manifest
-├── entitlements.plist          # macOS codesigning entitlements (Hypervisor + Virtualization)
-├── install.sh                  # Build, install to ~/.cargo/bin, and codesign script
-├── tests/
-│   ├── test_cli_primitives.sh  # CLI regression assertions (inspect script for current scope)
-│   └── test_real_deal.sh       # Live VM integration checks (boot, NAT, Rosetta, Docker)
-├── assets/                     # Minimal Linux kernel, icons, & Alpine initrd assets
-├── crates/
-│   ├── mach-common/            # Shared types, machine metadata, config, APFS CoW utilities
-│   │   ├── src/config.rs       # MachConfig (~/.mach/config.yaml; legacy JSON migration)
-│   │   ├── src/machine.rs      # Machine struct, MachineState enum, persistence
-│   │   └── src/error.rs        # Typed errors
-│   ├── mach-vmm/               # Low-level macOS virtualization engine
-│   │   ├── src/vz.m            # Objective-C Virtualization.framework implementation
-│   │   ├── src/vz.rs           # FFI bridge to vz.m
-│   │   └── src/vmm.rs          # VMM abstraction & hypervisor process lifecycle
-│   └── mach-cli/               # Unified CLI binary (mach & machctl)
-│       ├── src/main.rs         # Binary entrypoint & dual-mode dispatcher (mach vs machctl)
-│       ├── src/cli.rs          # Clap CLI definition & subcommands
-│       ├── src/commands/       # Subcommand handlers (create, list, start, stop, delete, run_cmd, etc.)
-│       ├── src/ssh.rs          # Dedicated SSH key management (~/.mach/ssh/id_ed25519)
-│       ├── src/cloud_init.rs   # NoCloud cidata.iso generator using native hdiutil
-│       ├── src/images.rs       # Curated cloud image catalog & image download and decompression
-│       ├── src/dns.rs          # Async UDP DNS responder on 127.0.0.1:5354 (*.mach.local)
-│       ├── src/port_forward.rs # Async dynamic port forwarder for published container ports
-│       ├── src/proxy.rs        # HTTP/HTTPS reverse proxy for container domain routing
-│       ├── src/bridge.rs       # Host bridge daemon (mac open, mac pbcopy, mac pbpaste)
-│       └── src/tls.rs          # Local wildcard TLS CA generator
-```
-
----
-
-## 4. Golden Rules for AI Agents
-
-### Rule 1: Codesigning with Entitlements is Mandatory
-Apple Silicon hypervisor frameworks strictly require specific entitlements. Running an unsigned or improperly signed `mach` binary will fail with OS signal `SIGKILL` or initialization failure `-2`.
-- Whenever modifying Rust code in `crates/`, always recompile and install with:
-  ```bash
-  ./install.sh
-  ```
-- For focused local validation, manually sign the binary (the complete release still requires `./install.sh`):
-  ```bash
-  codesign --force --entitlements entitlements.plist --sign - target/release/mach
-  ```
-
-### Rule 2: Verify with Live Terminal Tests Before Declaring Done
-Do **NOT** assume code works just because `cargo check` passes.
-- Always execute and verify actual command exit codes and outputs.
-- Run the real-deal integration test suite:
-  ```bash
-  ./tests/test_real_deal.sh
-  ```
-- Run the CLI primitives test suite:
-  ```bash
-  ./tests/test_cli_primitives.sh
-  ```
-
-### Rule 3: Keep Git Clean and Committed
-- Do not leave dirty untracked files or abandoned test machines lying around.
-- Regularly inspect `git status` and commit completed work with clean, conventional commit messages.
-
-### Rule 4: Clean Up Only Task-Owned State
-- Record pre-existing machines, services, and processes before live tests.
-- Use unique test names and stop/delete only machines created by this task.
-- Never use blanket `killall mach`, broad `pkill`, or delete user machines as test cleanup.
-- Preserve logs and report failures before removing task-owned state. Restore services to their prior state where practical.
-
-### Rule 5: Strict Separation of `mach` vs `machctl` (Commands in ONE Place Only — NEVER Duplicate!)
-Commands must live in **ONE place and one place only**. Never duplicate commands across both `mach` and `machctl`.
-- **`mach` is the daily driver CLI**:
-  - Drops into the interactive Linux shell when run with 0 arguments (`mach`).
-  - Transparently executes commands inside Linux (`mach uname -a`, `mach apt update`, `mach docker ps`, `mach -m debian -u root whoami`).
-  - Intercepts ONLY basic daily machine lifecycle verbs: `start`, `stop`, `restart`, `shell`, `create`, `delete`, `list` / `ls`, `menu`.
-  - **NEVER add administration, inspection, configuration, or management subcommands to `mach`!**
-- **`machctl` is the single administration & control plane CLI** (mirroring `orbctl`):
-  - All control plane, system diagnostics, inspection, and administration tools live exclusively here:
-    `inspect`, `dump`, `info`, `top`, `doctor`, `config`, `daemon`, `dns`, `tls`, `k8s`, `docker`, `mount`, `code`, `link`, `debug`, `export`, `import`, `clone`, `rename`.
-- **If a control plane command is invoked via `mach`** (e.g. `mach inspect` or `mach dump`):
-  - `mach` must NOT execute the host administration operation. It should direct the user to `machctl <command>`. Guest Docker commands are always passed through to the selected guest.
-
-### Rule 6: Strictly Follow SemVer & Display Version Discretely
-- Every patch/change must increment the minor version (e.g. `0.1.0` -> `0.2.0` -> `0.3.0`).
-- The delivered binary must display the version:
-  - In CLI: `mach --version`, `machctl --version`, `mach version`, and in `machctl doctor`.
-  - In macOS menu bar: Discretely displayed as tooltip `mach v<VERSION>` on hover, and as a disabled non-clickable menu item `mach v<VERSION>` directly above `Quit Mach` in the dropdown.
-- Keep `Cargo.toml`, `Formula/mach.rb`, manpages (`mach.1`, `machctl.1`), and tests in sync.
-- Automate distribution archive packaging and Homebrew tap synchronization via `./install.sh`.
-
-### Rule 7: Mandatory Post-Implementation Release Pipeline
-Whenever implementing a solution, bug fix, or feature in Mach, you MUST complete the full end-to-end release pipeline before declaring the task finished:
-
-1. **Update Package & Bump Minor SemVer**:
-   - Increment minor version in `Cargo.toml` (e.g. `0.14.0` -> `0.15.0`).
-   - Sync `man/man1/mach.1` and `man/man1/machctl.1` headers.
-   - Run `./install.sh` to compile, codesign with Apple Silicon entitlements, update `~/.cargo/bin`, package distribution archives (`dist/mach-<VERSION>-aarch64-apple-darwin.tar.gz`), and update `Formula/mach.rb` + `Casks/mach.rb`. Local Homebrew tap synchronization is an explicit `./install.sh --sync-tap` step; publishing the release archive is separate. Verify the published URL and checksum before reinstalling from it.
-
-2. **Verify Tests**:
-   - Ensure unit tests (`cargo test --workspace`) and CLI primitives (`./tests/test_cli_primitives.sh`) pass 100%.
-
-3. **Clean Git Commit**:
-   - Stage all modified crates, manpages, and the newly generated distribution archive.
-   - Commit with a clean, conventional commit message:
-     ```bash
-     git add <reviewed-task-files> && git commit -m "fix: <description> (v<VERSION>)"
-     ```
-
-4. **Push to Remote**:
-   - Push the reviewed release commit and release tag. Check the target branch and remote first; do not overwrite unrelated work:
-     ```bash
-     git push origin main
-     git push origin v<VERSION>
-     ```
-
-5. **Brew Reinstall & System Refresh (CLI + Menu Bar)**:
-   - Reinstall the Homebrew cask to refresh the primary CLI binaries (`/opt/homebrew/bin/mach` and `/opt/homebrew/bin/machctl`), shell completions, and man pages:
-     ```bash
-     brew reinstall --cask mach
-     ```
-   - If the menu bar was running, restart only its identified process and verify the replacement displays the release version. Do not start it on a previously headless installation.
-   - Verify the installed version in terminal:
-     ```bash
-     mach --version && machctl --version
-     ```
-
----
-
-## 5. Key Technical Invariants & Gotchas
-
-### 1. DHCP Lease Discovery in `/var/db/dhcpd_leases`
-- macOS `bootpd` writes DHCP leases to `/var/db/dhcpd_leases`.
-- **CRITICAL**: The `lease=0x...` value in this file is the **expiration timestamp** (~3600s in the future), NOT the creation timestamp!
-- Always record `(prev_mac_ts, prev_name_ts)` *before* spawning the VMM child process using `get_machine_lease_timestamps()`.
-- Match against the hardware MAC pattern first (`52:54:0:12:xx:yy`). Fall back to machine name only if MAC is missing.
-- In `cloud-init.rs`, configure `dhcp-identifier: mac` in `network-config` and inject `bootcmd` setting `[DHCPv4] ClientIdentifier=mac` into `/etc/systemd/network/99-mach-mac.network`. This forces systemd-networkd to send the Ethernet MAC instead of RFC 4361 DUIDs.
-
-### 2. Dedicated SSH Keys (`crates/mach-cli/src/ssh.rs`)
-- Mach maintains a dedicated SSH key pair in `~/.mach/ssh/id_ed25519`.
-- Mach internal commands (`mach run`, `mach shell`, `mach start`, Docker socket tunnel) must include `crate::ssh::mach_ssh_args()`, which passes `-i ~/.mach/ssh/id_ed25519`.
-- Both Mach's dedicated public key and host public keys (`~/.ssh/*.pub`) are injected into the VM via cloud-init `authorized_keys`.
-- This prevents "Too many authentication failures" when the user has multiple SSH keys loaded in `ssh-agent`.
-
-### 3. Smart Machine Defaults
-- Default Linux distro: `ubuntu` (if omitted in `mach create`).
-- Auto-naming: If `name` is omitted, use the distro name. If taken, auto-increment (`fedora` -> `fedora-2` -> `fedora-3`).
-- Auto-default tracking: The first created machine is automatically saved as `default_machine` in `~/.mach/config.yaml`.
-- When a machine is deleted, if it was the default machine, clear `default_machine = None`.
-
-### 4. Docker Socket & Forwarding
-- Linux guest VM runs `dockerd` at `/var/run/docker.sock`.
-- `machctl docker start` establishes the infrastructure Docker SSH background tunnel:
-  ```bash
-  ssh -f -nNT -L ~/.mach/run/docker.sock:/var/run/docker.sock root@<guest-ip>
-  ```
-- Docker CLI connects via `docker --context mach` pointing to `unix:///Users/<user>/.mach/run/docker.sock`.
-- Dynamic port forwarder detects published container ports and binds `127.0.0.1:PORT` on macOS to forward connections to the guest VM.
-
-### 5. Apple Silicon Rosetta 2 for Linux
-- Handled natively via `VZLinuxRosettaDirectoryShare` mounted at tag `rosetta` in `vz.m`.
-- Inside the guest VM, cloud-init / start logic mounts VirtioFS `rosetta` at `/media/rosetta` and registers the ELF translation handler in `/proc/sys/fs/binfmt_misc/register`.
-- Allows transparent execution of `x86_64` binaries and Docker containers on Apple Silicon (`docker run --platform linux/amd64`).
-
----
-
-## 6. Development Cheat Sheet
+Use the root `justfile`; its language-neutral recipe names are the stable human and agent interface.
 
 | Task | Command |
-| :--- | :--- |
-| **Fast Typecheck** | `cargo check --workspace` |
-| **Build & Install Signed CLI** | `./install.sh` |
-| **Run Real-Deal Virtualization Tests** | `./tests/test_real_deal.sh` |
-| **Run CLI Primitives Tests** | `./tests/test_cli_primitives.sh` |
-| **List Machines** | `mach ls` or `machctl list` |
-| **Start / Stop Machine** | `mach start <name>` / `mach stop <name>` |
-| **Open Linux Shell** | `mach` (default machine) or `mach shell <name>` |
-| **Guest Command Execution** | `mach uname -a` or `mach -m <name> uname -a` |
-| **Docker Context Setup** | `machctl docker start` |
-| **Health Check** | `machctl doctor` |
-| **Inspect Machine Specs (YAML/JSON)** | `machctl inspect <name>` / `machctl inspect <name> --json` |
-| **Dump Raw Machine Config (YAML/JSON)** | `machctl dump <name>` / `machctl dump <name> --json` |
+| --- | --- |
+| List commands | `just` |
+| Build signed debug binary | `just build` |
+| Format | `just fmt` |
+| Metadata + type checks | `just check` |
+| Unit and doc tests | `just test` |
+| Live CLI primitives | `just test-cli` |
+| Full live VM suite | `just test-live` |
+| Signed install + package | `just install` |
+| Agent metadata | `just agent-check` |
+| Version consistency | `just version-check` |
+| Clone-mode Codex sandbox | `just agent-codex` |
+| Clone-mode Claude sandbox | `just agent-claude` |
 
----
+## Validation tiers
 
-## 7. Guidelines for Parallel Subagent Workflows
+- Documentation, agent metadata, or workflow-only changes: run `just agent-check`, the directly affected checks, and `git diff --check`. They do not require a product version bump or binary release.
+- Rust or Objective-C changes: run `just check`, `just test`, and `just install`. The install step provides the entitlements required by Virtualization.framework.
+- CLI behavior: additionally run `just test-cli` and verify real exit codes and output.
+- VM, SSH, networking, VirtioFS, Docker/K3s, port forwarding, DNS, proxy, or Rosetta behavior: use `$validate-mach-vms` and run the relevant live suite.
+- Product release/version work: use `$release-mach`. `VERSION` is authoritative; do not hand-edit version consumers independently.
 
-When deploying subagents in parallel to execute sprints or fix issues:
-1. **Isolated Responsibilities**: Scope subagents by clear functional boundaries (e.g., Subagent 1: Distro image catalog in `images.rs`; Subagent 2: Port forwarding & DNS in `port_forward.rs` and `dns.rs`).
-2. **Synchronized Compilation**: Ensure subagents run `cargo check` within their crates, but only the main coordinator runs `./install.sh` and executes integration tests to prevent binary lock contention.
-3. **Verify Before Reporting**: Subagents must include exact command outputs demonstrating verification of their work.
+Never treat `cargo check` or source inspection as proof of live VM behavior.
+
+## Safety and cleanup
+
+- Record pre-existing machines, services, containers, and relevant processes before live tests.
+- Use unique task-owned fixture names. Stop or delete only state created by the task.
+- Never use blanket `killall mach`, broad `pkill`, or delete user machines.
+- Preserve failure logs before cleanup and restore prior service/default-machine state where practical.
+- Do not expose or commit credentials, private keys, `.env` files, machine data, or local agent settings.
+- Treat guest commands as able to access shared host paths under `/Users`.
+
+## Technical invariants
+
+- `/var/db/dhcpd_leases` `lease=0x...` is an expiration timestamp, not a creation time. Record previous MAC/name timestamps before spawning the VMM, match hardware MAC first, and fall back to name only when necessary.
+- Cloud-init networking must request MAC-based DHCP identity for systemd-networkd.
+- Internal SSH uses the dedicated `~/.mach/ssh/id_ed25519` arguments from `crate::ssh::mach_ssh_args()`; both the Mach key and host public keys are injected through cloud-init.
+- The first created machine becomes the default. Deleting the default clears it. Omitted names derive from the distro and auto-increment on collisions.
+- `machctl docker start` tunnels the infrastructure guest socket to `~/.mach/run/docker.sock`; dynamic forwarding binds published ports on `127.0.0.1`.
+- Rosetta uses `VZLinuxRosettaDirectoryShare`, VirtioFS tag `rosetta`, and guest `binfmt_misc` registration.
+
+## Version and Git policy
+
+- Root `VERSION` is the canonical stable SemVer value. Use `just version-set X.Y.Z`, then complete `$release-mach`; never update only Cargo, manpages, or Homebrew definitions.
+- Product changes increment the minor version unless the user explicitly chooses another SemVer transition. Workflow/docs-only changes keep the current product version.
+- Preserve unrelated working-tree changes. Review exact targets before staging.
+- Use conventional commits. Do not force-push, rewrite unrelated history, or publish a release without the required remote/auth checks.
+- Keep the repository free of task-owned scratch files and abandoned VM fixtures.
+
+## Parallel work
+
+Partition agents by non-overlapping subsystems. Agents may run focused checks, but one coordinator owns `just install`, live integration suites, version synchronization, final staging, and release actions to avoid binary locks and shared-state races.

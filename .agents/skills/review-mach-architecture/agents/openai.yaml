@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review Mach Architecture"
+  short_description: "Review Mach architecture and contracts"
+  default_prompt: "Use $review-mach-architecture to assess this change against Mach's CLI and VM architecture contracts."

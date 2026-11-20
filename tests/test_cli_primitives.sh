@@ -48,10 +48,10 @@ echo -e "${BLUE}======================================================${NC}\n"
 echo -e "${YELLOW}[1/15] Testing version and help output...${NC}"
 VER_OUT=$(mach version)
 assert_contains "$VER_OUT" "mach" "mach version returns valid header"
-CARGO_VER=$(grep '^version = ' "$SCRIPT_DIR/../Cargo.toml" | head -n 1 | cut -d '"' -f 2)
-assert_contains "$VER_OUT" "$CARGO_VER" "mach version returns semantic version"
-assert_contains "$(mach --version)" "$CARGO_VER" "mach --version matches workspace"
-assert_contains "$(machctl --version)" "$CARGO_VER" "machctl --version matches workspace"
+EXPECTED_VER=$(tr -d '[:space:]' < "$SCRIPT_DIR/../VERSION")
+assert_contains "$VER_OUT" "$EXPECTED_VER" "mach version returns canonical version"
+assert_contains "$(mach --version)" "$EXPECTED_VER" "mach --version matches VERSION"
+assert_contains "$(machctl --version)" "$EXPECTED_VER" "machctl --version matches VERSION"
 
 HELP_OUT=$(machctl --help)
 assert_contains "$HELP_OUT" "Create a new Linux machine" "machctl --help lists machine management"

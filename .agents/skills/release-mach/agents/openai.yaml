@@ -1,0 +1,4 @@
+interface:
+  display_name: "Release Mach"
+  short_description: "Prepare and verify a Mach release"
+  default_prompt: "Use $release-mach to prepare and verify the next Mach release end to end."
