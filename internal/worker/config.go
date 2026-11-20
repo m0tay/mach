@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,7 +18,7 @@ func ValidateConfiguration(disk, cpuArg, memoryArg string) error {
 // BootSmoke starts and stops an EFI VM using a read-only raw disk attachment.
 func BootSmoke(ctx context.Context, disk, cpuArg, memoryArg string) error {
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return bootSmoke(ctx, path, cpus, memory, "")
+		return bootSmoke(ctx, path, cpus, memory, "", nil)
 	})
 }
 
@@ -27,7 +28,17 @@ func CheckGuestAgent(ctx context.Context, disk, cpuArg, memoryArg, machineID str
 		return fmt.Errorf("expected guest machine ID must not be empty")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return bootSmoke(ctx, path, cpus, memory, machineID)
+		return bootSmoke(ctx, path, cpus, memory, machineID, nil)
+	})
+}
+
+// ServeGuestAgent boots a fixture and relays its agent to a local listener.
+func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, machineID string) error {
+	if machineID == "" {
+		return fmt.Errorf("expected guest machine ID must not be empty")
+	}
+	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
+		return bootSmoke(ctx, path, cpus, memory, machineID, listener)
 	})
 }
 

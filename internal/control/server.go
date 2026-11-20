@@ -4,14 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
@@ -40,25 +36,11 @@ type server struct {
 
 func Serve(ctx context.Context, root string) error {
 	path := SocketPath(root)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	info, err := os.Lstat(filepath.Dir(path))
+	listener, err := listenLocal(path)
 	if err != nil {
 		return err
-	}
-	owner := info.Sys().(*syscall.Stat_t).Uid
-	if !info.IsDir() || owner != uint32(os.Geteuid()) || info.Mode().Perm()&0o022 != 0 {
-		return fmt.Errorf("controller runtime directory must be owned by the current user and writable only by that user")
-	}
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
-	if err != nil {
-		return fmt.Errorf("bind controller socket: %w", err)
 	}
 	defer listener.Close()
-	if err := os.Chmod(path, 0o600); err != nil {
-		return err
-	}
 
 	rpc := grpc.NewServer(grpc.MaxRecvMsgSize(maxMessageSize), grpc.MaxSendMsgSize(maxMessageSize),
 		grpc.UnaryInterceptor(requireDeadline))
@@ -70,7 +52,7 @@ func Serve(ctx context.Context, root string) error {
 	reflection.Register(rpc)
 	stop := context.AfterFunc(ctx, rpc.Stop)
 	defer stop()
-	if err := rpc.Serve(localListener{listener}); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+	if err := rpc.Serve(listener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
 		return err
 	}
 	return nil

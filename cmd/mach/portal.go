@@ -95,6 +95,9 @@ func runPortal(ctx context.Context, args []string, stdin *os.File, stdout, stder
 		return portalError(stderr, err)
 	}
 
+	signals := make(chan os.Signal, 8)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGWINCH)
+	defer signal.Stop(signals)
 	fd := int(stdin.Fd())
 	output, outputIsFile := stdout.(*os.File)
 	if term.IsTerminal(fd) && outputIsFile && term.IsTerminal(int(output.Fd())) {
@@ -116,9 +119,6 @@ func runPortal(ctx context.Context, args []string, stdin *os.File, stdout, stder
 		return portalError(stderr, err)
 	}
 
-	signals := make(chan os.Signal, 8)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGWINCH)
-	defer signal.Stop(signals)
 	var sender sync.Mutex
 	send := func(request *api.ExecRequest) error {
 		sender.Lock()

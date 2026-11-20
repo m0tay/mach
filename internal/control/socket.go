@@ -2,10 +2,12 @@ package control
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -54,12 +56,21 @@ func (l localListener) Accept() (net.Conn, error) {
 	}
 }
 
+func GuestSocketPath(root, id string) string {
+	hash := sha256.Sum256([]byte(id))
+	return filepath.Join(root, "run", fmt.Sprintf("guest-%x.sock", hash[:8]))
+}
+
 func Connect(root string) (*grpc.ClientConn, error) {
-	return grpc.NewClient("passthrough:///machd",
+	return connectSocket(SocketPath(root))
+}
+
+func connectSocket(path string) (*grpc.ClientConn, error) {
+	return grpc.NewClient("passthrough:///mach-local",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			dialer := net.Dialer{}
-			conn, err := dialer.DialContext(ctx, "unix", SocketPath(root))
+			conn, err := dialer.DialContext(ctx, "unix", path)
 			if err != nil {
 				return nil, err
 			}
@@ -70,4 +81,32 @@ func Connect(root string) (*grpc.ClientConn, error) {
 			return conn, nil
 		}),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxMessageSize), grpc.MaxCallSendMsgSize(maxMessageSize)))
+}
+
+// ListenGuest opens a same-user-only socket for an isolated worker.
+func ListenGuest(root, id string) (net.Listener, error) {
+	return listenLocal(GuestSocketPath(root, id))
+}
+
+func listenLocal(path string) (net.Listener, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	owner := info.Sys().(*syscall.Stat_t).Uid
+	if !info.IsDir() || owner != uint32(os.Geteuid()) || info.Mode().Perm()&0o022 != 0 {
+		return nil, fmt.Errorf("runtime directory must be owned by the current user and writable only by that user")
+	}
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return nil, fmt.Errorf("bind local socket: %w", err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		listener.Close()
+		return nil, err
+	}
+	return localListener{listener}, nil
 }

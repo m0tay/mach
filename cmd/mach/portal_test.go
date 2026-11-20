@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,7 +11,7 @@ import (
 	"time"
 
 	"github.com/m0tay/mach/internal/control"
-	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	api "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
 	"google.golang.org/grpc"
 )
 
@@ -35,7 +34,12 @@ func TestPortalOptions(t *testing.T) {
 }
 
 type fixtureExecServer struct {
-	api.UnimplementedMachineServiceServer
+	api.UnimplementedGuestServiceServer
+	machineID string
+}
+
+func (f fixtureExecServer) Health(context.Context, *api.HealthRequest) (*api.HealthResponse, error) {
+	return &api.HealthResponse{MachineId: f.machineID}, nil
 }
 
 func (fixtureExecServer) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse]) error {
@@ -76,18 +80,53 @@ func TestPortalStreamsExactExit(t *testing.T) {
 	}
 	defer os.RemoveAll(root)
 	t.Setenv("MACH_HOME", root)
-	socket := control.SocketPath(root)
-	if err := os.Mkdir(filepath.Dir(socket), 0o700); err != nil {
-		t.Fatal(err)
+	fixture := filepath.Join("..", "..", "tests", "fixtures", "rust-v0.15.0")
+	for target, name := range map[string]string{
+		"config.yaml":                         "config.yaml",
+		"machines/baseline-user/machine.yaml": "machine.yaml",
+	} {
+		destination := filepath.Join(root, target)
+		data, err := os.ReadFile(filepath.Join(fixture, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(destination, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	listener, err := net.Listen("unix", socket)
+	const id = "0d845319-07d3-4c91-b9d8-b185b5ca82fd"
+	listener, err := control.ListenGuest(root, id)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer listener.Close()
 	server := grpc.NewServer()
-	api.RegisterMachineServiceServer(server, fixtureExecServer{})
+	api.RegisterGuestServiceServer(server, fixtureExecServer{machineID: id})
 	go server.Serve(listener)
 	defer server.Stop()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	done := make(chan error, 1)
+	go func() { done <- control.Serve(ctx, root) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("controller: %v", err)
+		}
+	}()
+	for {
+		if info, err := os.Stat(control.SocketPath(root)); err == nil && info.Mode().Perm() == 0o600 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("controller socket did not become ready")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 
 	read, write, err := os.Pipe()
 	if err != nil {
@@ -101,8 +140,6 @@ func TestPortalStreamsExactExit(t *testing.T) {
 	if err := write.Close(); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
 	var stdout, stderr bytes.Buffer
 	code := runPortal(ctx, []string{"start", "$literal"}, read, &stdout, &stderr)
 	if code != 255 || stdout.String() != "input" || stderr.String() != "diagnostic" {

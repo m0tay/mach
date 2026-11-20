@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"structs"
 	"time"
 	"unsafe"
@@ -55,7 +56,7 @@ func newCompletionBlock(encoding string, callback any) (*completionBlock, error)
 	return block, nil
 }
 
-func bootSmoke(ctx context.Context, path string, cpus, memory uint64, expectedAgent string) error {
+func bootSmoke(ctx context.Context, path string, cpus, memory uint64, expectedAgent string, listener net.Listener) error {
 	return withConfiguration(path, cpus, memory, func(native objcRuntime, config objcID, describe func(string, objcID) error) error {
 		var isMainThread func() int32
 		purego.RegisterLibFunc(&isMainThread, purego.RTLD_DEFAULT, "pthread_main_np")
@@ -136,8 +137,16 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, expectedAg
 		var healthErr error
 		if expectedAgent != "" {
 			healthCtx, cancelHealth := context.WithTimeout(ctx, 45*time.Second)
-			healthErr = checkAgentHealth(healthCtx, native, vm, expectedAgent, describe, pump)
+			dial, err := newVirtioDialer(native, vm, describe, pump)
+			if err != nil {
+				healthErr = err
+			} else {
+				healthErr = waitForAgent(healthCtx, dial, expectedAgent, pump)
+			}
 			cancelHealth()
+			if healthErr == nil && listener != nil {
+				healthErr = relayGuest(ctx, listener, dial, pump)
+			}
 		}
 		stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancelStop()

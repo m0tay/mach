@@ -1,0 +1,128 @@
+package control
+
+import (
+	"context"
+	"errors"
+	"io"
+
+	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse]) error {
+	first, err := stream.Recv()
+	if err == io.EOF || (err == nil && first.GetStart() == nil) {
+		return status.Error(codes.InvalidArgument, "first request must start a command")
+	}
+	if err != nil {
+		return err
+	}
+	start := first.GetStart()
+	ctx, cancel := context.WithCancel(stream.Context())
+	defer cancel()
+	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: start.GetMachine()})
+	if err != nil {
+		return err
+	}
+	id := result.GetMachine().GetId()
+	connection, err := connectSocket(GuestSocketPath(s.root, id))
+	if err != nil {
+		return status.Error(codes.Unavailable, err.Error())
+	}
+	defer connection.Close()
+
+	// The worker's socket is local to the same user. Confirm that it is
+	// forwarding the selected VM before sending the guest command.
+	healthCtx, stopHealth := context.WithTimeout(ctx, RequestTimeout)
+	client := guest.NewGuestServiceClient(connection)
+	health, err := client.Health(healthCtx, &guest.HealthRequest{})
+	stopHealth()
+	if err != nil {
+		return status.Errorf(codes.Unavailable, "guest %s is unavailable: %s", result.GetMachine().GetName(), status.Convert(err).Message())
+	}
+	if health.GetMachineId() != id {
+		return status.Error(codes.FailedPrecondition, "worker returned an unexpected guest identity")
+	}
+	commands, err := client.Exec(ctx)
+	if err != nil {
+		return err
+	}
+	initial := &guest.ExecStart{
+		User: start.GetUser(), WorkingDirectory: start.GetWorkingDirectory(), Arguments: start.GetArguments(),
+		Environment: start.GetEnvironment(), Terminal: start.GetTerminal(), Rows: start.GetRows(), Columns: start.GetColumns(),
+	}
+	if err := commands.Send(&guest.ExecRequest{Payload: &guest.ExecRequest_Start{Start: initial}}); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	inputResult := make(chan error, 1)
+	go func() {
+		if err := relayExecInput(stream, commands); err != nil && !errors.Is(err, io.EOF) {
+			inputResult <- err
+			cancel()
+		}
+	}()
+	for {
+		message, err := commands.Recv()
+		if err != nil {
+			select {
+			case inputErr := <-inputResult:
+				return inputErr
+			default:
+			}
+			if err == io.EOF {
+				return status.Error(codes.Internal, "guest exec ended without an exit status")
+			}
+			return err
+		}
+		response := &api.ExecResponse{}
+		switch payload := message.GetPayload().(type) {
+		case *guest.ExecResponse_Stdout:
+			response.Payload = &api.ExecResponse_Stdout{Stdout: payload.Stdout}
+		case *guest.ExecResponse_Stderr:
+			response.Payload = &api.ExecResponse_Stderr{Stderr: payload.Stderr}
+		case *guest.ExecResponse_ExitCode:
+			response.Payload = &api.ExecResponse_ExitCode{ExitCode: payload.ExitCode}
+			return stream.Send(response)
+		case *guest.ExecResponse_Error:
+			response.Payload = &api.ExecResponse_Error{Error: payload.Error}
+		default:
+			return status.Error(codes.Internal, "unknown guest exec response")
+		}
+		if err := stream.Send(response); err != nil {
+			return err
+		}
+	}
+}
+
+func relayExecInput(source grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse], target grpc.BidiStreamingClient[guest.ExecRequest, guest.ExecResponse]) error {
+	for {
+		request, err := source.Recv()
+		if err == io.EOF {
+			return target.CloseSend()
+		}
+		if err != nil {
+			return err
+		}
+		out := &guest.ExecRequest{}
+		switch payload := request.GetPayload().(type) {
+		case *api.ExecRequest_Stdin:
+			out.Payload = &guest.ExecRequest_Stdin{Stdin: payload.Stdin}
+		case *api.ExecRequest_StdinEof:
+			out.Payload = &guest.ExecRequest_StdinEof{StdinEof: payload.StdinEof}
+		case *api.ExecRequest_Resize:
+			out.Payload = &guest.ExecRequest_Resize{Resize: &guest.TerminalResize{
+				Rows: payload.Resize.GetRows(), Columns: payload.Resize.GetColumns(),
+			}}
+		case *api.ExecRequest_Signal:
+			out.Payload = &guest.ExecRequest_Signal{Signal: guest.ExecSignal(payload.Signal)}
+		default:
+			return status.Error(codes.InvalidArgument, "invalid guest exec input")
+		}
+		if err := target.Send(out); err != nil {
+			return err
+		}
+	}
+}

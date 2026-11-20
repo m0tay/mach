@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -33,7 +34,7 @@ const (
 
 func init() {
 	// VZVirtualMachine's default dispatch queue is the native main queue.
-	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check"}, os.Args[1]) {
+	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve"}, os.Args[1]) {
 		runtime.LockOSThread()
 	}
 }
@@ -58,6 +59,22 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 	case "machctl":
 		return runAdmin(ctx, args, stdout, stderr)
 	case "machd":
+		if len(args) == 5 && args[0] == "worker-agent-serve" {
+			root, err := stateRoot()
+			if err == nil {
+				var listener net.Listener
+				listener, err = control.ListenGuest(root, args[4])
+				if err == nil {
+					defer listener.Close()
+					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4])
+				}
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitFailure
+			}
+			return 0
+		}
 		if len(args) == 5 && args[0] == "worker-agent-check" {
 			if err := worker.CheckGuestAgent(ctx, args[1], args[2], args[3], args[4]); err != nil {
 				fmt.Fprintln(stderr, err)

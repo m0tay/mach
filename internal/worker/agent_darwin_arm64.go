@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"sync"
@@ -17,7 +18,9 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-func checkAgentHealth(ctx context.Context, native objcRuntime, vm objcID, expected string, describe func(string, objcID) error, pump func()) error {
+type virtioDial func(context.Context) (*os.File, func(), error)
+
+func newVirtioDialer(native objcRuntime, vm objcID, describe func(string, objcID) error, pump func()) (virtioDial, error) {
 	var send func(objcID, objcSelector) objcID
 	var atIndex func(objcID, objcSelector, uint64) objcID
 	var sendFD func(objcID, objcSelector) int32
@@ -32,17 +35,20 @@ func checkAgentHealth(ctx context.Context, native objcRuntime, vm objcID, expect
 
 	devices := send(vm, sel("socketDevices"))
 	if devices == 0 {
-		return errors.New("VM has no Virtio socket device")
+		return nil, errors.New("VM has no Virtio socket device")
 	}
 	// The validated EFI configuration supplies exactly one Virtio socket device.
 	socket := atIndex(devices, sel("objectAtIndex:"), 0)
-
 	type result struct {
 		connection objcID
 		err        error
 	}
 	ready := make(chan result, 1)
+	waiting := false
 	block, err := newCompletionBlock("v24@?0@8@16", func(_ *completionBlock, connection, failure objcID) {
+		if !waiting {
+			return
+		}
 		if failure != 0 || connection == 0 {
 			ready <- result{err: describe("connect guest Virtio socket", failure)}
 			return
@@ -50,26 +56,66 @@ func checkAgentHealth(ctx context.Context, native objcRuntime, vm objcID, expect
 		ready <- result{connection: send(connection, sel("retain"))}
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var lastErr error
-	for ctx.Err() == nil {
+	var abandoned bool
+	return func(ctx context.Context) (*os.File, func(), error) {
+		if abandoned {
+			return nil, nil, errors.New("previous native connection request timed out")
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		waiting = true
+		defer func() { waiting = false }()
 		connect(socket, sel("connectToPort:completionHandler:"), uint32(guest.Port), block)
-		for ctx.Err() == nil {
+		for {
 			select {
 			case attempt := <-ready:
-				if attempt.connection != 0 {
-					defer release(attempt.connection, sel("release"))
-					fd := sendFD(attempt.connection, sel("fileDescriptor"))
-					return healthRPC(ctx, int(fd), expected, pump)
+				if attempt.err != nil {
+					return nil, nil, attempt.err
 				}
-				lastErr = attempt.err
+				closeNative := func() { release(attempt.connection, sel("release")) }
+				fd := sendFD(attempt.connection, sel("fileDescriptor"))
+				file, err := duplicateVirtio(int(fd))
+				if err != nil {
+					closeNative()
+					return nil, nil, err
+				}
+				return file, closeNative, nil
 			default:
+				if err := ctx.Err(); err != nil {
+					abandoned = true
+					return nil, nil, err
+				}
 				pump()
-				continue
 			}
-			break
 		}
+	}, nil
+}
+
+func duplicateVirtio(nativeFD int) (*os.File, error) {
+	fd, err := unix.FcntlInt(uintptr(nativeFD), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return nil, fmt.Errorf("duplicate guest Virtio descriptor: %w", err)
+	}
+	if err := unix.SetNonblock(fd, true); err != nil {
+		unix.Close(fd)
+		return nil, fmt.Errorf("set guest Virtio descriptor nonblocking: %w", err)
+	}
+	return os.NewFile(uintptr(fd), "virtio-guest"), nil
+}
+
+func waitForAgent(ctx context.Context, dial virtioDial, expected string, pump func()) error {
+	var lastErr error
+	for ctx.Err() == nil {
+		file, release, err := dial(ctx)
+		if err == nil {
+			defer release()
+			defer file.Close()
+			return healthRPC(ctx, file, expected, pump)
+		}
+		lastErr = err
 		for until := time.Now().Add(250 * time.Millisecond); ctx.Err() == nil && time.Now().Before(until); {
 			pump()
 		}
@@ -77,17 +123,91 @@ func checkAgentHealth(ctx context.Context, native objcRuntime, vm objcID, expect
 	return fmt.Errorf("guest agent did not become reachable: %w", errors.Join(ctx.Err(), lastErr))
 }
 
-func healthRPC(ctx context.Context, nativeFD int, expected string, pump func()) error {
-	fd, err := unix.FcntlInt(uintptr(nativeFD), unix.F_DUPFD_CLOEXEC, 0)
-	if err != nil {
-		return fmt.Errorf("duplicate guest Virtio descriptor: %w", err)
+func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pump func()) error {
+	const maxConnections = 32
+	accepted := make(chan net.Conn)
+	failures := make(chan error, 1)
+	relayCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				failures <- err
+				return
+			}
+			select {
+			case accepted <- conn:
+			case <-relayCtx.Done():
+				conn.Close()
+				return
+			}
+		}
+	}()
+	type relay struct {
+		local   net.Conn
+		guest   *os.File
+		release func()
 	}
-	if err := unix.SetNonblock(fd, true); err != nil {
-		unix.Close(fd)
-		return fmt.Errorf("set guest Virtio descriptor nonblocking: %w", err)
+	active := make(map[*relay]struct{})
+	finished := make(chan *relay, maxConnections)
+	defer func() {
+		for item := range active {
+			item.local.Close()
+			item.guest.Close()
+			item.release()
+		}
+	}()
+	for ctx.Err() == nil {
+		select {
+		case failure := <-failures:
+			return failure
+		case item := <-finished:
+			delete(active, item)
+			item.release()
+		case local := <-accepted:
+			if len(active) == maxConnections {
+				local.Close()
+				continue
+			}
+			dialCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+			file, release, err := dial(dialCtx)
+			stop()
+			if err != nil {
+				local.Close()
+				continue
+			}
+			item := &relay{local: local, guest: file, release: release}
+			active[item] = struct{}{}
+			go func() {
+				relayBytes(item.local, item.guest)
+				finished <- item
+			}()
+		default:
+			pump()
+		}
 	}
-	file := os.NewFile(uintptr(fd), "virtio-guest")
-	defer file.Close()
+	return nil
+}
+
+func relayBytes(local net.Conn, guest *os.File) {
+	done := make(chan struct{}, 2)
+	go func() {
+		io.Copy(guest, local)
+		done <- struct{}{}
+	}()
+	go func() {
+		io.Copy(local, guest)
+		done <- struct{}{}
+	}()
+	<-done
+	local.Close()
+	guest.Close()
+	<-done
+}
+
+func healthRPC(ctx context.Context, file *os.File, expected string, pump func()) error {
 	var single sync.Once
 	client, err := grpc.NewClient("passthrough:///virtio-guest",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
