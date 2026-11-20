@@ -8,6 +8,12 @@ import (
 )
 
 func validateConfiguration(path string, cpus, memory uint64) error {
+	return withConfiguration(path, cpus, memory, func(objcRuntime, objcID, func(string, objcID) error) error {
+		return nil
+	})
+}
+
+func withConfiguration(path string, cpus, memory uint64, use func(objcRuntime, objcID, func(string, objcID) error) error) error {
 	return withRuntime(func(native objcRuntime) error {
 		limits, err := native.capabilities()
 		if err != nil {
@@ -96,6 +102,6 @@ func validateConfiguration(path string, cpus, memory uint64) error {
 		if !ok {
 			return describe("validate VM configuration", failure)
 		}
-		return nil
+		return use(native, config, describe)
 	})
 }

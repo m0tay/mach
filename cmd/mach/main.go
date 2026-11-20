@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"syscall"
 
@@ -29,6 +30,13 @@ const (
 	exitUnavailable = 5
 )
 
+func init() {
+	// VZVirtualMachine's default dispatch queue is the native main queue.
+	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && os.Args[1] == "worker-boot" {
+		runtime.LockOSThread()
+	}
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, filepath.Base(os.Args[0]), os.Args[1:], os.Stdout, os.Stderr)
@@ -45,6 +53,14 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 	case "machctl":
 		return runAdmin(ctx, args, stdout, stderr)
 	case "machd":
+		if len(args) == 4 && args[0] == "worker-boot" {
+			if err := worker.BootSmoke(ctx, args[1], args[2], args[3]); err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitFailure
+			}
+			fmt.Fprintln(stdout, "EFI VM worker started and stopped")
+			return 0
+		}
 		if len(args) == 4 && args[0] == "worker-validate" {
 			if err := worker.ValidateConfiguration(args[1], args[2], args[3]); err != nil {
 				fmt.Fprintln(stderr, err)

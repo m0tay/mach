@@ -1,0 +1,139 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"structs"
+	"time"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+)
+
+// A global block lives until this single-use process exits. The block holds
+// native pointers only. The invoke trampoline retains the Go callback.
+type completionBlock struct {
+	_          structs.HostLayout
+	class      uintptr
+	flags      uint32
+	reserved   uint32
+	invoke     uintptr
+	descriptor *blockDescriptor
+}
+
+type blockDescriptor struct {
+	_         structs.HostLayout
+	reserved  uintptr
+	size      uintptr
+	signature *byte
+}
+
+func newCompletionBlock(callback func(*completionBlock, objcID)) (*completionBlock, error) {
+	const blockFlags = 1<<28 | 1<<30 // BLOCK_IS_GLOBAL | BLOCK_HAS_SIGNATURE
+	class, err := purego.Dlsym(purego.RTLD_DEFAULT, "_NSConcreteGlobalBlock")
+	if err != nil {
+		return nil, fmt.Errorf("resolve global block class: %w", err)
+	}
+	var allocateBlock func(uintptr, uintptr) *completionBlock
+	var allocateDescriptor func(uintptr, uintptr) *blockDescriptor
+	var duplicateString func(string) *byte
+	purego.RegisterLibFunc(&allocateBlock, purego.RTLD_DEFAULT, "calloc")
+	purego.RegisterLibFunc(&allocateDescriptor, purego.RTLD_DEFAULT, "calloc")
+	purego.RegisterLibFunc(&duplicateString, purego.RTLD_DEFAULT, "strdup")
+	descriptor := allocateDescriptor(1, unsafe.Sizeof(blockDescriptor{}))
+	block := allocateBlock(1, unsafe.Sizeof(completionBlock{}))
+	signature := duplicateString("v16@?0@8")
+	if descriptor == nil || block == nil || signature == nil {
+		return nil, errors.New("allocate VM completion block")
+	}
+	descriptor.size = unsafe.Sizeof(*block)
+	descriptor.signature = signature
+	*block = completionBlock{
+		class: class, flags: blockFlags, invoke: purego.NewCallback(callback), descriptor: descriptor,
+	}
+	return block, nil
+}
+
+func bootSmoke(ctx context.Context, path string, cpus, memory uint64) error {
+	return withConfiguration(path, cpus, memory, func(native objcRuntime, config objcID, describe func(string, objcID) error) error {
+		var isMainThread func() int32
+		purego.RegisterLibFunc(&isMainThread, purego.RTLD_DEFAULT, "pthread_main_np")
+		if isMainThread() == 0 {
+			return errors.New("VM lifecycle worker must run on the native main thread")
+		}
+		cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_LOCAL)
+		if err != nil {
+			return fmt.Errorf("load CoreFoundation: %w", err)
+		}
+		var makeString func(uintptr, string, uint32) uintptr
+		var releaseCF func(uintptr)
+		var runLoop func(uintptr, float64, bool) int32
+		purego.RegisterLibFunc(&makeString, cf, "CFStringCreateWithCString")
+		purego.RegisterLibFunc(&releaseCF, cf, "CFRelease")
+		purego.RegisterLibFunc(&runLoop, cf, "CFRunLoopRunInMode")
+		const utf8 = 0x08000100
+		mode := makeString(0, "kCFRunLoopDefaultMode", utf8)
+		if mode == 0 {
+			return errors.New("create VM run loop mode")
+		}
+		defer releaseCF(mode)
+
+		var send func(objcID, objcSelector) objcID
+		var sendObject func(objcID, objcSelector, objcID) objcID
+		var sendBlock func(objcID, objcSelector, *completionBlock)
+		var release func(objcID, objcSelector)
+		purego.RegisterFunc(&send, native.address)
+		purego.RegisterFunc(&sendObject, native.address)
+		purego.RegisterFunc(&sendBlock, native.address)
+		purego.RegisterFunc(&release, native.address)
+		sel := native.selector
+		vmClass := objcID(native.getClass("VZVirtualMachine"))
+		vm := sendObject(send(vmClass, sel("alloc")), sel("initWithConfiguration:"), config)
+		if vm == 0 {
+			return errors.New("create native VM")
+		}
+		defer release(vm, sel("release"))
+
+		runOperation := func(operationCtx context.Context, selector, operation string) error {
+			if err := operationCtx.Err(); err != nil {
+				return err
+			}
+			done := make(chan error, 1)
+			block, err := newCompletionBlock(func(_ *completionBlock, failure objcID) {
+				var result error
+				if failure != 0 {
+					result = describe(operation, failure)
+				}
+				select {
+				case done <- result:
+				default:
+				}
+			})
+			if err != nil {
+				return err
+			}
+			sendBlock(vm, sel(selector), block)
+			for {
+				select {
+				case err := <-done:
+					return err
+				case <-operationCtx.Done():
+					return fmt.Errorf("%s: %w", operation, operationCtx.Err())
+				default:
+					runLoop(mode, 0.05, false)
+				}
+			}
+		}
+		startCtx, cancelStart := context.WithTimeout(ctx, 30*time.Second)
+		err = runOperation(startCtx, "startWithCompletionHandler:", "start VM")
+		cancelStart()
+		if err != nil {
+			return err
+		}
+
+		stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancelStop()
+		return runOperation(stopCtx, "stopWithCompletionHandler:", "stop VM")
+	})
+}

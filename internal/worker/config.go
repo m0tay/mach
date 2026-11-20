@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -10,6 +11,17 @@ import (
 
 // ValidateConfiguration checks an EFI VM with a read-only raw disk.
 func ValidateConfiguration(disk, cpuArg, memoryArg string) error {
+	return withDiskOptions(disk, cpuArg, memoryArg, validateConfiguration)
+}
+
+// BootSmoke starts and stops an EFI VM using a read-only raw disk attachment.
+func BootSmoke(ctx context.Context, disk, cpuArg, memoryArg string) error {
+	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
+		return bootSmoke(ctx, path, cpus, memory)
+	})
+}
+
+func withDiskOptions(disk, cpuArg, memoryArg string, use func(string, uint64, uint64) error) error {
 	cpus, err := strconv.ParseUint(cpuArg, 10, 32)
 	if err != nil || cpus == 0 {
 		return fmt.Errorf("CPU count must be a positive integer")
@@ -29,5 +41,5 @@ func ValidateConfiguration(disk, cpuArg, memoryArg string) error {
 	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size()%512 != 0 {
 		return fmt.Errorf("VM disk must be a nonempty regular file aligned to 512 bytes")
 	}
-	return validateConfiguration(path, cpus, memoryMiB<<20)
+	return use(path, cpus, memoryMiB<<20)
 }
