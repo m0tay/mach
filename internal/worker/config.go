@@ -1,0 +1,33 @@
+package worker
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+)
+
+// ValidateConfiguration checks an EFI VM with a read-only raw disk.
+func ValidateConfiguration(disk, cpuArg, memoryArg string) error {
+	cpus, err := strconv.ParseUint(cpuArg, 10, 32)
+	if err != nil || cpus == 0 {
+		return fmt.Errorf("CPU count must be a positive integer")
+	}
+	memoryMiB, err := strconv.ParseUint(memoryArg, 10, 64)
+	if err != nil || memoryMiB == 0 || memoryMiB > math.MaxUint64>>20 {
+		return fmt.Errorf("memory MiB must be positive and fit in a 64-bit byte count")
+	}
+	path, err := filepath.Abs(disk)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("inspect VM disk: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size()%512 != 0 {
+		return fmt.Errorf("VM disk must be a nonempty regular file aligned to 512 bytes")
+	}
+	return validateConfiguration(path, cpus, memoryMiB<<20)
+}

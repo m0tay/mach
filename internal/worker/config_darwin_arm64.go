@@ -1,0 +1,101 @@
+package worker
+
+import (
+	"fmt"
+	"runtime"
+
+	"github.com/ebitengine/purego"
+)
+
+func validateConfiguration(path string, cpus, memory uint64) error {
+	return withRuntime(func(native objcRuntime) error {
+		limits, err := native.capabilities()
+		if err != nil {
+			return err
+		}
+		if cpus < limits.MinimumCPUs || cpus > limits.MaximumCPUs ||
+			memory < limits.MinimumMemoryBytes || memory > limits.MaximumMemoryBytes {
+			return fmt.Errorf("requested CPU count or memory is outside host limits")
+		}
+
+		var send func(objcID, objcSelector) objcID
+		var release func(objcID, objcSelector)
+		var setObject func(objcID, objcSelector, objcID)
+		var setNumber func(objcID, objcSelector, uint64)
+		var fromCString func(objcID, objcSelector, string) objcID
+		var fromObject func(objcID, objcSelector, objcID) objcID
+		var attachDisk func(objcID, objcSelector, objcID, bool, *objcID) objcID
+		var validate func(objcID, objcSelector, *objcID) bool
+		var utf8 func(objcID, objcSelector) string
+		purego.RegisterFunc(&send, native.address)
+		purego.RegisterFunc(&release, native.address)
+		purego.RegisterFunc(&setObject, native.address)
+		purego.RegisterFunc(&setNumber, native.address)
+		purego.RegisterFunc(&fromCString, native.address)
+		purego.RegisterFunc(&fromObject, native.address)
+		purego.RegisterFunc(&attachDisk, native.address)
+		purego.RegisterFunc(&validate, native.address)
+		purego.RegisterFunc(&utf8, native.address)
+		sel := native.selector
+		describe := func(operation string, failure objcID) error {
+			description := send(failure, sel("localizedDescription"))
+			if description == 0 {
+				return fmt.Errorf("%s failed", operation)
+			}
+			return fmt.Errorf("%s: %s", operation, utf8(description, sel("UTF8String")))
+		}
+
+		config := send(objcID(native.getClass("VZVirtualMachineConfiguration")), sel("new"))
+		boot := send(objcID(native.getClass("VZEFIBootLoader")), sel("new"))
+		defer release(config, sel("release"))
+		defer release(boot, sel("release"))
+		if config == 0 || boot == 0 {
+			return fmt.Errorf("create EFI VM configuration")
+		}
+		setNumber(config, sel("setCPUCount:"), cpus)
+		setNumber(config, sel("setMemorySize:"), memory)
+		setObject(config, sel("setBootLoader:"), boot)
+
+		text := fromCString(objcID(native.getClass("NSString")), sel("stringWithUTF8String:"), path)
+		if text == 0 {
+			return fmt.Errorf("encode raw disk path as UTF-8")
+		}
+		url := fromObject(objcID(native.getClass("NSURL")), sel("fileURLWithPath:"), text)
+		if url == 0 {
+			return fmt.Errorf("create raw disk URL")
+		}
+		var failure objcID
+		diskClass := objcID(native.getClass("VZDiskImageStorageDeviceAttachment"))
+		disk := attachDisk(send(diskClass, sel("alloc")), sel("initWithURL:readOnly:error:"), url, true, &failure)
+		runtime.KeepAlive(&failure)
+		if disk == 0 {
+			return describe("attach read-only raw disk", failure)
+		}
+		defer release(disk, sel("release"))
+		blockClass := objcID(native.getClass("VZVirtioBlockDeviceConfiguration"))
+		block := fromObject(send(blockClass, sel("alloc")), sel("initWithAttachment:"), disk)
+		if block == 0 {
+			return fmt.Errorf("create Virtio block device")
+		}
+		defer release(block, sel("release"))
+		array := objcID(native.getClass("NSArray"))
+		devices := fromObject(array, sel("arrayWithObject:"), block)
+		setObject(config, sel("setStorageDevices:"), devices)
+
+		socket := send(objcID(native.getClass("VZVirtioSocketDeviceConfiguration")), sel("new"))
+		if socket == 0 {
+			return fmt.Errorf("create Virtio socket device")
+		}
+		defer release(socket, sel("release"))
+		sockets := fromObject(array, sel("arrayWithObject:"), socket)
+		setObject(config, sel("setSocketDevices:"), sockets)
+
+		failure = 0
+		ok := validate(config, sel("validateWithError:"), &failure)
+		runtime.KeepAlive(&failure)
+		if !ok {
+			return describe("validate VM configuration", failure)
+		}
+		return nil
+	})
+}

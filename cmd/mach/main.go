@@ -45,6 +45,14 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 	case "machctl":
 		return runAdmin(ctx, args, stdout, stderr)
 	case "machd":
+		if len(args) == 4 && args[0] == "worker-validate" {
+			if err := worker.ValidateConfiguration(args[1], args[2], args[3]); err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitFailure
+			}
+			fmt.Fprintln(stdout, "EFI VM configuration is valid")
+			return 0
+		}
 		if slices.Equal(args, []string{"worker-probe"}) {
 			if err := worker.WriteCapabilities(stdout); err != nil {
 				fmt.Fprintln(stderr, err)
