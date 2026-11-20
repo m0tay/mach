@@ -14,6 +14,7 @@ import (
 	"github.com/m0tay/mach/internal/control"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/version"
+	"github.com/m0tay/mach/internal/worker"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -44,6 +45,13 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 	case "machctl":
 		return runAdmin(ctx, args, stdout, stderr)
 	case "machd":
+		if slices.Equal(args, []string{"worker-probe"}) {
+			if err := worker.WriteCapabilities(stdout); err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitUnavailable
+			}
+			return 0
+		}
 		if len(args) != 0 {
 			fmt.Fprintln(stderr, "Usage: machd")
 			return exitUsage
@@ -68,7 +76,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system migrate [--rollback] | vm ls [--system] | vm inspect [MACHINE] | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system migrate [--rollback] | vm ls [--system] | vm inspect [MACHINE] | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -98,6 +106,8 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	switch adminArgs.command {
 	case "system status":
 		response, err = api.NewSystemServiceClient(conn).Status(request, &api.StatusRequest{})
+	case "system doctor":
+		response, err = api.NewSystemServiceClient(conn).Doctor(request, &api.DoctorRequest{})
 	case "system migrate":
 		response, err = api.NewSystemServiceClient(conn).Migrate(request, &api.MigrateRequest{Rollback: adminArgs.rollback})
 	case "vm ls":
@@ -143,7 +153,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	}
 	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
-	case "system status", "system migrate", "vm ls", "vm inspect":
+	case "system status", "system doctor", "system migrate", "vm ls", "vm inspect":
 	default:
 		return adminCommand{}, false
 	}
@@ -175,6 +185,10 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 	switch message := response.(type) {
 	case *api.StatusResponse:
 		_, err := fmt.Fprintf(out, "machd %s (%s)\n", message.GetVersion(), message.GetState())
+		return err
+	case *api.DoctorResponse:
+		_, err := fmt.Fprintf(out, "Virtualization.framework available\nCPUs: %d–%d\nMemory: %d–%d bytes\n",
+			message.GetMinimumCpus(), message.GetMaximumCpus(), message.GetMinimumMemoryBytes(), message.GetMaximumMemoryBytes())
 		return err
 	case *api.MigrateResponse:
 		if !message.GetChanged() {

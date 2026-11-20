@@ -2,10 +2,12 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
 	"github.com/m0tay/mach/internal/version"
+	"github.com/m0tay/mach/internal/worker"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
@@ -29,6 +32,7 @@ type server struct {
 	api.UnimplementedMachineServiceServer
 	api.UnimplementedEngineServiceServer
 	metadataMu sync.RWMutex
+	probeMu    sync.Mutex
 	root       string
 	startedAt  *timestamppb.Timestamp
 }
@@ -81,6 +85,45 @@ func requireDeadline(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next
 func (s *server) Status(context.Context, *api.StatusRequest) (*api.StatusResponse, error) {
 	return &api.StatusResponse{
 		Version: version.Version, State: "ready", SocketPath: SocketPath(s.root), StartedAt: s.startedAt,
+	}, nil
+}
+
+func (s *server) Doctor(ctx context.Context, _ *api.DoctorRequest) (*api.DoctorResponse, error) {
+	if !s.probeMu.TryLock() {
+		return nil, status.Error(codes.Unavailable, "a native worker probe is already running")
+	}
+	defer s.probeMu.Unlock()
+
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	ctx, cancel := context.WithTimeout(ctx, RequestTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, executable, "worker-probe")
+	cmd.Args[0] = "machd"
+	output, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && len(exit.Stderr) != 0 {
+			return nil, status.Errorf(codes.Unavailable, "native worker: %s", strings.TrimSpace(string(exit.Stderr)))
+		}
+		return nil, status.Errorf(codes.Unavailable, "native worker: %v", err)
+	}
+	var capabilities worker.Capabilities
+	if err := json.Unmarshal(output, &capabilities); err != nil {
+		return nil, status.Error(codes.Internal, "native worker returned invalid capabilities")
+	}
+	if capabilities.MinimumCPUs == 0 || capabilities.MinimumCPUs > capabilities.MaximumCPUs ||
+		capabilities.MinimumMemoryBytes == 0 || capabilities.MinimumMemoryBytes > capabilities.MaximumMemoryBytes {
+		return nil, status.Error(codes.Internal, "native worker returned invalid resource limits")
+	}
+	return &api.DoctorResponse{
+		MinimumCpus: capabilities.MinimumCPUs, MaximumCpus: capabilities.MaximumCPUs,
+		MinimumMemoryBytes: capabilities.MinimumMemoryBytes, MaximumMemoryBytes: capabilities.MaximumMemoryBytes,
 	}, nil
 }
 

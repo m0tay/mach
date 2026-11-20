@@ -8,6 +8,7 @@ import "google/protobuf/timestamp.proto";
 
 service SystemService {
   rpc Status(StatusRequest) returns (StatusResponse);
+  rpc Doctor(DoctorRequest) returns (DoctorResponse);
   rpc Migrate(MigrateRequest) returns (MigrateResponse);
   rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse);
 }
@@ -27,6 +28,15 @@ service EngineService {
   rpc ListEngines(ListEnginesRequest) returns (ListEnginesResponse);
   rpc GetEngine(GetEngineRequest) returns (GetEngineResponse);
   rpc SetEngineState(SetEngineStateRequest) returns (SetEngineStateResponse);
+}
+
+message DoctorRequest {}
+
+message DoctorResponse {
+  uint64 minimum_cpus = 1;
+  uint64 maximum_cpus = 2;
+  uint64 minimum_memory_bytes = 3;
+  uint64 maximum_memory_bytes = 4;
 }
 
 message MigrateRequest {

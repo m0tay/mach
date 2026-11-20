@@ -148,7 +148,7 @@ Complete the Rust signed CLI capture and performance baselines on the dedicated 
 
 Migration writes schema 2 to `config.yaml` and retains a private timestamped copy of the source configuration. A legacy JSON source remains in place. Rollback requires matching configuration and backup digests, restores the original YAML bytes and mode or removes the generated YAML, and retains the backup. Destructive Go-only disk operations must durably create `migration-rollback-blocked` in the state root before changing a disk. Rollback refuses to proceed while that marker exists.
 
-The next implementation phase is isolated native VZ/vmnet workers. Launchd activation, worker reconciliation, guest execution, and the engine integrations remain to be implemented. Validate migration and rollback against cloned real disks on the dedicated Mac before cutover.
+The isolated native worker phase has started. The staged Go `machctl system doctor [--json]` launches a short-lived subprocess that loads the Objective-C runtime and Virtualization.framework, checks host support, and reports CPU and memory limits. The worker still needs signed execution on macOS, followed by VM configuration, boot and shutdown, and vmnet integration. Launchd activation, worker reconciliation, guest execution, and the engine integrations remain to be implemented. Validate migration and rollback against cloned real disks on the dedicated Mac before cutover.
 
 ## Acceptance tests
 
