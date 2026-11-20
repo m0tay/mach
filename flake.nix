@@ -13,7 +13,7 @@
         pname = "mach";
         inherit version;
         src = self;
-        vendorHash = "sha256-VMKF82vS2W0aUR1Up3+3Su9IvkuUHO3Guj7jNamTbjA=";
+        vendorHash = "sha256-8tbqd4DB1QiWV9UdV+ON2NaAtIF169id5gPkTwVtDfQ=";
         nativeBuildInputs = [ pkgs.makeWrapper ];
         subPackages = [ "cmd/mach" "cmd/mach-agent" ];
         ldflags = [ "-s" "-w" "-X github.com/m0tay/mach/internal/version.Version=${version}" ];

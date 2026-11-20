@@ -1,0 +1,125 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/m0tay/mach/internal/control"
+	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func TestReadOnlyController(t *testing.T) {
+	// A short root also fits Darwin's Unix socket path limit.
+	root, err := os.MkdirTemp("/tmp", "mach-port-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	t.Setenv("MACH_HOME", root)
+
+	fixture := filepath.Join("..", "..", "tests", "fixtures", "rust-v0.15.0")
+	for target, source := range map[string]string{
+		"config.yaml":                         "config.yaml",
+		"machines/baseline-user/machine.yaml": "machine.yaml",
+		"machines/mach-system/machine.json":   "machine.json",
+	} {
+		destination := filepath.Join(root, target)
+		data, err := os.ReadFile(filepath.Join(fixture, source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(destination, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan int, 1)
+	var daemonOut, daemonErr bytes.Buffer
+	go func() { done <- run(ctx, "machd", nil, &daemonOut, &daemonErr) }()
+	defer func() {
+		cancel()
+		if code := <-done; code != 0 {
+			t.Errorf("machd exited %d: %s", code, daemonErr.String())
+		}
+		info, err := os.Lstat(control.SocketPath(root))
+		if !os.IsNotExist(err) {
+			t.Errorf("socket remained after shutdown: %v, %v", info, err)
+		}
+	}()
+
+	for {
+		info, err := os.Stat(control.SocketPath(root))
+		if err == nil && info.Mode().Perm() == 0o600 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("controller socket did not become ready")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+
+	for _, tc := range []struct {
+		args   string
+		code   int
+		want   string
+		absent string
+	}{
+		{"system status --json", 0, `"state":"ready"`, ""},
+		{"vm ls", 0, "baseline-user\tubuntu\tunknown", "mach-system"},
+		{"vm ls --system", 0, "mach-system\tubuntu\tunknown", ""},
+		{"vm inspect --json", 0, `"default_machine":true`, ""},
+		{"vm inspect missing", exitNotFound, "not found", ""},
+		{"vm ls --unknown", exitUsage, "Usage:", ""},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := run(ctx, "machctl", strings.Fields(tc.args), &stdout, &stderr)
+		output := stdout.String()
+		if code != 0 {
+			output = stderr.String()
+		}
+		if code != tc.code || !strings.Contains(output, tc.want) ||
+			tc.absent != "" && strings.Contains(output, tc.absent) {
+			t.Errorf("%s exited %d, output %q", tc.args, code, output)
+		}
+	}
+
+	conn, err := control.Connect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	client := api.NewSystemServiceClient(conn)
+	noDeadline, stop := context.WithCancel(context.Background())
+	defer stop()
+	if _, err := client.Status(noDeadline, &api.StatusRequest{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("unary call without deadline: %v", err)
+	}
+	events, err := client.WatchEvents(ctx, &api.WatchEventsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event, err := events.Recv()
+	if err != nil || event.GetSequence() != 1 || event.GetKind() != "controller.started" {
+		t.Fatalf("startup event: %v, %v", event, err)
+	}
+	events, err = client.WatchEvents(ctx, &api.WatchEventsRequest{AfterSequence: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := events.Recv(); status.Code(err) != codes.OutOfRange {
+		t.Fatalf("future sequence: %v", err)
+	}
+}

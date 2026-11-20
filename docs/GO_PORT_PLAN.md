@@ -138,6 +138,14 @@ Record Rust baselines before replacing it. Targets are acceptance criteria, not 
 
 Commit completed phases separately. Only the coordinator runs signed installs, live suites, final migration, version synchronization, release, and push operations.
 
+## Staged controller checkpoint
+
+The Rust release still owns VM lifecycle and installed CLI entry points. The Go controller can be exercised in a separate state directory with a foreground `machd` and the same Go binary invoked as `machctl`. Build `./cmd/mach`, create the two invocation symlinks in a scratch directory, and set `MACH_HOME` to copied metadata or the synthetic fixture layout described in the baseline procedure.
+
+The staged `system status`, `vm ls [--system]`, and `vm inspect [MACHINE]` commands accept `--json`. The controller checks same-user credentials on the local socket and requires unary deadlines. Its machine API exposes static metadata. Runtime state is unknown until the worker reconciliation path exists. Event sequence 1 is the controller startup event and the cursor is local to that process.
+
+Complete the Rust signed CLI capture and performance baselines on the dedicated Mac before cutover work. The next state milestone is controller-owned migration and rollback on copied metadata. Launchd activation, worker reconciliation, guest execution, and the engine integrations remain to be implemented.
+
 ## Acceptance tests
 
 - Golden tests for CLI parsing/output/exit codes, JSON output, completion, and old YAML fixtures.
