@@ -1,0 +1,9 @@
+default_machine: baseline-user
+default_memory_mb: 3072
+system_memory_mb: 5120
+default_disk_gb: 25
+docker:
+  enabled: true
+  autostart: false
+k8s:
+  auto_start: false

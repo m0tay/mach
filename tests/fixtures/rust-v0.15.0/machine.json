@@ -1,0 +1,15 @@
+{
+  "id": "051330ed-9258-4ab0-8671-886312d577a9",
+  "config": {
+    "name": "mach-system",
+    "distro": "ubuntu",
+    "arch": "Aarch64",
+    "cpus": 2,
+    "memory_mb": 5120,
+    "disk_gb": 30
+  },
+  "state": {"state": "Stopped"},
+  "created_at": "2026-01-01T00:00:00Z",
+  "ip_address": null,
+  "pid": null
+}

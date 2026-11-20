@@ -125,7 +125,7 @@ Record Rust baselines before replacing it. Targets are acceptance criteria, not 
 
 ## Implementation sequence
 
-1. Capture Rust CLI/state characterization fixtures and performance baselines.
+1. Capture Rust CLI/state characterization fixtures and performance baselines using the [Rust baseline procedure](GO_PORT_BASELINE.md).
 2. Establish the pinned flake, Go module, Buf configuration, protobuf APIs, and generated bindings.
 3. Implement the multicall CLI, controller, read-only legacy-state loader, versioned API, and event model.
 4. Implement backup, schema migration, rollback, and controller-only state ownership.
