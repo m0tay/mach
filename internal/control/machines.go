@@ -35,6 +35,20 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	name := strings.ToLower(req.GetName())
 	if name == "" {
 		name = strings.ToLower(req.GetDistro())
+		base := name
+		for suffix := 2; ; suffix++ {
+			available := true
+			for _, existing := range state.Machines {
+				if strings.EqualFold(existing.Config.Name, name) {
+					available = false
+					break
+				}
+			}
+			if available {
+				break
+			}
+			name = fmt.Sprintf("%s-%d", base, suffix)
+		}
 	}
 	if !machineName.MatchString(name) {
 		return nil, status.Error(codes.InvalidArgument, "machine name must contain only lowercase letters, digits, and internal hyphens")
@@ -49,7 +63,10 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	}
 	source := req.GetImage()
 	if source == "" {
-		return nil, status.Error(codes.FailedPrecondition, "a prepared raw image path is required")
+		source, err = ensurePreparedImage(ctx, s.root, req.GetDistro())
+		if err != nil {
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
 	}
 	source, err = filepath.Abs(source)
 	if err != nil {
