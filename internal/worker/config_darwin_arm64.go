@@ -2,6 +2,8 @@ package worker
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 
 	"github.com/ebitengine/purego"
@@ -31,6 +33,7 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		var fromCString func(objcID, objcSelector, string) objcID
 		var fromObject func(objcID, objcSelector, objcID) objcID
 		var attachDisk func(objcID, objcSelector, objcID, bool, *objcID) objcID
+		var createVariableStore func(objcID, objcSelector, objcID, uint64, *objcID) objcID
 		var validate func(objcID, objcSelector, *objcID) bool
 		var utf8 func(objcID, objcSelector) string
 		purego.RegisterFunc(&send, native.address)
@@ -40,6 +43,7 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		purego.RegisterFunc(&fromCString, native.address)
 		purego.RegisterFunc(&fromObject, native.address)
 		purego.RegisterFunc(&attachDisk, native.address)
+		purego.RegisterFunc(&createVariableStore, native.address)
 		purego.RegisterFunc(&validate, native.address)
 		purego.RegisterFunc(&utf8, native.address)
 		sel := native.selector
@@ -60,6 +64,40 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		}
 		setNumber(config, sel("setCPUCount:"), cpus)
 		setNumber(config, sel("setMemorySize:"), memory)
+
+		variableDirectory, err := os.MkdirTemp("", "mach-efi-*")
+		if err != nil {
+			return fmt.Errorf("create disposable EFI variable directory: %w", err)
+		}
+		defer os.RemoveAll(variableDirectory)
+		variablePath := filepath.Join(variableDirectory, "efi_vars.bin")
+		sourceVariables := filepath.Join(filepath.Dir(path), "efi_vars.bin")
+		if data, readErr := os.ReadFile(sourceVariables); readErr == nil {
+			if err := os.WriteFile(variablePath, data, 0o600); err != nil {
+				return fmt.Errorf("copy EFI variable store: %w", err)
+			}
+		} else if !os.IsNotExist(readErr) {
+			return fmt.Errorf("read EFI variable store: %w", readErr)
+		}
+		variableText := fromCString(objcID(native.getClass("NSString")), sel("stringWithUTF8String:"), variablePath)
+		variableURL := fromObject(objcID(native.getClass("NSURL")), sel("fileURLWithPath:"), variableText)
+		variableClass := objcID(native.getClass("VZEFIVariableStore"))
+		var variableStore objcID
+		if _, err := os.Stat(variablePath); err == nil {
+			variableStore = fromObject(send(variableClass, sel("alloc")), sel("initWithURL:"), variableURL)
+		} else {
+			var variableFailure objcID
+			variableStore = createVariableStore(send(variableClass, sel("alloc")), sel("initCreatingVariableStoreAtURL:options:error:"), variableURL, 0, &variableFailure)
+			runtime.KeepAlive(&variableFailure)
+			if variableStore == 0 {
+				return describe("create disposable EFI variable store", variableFailure)
+			}
+		}
+		if variableStore == 0 {
+			return fmt.Errorf("open disposable EFI variable store")
+		}
+		defer release(variableStore, sel("release"))
+		setObject(boot, sel("setVariableStore:"), variableStore)
 		setObject(config, sel("setBootLoader:"), boot)
 
 		text := fromCString(objcID(native.getClass("NSString")), sel("stringWithUTF8String:"), path)

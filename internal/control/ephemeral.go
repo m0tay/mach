@@ -125,6 +125,11 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 	cmd.Args[0] = "machd"
 	cmd.Env = append(os.Environ(), "MACH_HOME="+s.root)
 	cmd.Stdout, cmd.Stderr = log, log
+	closeWatchdog, err := attachParentWatchdog(cmd)
+	if err != nil {
+		return nil, nil, status.Error(codes.Internal, err.Error())
+	}
+	cleanup = append(cleanup, closeWatchdog)
 	if err := ctx.Err(); err != nil {
 		return nil, nil, status.FromContextError(err).Err()
 	}
@@ -171,4 +176,22 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 	}
 	ready = true
 	return client, finish, nil
+}
+
+func removeEmptyEphemeralScratch(root string) error {
+	entries, err := os.ReadDir(filepath.Join(root, "run"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type().IsDir() && strings.HasPrefix(entry.Name(), "ephemeral-") {
+			if err := os.Remove(filepath.Join(root, "run", entry.Name())); err != nil && !errors.Is(err, syscall.ENOTEMPTY) {
+				return err
+			}
+		}
+	}
+	return nil
 }

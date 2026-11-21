@@ -115,7 +115,12 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	cmd.Args[0] = "machd"
 	cmd.Env = append(os.Environ(), "MACH_HOME="+s.root)
 	cmd.Stdout, cmd.Stderr = log, log
+	closeWatchdog, err := attachParentWatchdog(cmd)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
 	if err := cmd.Start(); err != nil {
+		_ = closeWatchdog()
 		return nil, status.Error(codes.Unavailable, err.Error())
 	}
 	worker := &managedWorker{
@@ -128,6 +133,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	s.events.publish("worker.started", machine.GetName(), worker.logPath, timestamppb.Now())
 	go func() {
 		err := cmd.Wait()
+		_ = closeWatchdog()
 		registry.mu.Lock()
 		defer registry.mu.Unlock()
 		delete(registry.byID, id)

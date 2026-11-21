@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -45,6 +46,16 @@ func main() {
 	ctx, stop := context.Background(), func() {}
 	if name == "machd" || name == "machctl" {
 		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	}
+	if name == "machd" && len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "worker-") {
+		workerContext, stopWatchdog, err := worker.WithParentWatchdog(ctx)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(exitFailure)
+		}
+		ctx = workerContext
+		previousStop := stop
+		stop = func() { stopWatchdog(); previousStop() }
 	}
 	code := run(ctx, name, os.Args[1:], os.Stdout, os.Stderr)
 	stop()

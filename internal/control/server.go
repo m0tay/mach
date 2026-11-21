@@ -48,6 +48,11 @@ func ServeFixtureWorkers(ctx context.Context, root string) error {
 }
 
 func serve(ctx context.Context, root string, fixtureWorkers bool) error {
+	if fixtureWorkers {
+		if err := removeEmptyEphemeralScratch(root); err != nil {
+			return err
+		}
+	}
 	path := SocketPath(root)
 	listener, err := activatedListener(path)
 	if err == nil && listener == nil {

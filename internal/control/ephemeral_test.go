@@ -1,6 +1,7 @@
 package control
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,5 +35,29 @@ func TestEphemeralTemplateSelection(t *testing.T) {
 		if _, _, err := loadEphemeralTemplate(root, distro); status.Code(err) != code {
 			t.Errorf("template %q: %v", distro, err)
 		}
+	}
+}
+
+func TestRemoveEmptyEphemeralScratch(t *testing.T) {
+	root := t.TempDir()
+	run := filepath.Join(root, "run")
+	if err := os.MkdirAll(filepath.Join(run, "ephemeral-empty"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(run, "ephemeral-active")
+	if err := os.MkdirAll(kept, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kept, "disk.raw"), []byte("owned"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeEmptyEphemeralScratch(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(run, "ephemeral-empty")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("empty scratch remains: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(kept, "disk.raw")); err != nil || string(data) != "owned" {
+		t.Fatalf("nonempty scratch changed: %q, %v", data, err)
 	}
 }
