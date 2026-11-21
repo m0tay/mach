@@ -11,12 +11,20 @@ CLUSTER="$TEST_ID-cluster"
 TEST_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/mach-apple-test.XXXXXX")
 KUBECONFIG="$TEST_ROOT/kubeconfig"
 export KUBECONFIG
+BUILDKIT_EXISTED=0
+if "$CONTAINER_BIN" inspect buildkit >/dev/null 2>&1; then
+    BUILDKIT_EXISTED=1
+fi
 
 cleanup() {
     "$CONTAINER_BIN" stop "$PORT_CONTAINER" >/dev/null 2>&1 || true
     "$CONTAINER_BIN" rm "$PORT_CONTAINER" >/dev/null 2>&1 || true
     "$CONTAINER_BIN" volume rm "$VOLUME" >/dev/null 2>&1 || true
     "$CONTAINER_BIN" image rm "$BUILD_TAG" >/dev/null 2>&1 || true
+    if [[ "$BUILDKIT_EXISTED" == 0 ]]; then
+        "$CONTAINER_BIN" stop buildkit >/dev/null 2>&1 || true
+        "$CONTAINER_BIN" rm buildkit >/dev/null 2>&1 || true
+    fi
     if [[ "${MACH_TEST_APPLE_CLUSTER:-0}" == 1 ]]; then
         "$CONTAINER_BIN" cluster delete --name "$CLUSTER" >/dev/null 2>&1 || true
     fi
