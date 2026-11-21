@@ -194,7 +194,7 @@ func (r *workerRegistry) close() {
 		active = append(active, worker)
 	}
 	r.mu.Unlock()
-	timeout, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	timeout, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for _, worker := range active {
 		select {

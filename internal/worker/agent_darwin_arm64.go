@@ -123,7 +123,7 @@ func waitForAgent(ctx context.Context, dial virtioDial, expected string, pump fu
 	return fmt.Errorf("guest agent did not become reachable: %w", errors.Join(ctx.Err(), lastErr))
 }
 
-func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pump func()) error {
+func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pump func(), running func() bool) error {
 	const maxConnections = 32
 	accepted := make(chan net.Conn)
 	failures := make(chan error, 1)
@@ -159,7 +159,7 @@ func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pum
 			item.release()
 		}
 	}()
-	for ctx.Err() == nil {
+	for ctx.Err() == nil && running() {
 		select {
 		case failure := <-failures:
 			return failure
@@ -208,6 +208,29 @@ func relayBytes(local net.Conn, guest *os.File) {
 }
 
 func healthRPC(ctx context.Context, file *os.File, expected string, pump func()) error {
+	return callAgent(ctx, file, pump, func(client api.GuestServiceClient) error {
+		response, err := client.Health(ctx, &api.HealthRequest{})
+		if err == nil && response.GetMachineId() != expected {
+			err = fmt.Errorf("guest agent identifies as %q, expected %q", response.GetMachineId(), expected)
+		}
+		return err
+	})
+}
+
+func shutdownAgent(ctx context.Context, dial virtioDial, pump func()) error {
+	file, release, err := dial(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	defer file.Close()
+	return callAgent(ctx, file, pump, func(client api.GuestServiceClient) error {
+		_, err := client.Shutdown(ctx, &api.ShutdownRequest{})
+		return err
+	})
+}
+
+func callAgent(ctx context.Context, file *os.File, pump func(), call func(api.GuestServiceClient) error) error {
 	var single sync.Once
 	client, err := grpc.NewClient("passthrough:///virtio-guest",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -226,11 +249,7 @@ func healthRPC(ctx context.Context, file *os.File, expected string, pump func())
 	defer client.Close()
 	done := make(chan error, 1)
 	go func() {
-		response, err := api.NewGuestServiceClient(client).Health(ctx, &api.HealthRequest{})
-		if err == nil && response.GetMachineId() != expected {
-			err = fmt.Errorf("guest agent identifies as %q, expected %q", response.GetMachineId(), expected)
-		}
-		done <- err
+		done <- call(api.NewGuestServiceClient(client))
 	}()
 	for {
 		select {

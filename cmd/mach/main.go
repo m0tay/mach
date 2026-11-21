@@ -207,7 +207,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	switch adminArgs.command {
 	case "container start", "container stop":
 		timeout = 90 * time.Second
-	case "vm stop", "container status", "container doctor":
+	case "vm stop":
+		timeout = 30 * time.Second
+	case "container status", "container doctor":
 		timeout = 20 * time.Second
 	}
 	request, cancel := context.WithTimeout(ctx, timeout)

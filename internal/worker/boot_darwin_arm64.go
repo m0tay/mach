@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"structs"
 	"time"
 	"unsafe"
@@ -81,10 +82,12 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, expectedAg
 		defer releaseCF(mode)
 
 		var send func(objcID, objcSelector) objcID
+		var vmState func(objcID, objcSelector) int64
 		var sendObject func(objcID, objcSelector, objcID) objcID
 		var sendBlock func(objcID, objcSelector, *completionBlock)
 		var release func(objcID, objcSelector)
 		purego.RegisterFunc(&send, native.address)
+		purego.RegisterFunc(&vmState, native.address)
 		purego.RegisterFunc(&sendObject, native.address)
 		purego.RegisterFunc(&sendBlock, native.address)
 		purego.RegisterFunc(&release, native.address)
@@ -145,8 +148,25 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, expectedAg
 			}
 			cancelHealth()
 			if healthErr == nil && listener != nil {
-				healthErr = relayGuest(ctx, listener, dial, pump)
+				healthErr = relayGuest(ctx, listener, dial, pump, func() bool { return vmState(vm, sel("state")) != 0 })
+				if vmState(vm, sel("state")) != 0 {
+					graceful, cancelGraceful := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+					request, cancelRequest := context.WithTimeout(graceful, 3*time.Second)
+					shutdownErr := shutdownAgent(request, dial, pump)
+					cancelRequest()
+					for graceful.Err() == nil && vmState(vm, sel("state")) != 0 {
+						pump()
+					}
+					cancelGraceful()
+					if vmState(vm, sel("state")) != 0 {
+						fmt.Fprintf(os.Stderr, "Guest did not stop in time. Forcing VM stop (shutdown RPC: %v)\n", shutdownErr)
+					}
+				}
 			}
+		}
+		// VZVirtualMachineStateStopped is zero.
+		if vmState(vm, sel("state")) == 0 {
+			return healthErr
 		}
 		stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancelStop()

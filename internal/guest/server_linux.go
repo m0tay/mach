@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 	"time"
 
 	api "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
@@ -23,12 +24,15 @@ const (
 
 type Agent struct {
 	api.UnimplementedGuestServiceServer
-	machineID   string
-	defaultUser string
-	started     time.Time
-	executions  chan struct{}
-	transfers   chan struct{}
-	proxies     chan struct{}
+	machineID         string
+	defaultUser       string
+	started           time.Time
+	executions        chan struct{}
+	transfers         chan struct{}
+	proxies           chan struct{}
+	shutdownMu        sync.Mutex
+	shutdownRequested *bool
+	requestShutdown   func(context.Context, bool) error
 }
 
 func Listen(ctx context.Context, port uint32, machineID, defaultUser string) error {
@@ -48,6 +52,7 @@ func serve(ctx context.Context, listener net.Listener, machineID, defaultUser st
 	api.RegisterGuestServiceServer(server, &Agent{
 		machineID: machineID, defaultUser: defaultUser, started: time.Now(), executions: make(chan struct{}, maxExec),
 		transfers: make(chan struct{}, 8), proxies: make(chan struct{}, 16),
+		requestShutdown: requestGuestShutdown,
 	})
 	stop := context.AfterFunc(ctx, server.Stop)
 	defer stop()
