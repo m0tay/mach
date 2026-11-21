@@ -86,6 +86,8 @@ func TestReadOnlyController(t *testing.T) {
 		{"vm start baseline-user", exitUnavailable, "require an opted-in controller", ""},
 		{"vm stop baseline-user", exitNotFound, "no controller-owned worker", ""},
 		{"vm ls --unknown", exitUsage, "Usage:", ""},
+		{"vm run --rm alpine", exitUsage, "Usage:", ""},
+		{"vm run --rm alpine -- true", exitUnavailable, "ephemeral fixtures require an opted-in controller", ""},
 		{"system migrate", 0, "Configuration uses schema 2", ""},
 		{"system migrate", 0, "Configuration already uses schema 2", ""},
 		{"system migrate --rollback", 0, "Configuration uses schema 1", ""},

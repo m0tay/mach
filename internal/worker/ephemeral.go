@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +18,21 @@ func BootEphemeralSmoke(ctx context.Context, disk, cpuArg, memoryArg, scratch st
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
 		return withEphemeralDisk(path, scratch, cloneDisk, func(clone string) error {
 			return bootSmoke(ctx, clone, cpus, memory, bootOptions{writable: true})
+		})
+	})
+}
+
+// ServeEphemeralGuest runs the agent relay with a writable, disposable clone.
+func ServeEphemeralGuest(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, scratch, machineID string) error {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return errors.New("ephemeral APFS VM workers require Apple Silicon macOS")
+	}
+	if machineID == "" {
+		return errors.New("an expected template machine ID is required")
+	}
+	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
+		return withEphemeralDisk(path, scratch, cloneDisk, func(clone string) error {
+			return bootSmoke(ctx, clone, cpus, memory, bootOptions{writable: true, listener: listener, expectedAgent: machineID})
 		})
 	})
 }

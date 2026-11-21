@@ -1,0 +1,174 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+var templateName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+type ephemeralTemplate struct {
+	MachineID string `json:"machine_id"`
+	CPUs      uint32 `json:"cpus"`
+	MemoryMiB uint64 `json:"memory_mib"`
+}
+
+func loadEphemeralTemplate(root, distro string) (ephemeralTemplate, string, error) {
+	if !templateName.MatchString(distro) {
+		return ephemeralTemplate{}, "", status.Error(codes.InvalidArgument, "invalid distro identifier")
+	}
+	dir := filepath.Join(root, "templates", distro)
+	resolved, err := filepath.EvalSymlinks(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return ephemeralTemplate{}, "", status.Error(codes.NotFound, "no prepared template for this distro")
+	}
+	if err != nil || resolved != dir {
+		return ephemeralTemplate{}, "", status.Error(codes.FailedPrecondition, "template directory must be inside the fixture state directory without symlinks")
+	}
+	data, _, err := readRegular(filepath.Join(dir, "template.json"))
+	if err != nil {
+		return ephemeralTemplate{}, "", status.Error(codes.FailedPrecondition, err.Error())
+	}
+	var template ephemeralTemplate
+	if err := json.Unmarshal(data, &template); err != nil || strings.TrimSpace(template.MachineID) == "" ||
+		template.CPUs == 0 || template.MemoryMiB == 0 {
+		return ephemeralTemplate{}, "", status.Error(codes.FailedPrecondition, "template must define machine_id, cpus, and memory_mib")
+	}
+	return template, filepath.Join(dir, "disk.raw"), nil
+}
+
+func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.GuestServiceClient, func() error, error) {
+	if !s.fixtureWorkers || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return nil, nil, status.Error(codes.Unavailable, "ephemeral fixtures require an opted-in controller on Apple Silicon macOS")
+	}
+	select {
+	case s.ephemeral <- struct{}{}:
+	default:
+		return nil, nil, status.Error(codes.ResourceExhausted, "ephemeral worker limit reached")
+	}
+	s.workers.mu.Lock()
+	if s.workers.closing || ctx.Err() != nil {
+		s.workers.mu.Unlock()
+		<-s.ephemeral
+		return nil, nil, status.Error(codes.Unavailable, "controller is shutting down or request expired")
+	}
+	s.ephemeralDone.Add(1)
+	s.workers.mu.Unlock()
+
+	var cleanup []func() error
+	finish := func() error {
+		defer s.ephemeralDone.Done()
+		defer func() { <-s.ephemeral }()
+		var err error
+		for i := len(cleanup) - 1; i >= 0; i-- {
+			err = errors.Join(err, cleanup[i]())
+		}
+		return err
+	}
+	ready := false
+	defer func() {
+		if !ready {
+			finish()
+		}
+	}()
+	template, disk, err := loadEphemeralTemplate(s.root, distro)
+	if err != nil {
+		return nil, nil, err
+	}
+	scratch, err := os.MkdirTemp(filepath.Join(s.root, "run"), "ephemeral-")
+	if err != nil {
+		return nil, nil, status.Error(codes.Internal, err.Error())
+	}
+	cleanup = append(cleanup, func() error { return os.RemoveAll(scratch) })
+	id := filepath.Base(scratch)
+	socket := GuestSocketPath(s.root, id)
+	cleanup = append(cleanup, func() error {
+		info, err := os.Lstat(socket)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSocket == 0 {
+			return errors.New("ephemeral worker socket path contains a different file type")
+		}
+		return os.Remove(socket)
+	})
+	log, err := os.CreateTemp(filepath.Join(s.root, "run"), "ephemeral-*.log")
+	if err != nil {
+		return nil, nil, status.Error(codes.Internal, err.Error())
+	}
+	defer log.Close()
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, nil, status.Error(codes.Internal, err.Error())
+	}
+	cmd := exec.Command(executable, "worker-ephemeral-serve", disk,
+		strconv.FormatUint(uint64(template.CPUs), 10), strconv.FormatUint(template.MemoryMiB, 10),
+		scratch, template.MachineID, id)
+	cmd.Args[0] = "machd"
+	cmd.Env = append(os.Environ(), "MACH_HOME="+s.root)
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := ctx.Err(); err != nil {
+		return nil, nil, status.FromContextError(err).Err()
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, nil, status.Error(codes.Unavailable, err.Error())
+	}
+	w := &managedWorker{done: make(chan struct{}), logPath: log.Name()}
+	go func() {
+		cmd.Wait()
+		close(w.done)
+	}()
+	cleanup = append(cleanup, func() error {
+		select {
+		case <-w.done:
+			return nil
+		default:
+		}
+		err := cmd.Process.Signal(syscall.SIGTERM)
+		if errors.Is(err, os.ErrProcessDone) {
+			err = nil
+		}
+		timer := time.NewTimer(30 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-w.done:
+			return err
+		case <-timer.C:
+			killErr := cmd.Process.Kill()
+			<-w.done
+			if errors.Is(killErr, os.ErrProcessDone) {
+				killErr = nil
+			}
+			return errors.Join(err, killErr, errors.New("ephemeral worker required forced process termination"))
+		}
+	})
+	connection, err := connectSocket(socket)
+	if err != nil {
+		return nil, nil, status.Error(codes.Unavailable, err.Error())
+	}
+	cleanup = append(cleanup, connection.Close)
+	client := guest.NewGuestServiceClient(connection)
+	if err := s.waitForWorker(ctx, client, w, &api.Machine{Id: template.MachineID, Name: distro}); err != nil {
+		return nil, nil, err
+	}
+	ready = true
+	return client, finish, nil
+}

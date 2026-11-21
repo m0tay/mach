@@ -166,6 +166,7 @@ message ExecStart {
   bool terminal = 6;
   uint32 rows = 7;
   uint32 columns = 8;
+  string ephemeral_distro = 9;
 }
 
 message TerminalResize {

@@ -166,7 +166,7 @@ The controller lists legacy Docker and K3s only when matching infrastructure met
 
 ## Staged ephemeral disks
 
-On the dedicated Mac, run the signed `machd worker-ephemeral-check SOURCE_RAW CPUS MEMORY_MIB SCRATCH_DIRECTORY` against a copied EFI fixture. The scratch directory must be on the same APFS volume. The worker uses `clonefile`, verifies a distinct disk, boots with only that clone writable, and removes its temporary directory on exit. This command exercises VM startup and teardown. Distro selection, command execution through `machctl vm run --rm`, and cleanup after an uncatchable process death remain pending.
+On the dedicated Mac, run the signed `machd worker-ephemeral-check SOURCE_RAW CPUS MEMORY_MIB SCRATCH_DIRECTORY` against a copied EFI fixture. The scratch directory must be on the same APFS volume. The worker uses `clonefile`, verifies a distinct disk, boots with only that clone writable, and removes its temporary directory on exit. This command exercises VM startup and teardown. With an opted-in controller, `machctl vm run --rm DISTRO -- COMMAND` looks up `$MACH_HOME/templates/DISTRO/disk.raw` and `template.json`. Use a test-owned base image with the guest agent enabled. The template specifies its agent identity and resources, for example `{"machine_id":"fixture-alpine","cpus":2,"memory_mib":2048}`. The controller gives each request its own socket and APFS clone, forwards the command after verifying the guest identity, and waits for worker teardown before returning. Runtime distro acquisition and recovery after a controller crash remain pending.
 
 ## Acceptance tests
 

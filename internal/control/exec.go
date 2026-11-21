@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse]) error {
+func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse]) (resultErr error) {
 	first, err := stream.Recv()
 	if err == io.EOF || (err == nil && first.GetStart() == nil) {
 		return status.Error(codes.InvalidArgument, "first request must start a command")
@@ -24,31 +24,15 @@ func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecR
 	start := first.GetStart()
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
-	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: start.GetMachine()})
+	client, cleanup, err := s.execClient(ctx, start)
 	if err != nil {
 		return err
 	}
-	id := result.GetMachine().GetId()
-	connection, err := connectSocket(GuestSocketPath(s.root, id))
-	if err != nil {
-		return status.Error(codes.Unavailable, err.Error())
-	}
-	defer connection.Close()
-
-	// The worker's socket is local to the same user. Confirm that it is
-	// forwarding the selected VM before sending the guest command.
-	client := guest.NewGuestServiceClient(connection)
-	err = probeGuest(ctx, client, id)
-	if err != nil && s.fixtureWorkers && status.Code(err) != codes.FailedPrecondition {
-		if worker, started := s.startWorker(ctx, result.GetMachine()); started == nil {
-			err = s.waitForWorker(ctx, client, worker, result.GetMachine())
-		} else {
-			err = started
+	defer func() {
+		if cleanupErr := cleanup(); cleanupErr != nil && resultErr == nil {
+			resultErr = status.Error(codes.Internal, cleanupErr.Error())
 		}
-	}
-	if err != nil {
-		return err
-	}
+	}()
 	commands, err := client.Exec(ctx)
 	if err != nil {
 		return err
@@ -98,6 +82,42 @@ func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecR
 			return err
 		}
 	}
+}
+
+func (s *server) execClient(ctx context.Context, start *api.ExecStart) (guest.GuestServiceClient, func() error, error) {
+	if start.GetEphemeralDistro() != "" {
+		if start.GetMachine() != "" || len(start.GetArguments()) == 0 {
+			return nil, nil, status.Error(codes.InvalidArgument, "ephemeral execution needs a distro and command")
+		}
+		return s.ephemeralClient(ctx, start.GetEphemeralDistro())
+	}
+	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: start.GetMachine()})
+	if err != nil {
+		return nil, nil, err
+	}
+	id := result.GetMachine().GetId()
+	connection, err := connectSocket(GuestSocketPath(s.root, id))
+	if err != nil {
+		return nil, nil, status.Error(codes.Unavailable, err.Error())
+	}
+	cleanup := func() error { return connection.Close() }
+
+	// The worker's socket is local to the same user. Confirm that it is
+	// forwarding the selected VM before sending the guest command.
+	client := guest.NewGuestServiceClient(connection)
+	err = probeGuest(ctx, client, id)
+	if err != nil && s.fixtureWorkers && status.Code(err) != codes.FailedPrecondition {
+		if worker, started := s.startWorker(ctx, result.GetMachine()); started == nil {
+			err = s.waitForWorker(ctx, client, worker, result.GetMachine())
+		} else {
+			err = started
+		}
+	}
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return client, cleanup, nil
 }
 
 func relayExecInput(source grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse], target grpc.BidiStreamingClient[guest.ExecRequest, guest.ExecResponse]) error {

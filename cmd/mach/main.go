@@ -35,7 +35,7 @@ const (
 
 func init() {
 	// VZVirtualMachine's default dispatch queue is the native main queue.
-	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve", "worker-network-check", "worker-ephemeral-check"}, os.Args[1]) {
+	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve", "worker-network-check", "worker-ephemeral-check", "worker-ephemeral-serve"}, os.Args[1]) {
 		runtime.LockOSThread()
 	}
 }
@@ -60,6 +60,22 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 	case "machctl":
 		return runAdmin(ctx, args, stdout, stderr)
 	case "machd":
+		if len(args) == 7 && args[0] == "worker-ephemeral-serve" {
+			root, err := stateRoot()
+			if err == nil {
+				var listener net.Listener
+				listener, err = control.ListenGuest(root, args[6])
+				if err == nil {
+					defer listener.Close()
+					err = worker.ServeEphemeralGuest(ctx, listener, args[1], args[2], args[3], args[4], args[5])
+				}
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitFailure
+			}
+			return 0
+		}
 		if len(args) == 5 && args[0] == "worker-ephemeral-check" {
 			if err := worker.BootEphemeralSmoke(ctx, args[1], args[2], args[3], args[4]); err != nil {
 				fmt.Fprintln(stderr, err)
@@ -167,12 +183,19 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm ls [--system] | vm inspect|start|stop [MACHINE] | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm ls [--system] | vm inspect|start|stop [MACHINE] | vm run --rm DISTRO -- COMMAND | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
 	}
 
+	if len(args) >= 2 && args[0] == "vm" && args[1] == "run" {
+		if len(args) < 6 || args[2] != "--rm" || args[3] == "" || args[4] != "--" || args[5] == "" {
+			fmt.Fprintln(stderr, "Usage: machctl vm run --rm DISTRO -- COMMAND")
+			return exitUsage
+		}
+		return streamPortal(ctx, &api.ExecStart{EphemeralDistro: args[3], Arguments: args[5:]}, os.Stdin, stdout, stderr)
+	}
 	if len(args) == 2 && args[0] == "system" && (args[1] == "install" || args[1] == "uninstall") {
 		root, err := stateRoot()
 		if err == nil {

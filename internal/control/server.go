@@ -35,6 +35,8 @@ type server struct {
 	events         eventHistory
 	fixtureWorkers bool
 	workers        workerRegistry
+	ephemeral      chan struct{}
+	ephemeralDone  sync.WaitGroup
 }
 
 func Serve(ctx context.Context, root string) error {
@@ -58,8 +60,11 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 
 	rpc := grpc.NewServer(grpc.MaxRecvMsgSize(maxMessageSize), grpc.MaxSendMsgSize(maxMessageSize),
 		grpc.UnaryInterceptor(requireDeadline))
-	s := &server{root: root, startedAt: timestamppb.Now(), fixtureWorkers: fixtureWorkers}
-	defer s.workers.close()
+	s := &server{root: root, startedAt: timestamppb.Now(), fixtureWorkers: fixtureWorkers, ephemeral: make(chan struct{}, 8)}
+	defer func() {
+		s.workers.close()
+		s.ephemeralDone.Wait()
+	}()
 	s.events.publish("controller.started", "machd", "", s.startedAt)
 	api.RegisterSystemServiceServer(rpc, s)
 	api.RegisterMachineServiceServer(rpc, s)

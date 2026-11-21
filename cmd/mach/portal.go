@@ -77,6 +77,10 @@ func runPortal(ctx context.Context, args []string, stdin *os.File, stdout, stder
 		fmt.Fprintln(stderr, err)
 		return exitUsage
 	}
+	return streamPortal(ctx, start, stdin, stdout, stderr)
+}
+
+func streamPortal(ctx context.Context, start *api.ExecStart, stdin *os.File, stdout, stderr io.Writer) int {
 	root, err := stateRoot()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -170,6 +174,14 @@ func runPortal(ctx context.Context, args []string, stdin *os.File, stdout, stder
 		case *api.ExecResponse_ExitCode:
 			if payload.ExitCode < 0 || payload.ExitCode > 255 {
 				return portalError(stderr, errors.New("guest returned an invalid exit status"))
+			}
+			if start.GetEphemeralDistro() != "" {
+				if _, err := stream.Recv(); err != io.EOF {
+					if err == nil {
+						err = errors.New("guest sent output after its exit status")
+					}
+					return portalError(stderr, err)
+				}
 			}
 			return int(payload.ExitCode)
 		case *api.ExecResponse_Error:
