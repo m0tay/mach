@@ -32,6 +32,7 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		var setNumber func(objcID, objcSelector, uint64)
 		var fromCString func(objcID, objcSelector, string) objcID
 		var fromObject func(objcID, objcSelector, objcID) objcID
+		var addObject func(objcID, objcSelector, objcID)
 		var attachDisk func(objcID, objcSelector, objcID, bool, *objcID) objcID
 		var createVariableStore func(objcID, objcSelector, objcID, uint64, *objcID) objcID
 		var validate func(objcID, objcSelector, *objcID) bool
@@ -42,6 +43,7 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		purego.RegisterFunc(&setNumber, native.address)
 		purego.RegisterFunc(&fromCString, native.address)
 		purego.RegisterFunc(&fromObject, native.address)
+		purego.RegisterFunc(&addObject, native.address)
 		purego.RegisterFunc(&attachDisk, native.address)
 		purego.RegisterFunc(&createVariableStore, native.address)
 		purego.RegisterFunc(&validate, native.address)
@@ -123,7 +125,29 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		}
 		defer release(block, sel("release"))
 		array := objcID(native.getClass("NSArray"))
-		devices := fromObject(array, sel("arrayWithObject:"), block)
+		mutableArray := objcID(native.getClass("NSMutableArray"))
+		devices := send(mutableArray, sel("array"))
+		addObject(devices, sel("addObject:"), block)
+		seedPath := filepath.Join(filepath.Dir(path), "cidata.iso")
+		if seedInfo, seedErr := os.Stat(seedPath); seedErr == nil && seedInfo.Mode().IsRegular() && seedInfo.Size() != 0 {
+			seedText := fromCString(objcID(native.getClass("NSString")), sel("stringWithUTF8String:"), seedPath)
+			seedURL := fromObject(objcID(native.getClass("NSURL")), sel("fileURLWithPath:"), seedText)
+			failure = 0
+			seedDisk := attachDisk(send(diskClass, sel("alloc")), sel("initWithURL:readOnly:error:"), seedURL, true, &failure)
+			runtime.KeepAlive(&failure)
+			if seedDisk == 0 {
+				return describe("attach cloud-init seed", failure)
+			}
+			defer release(seedDisk, sel("release"))
+			seedBlock := fromObject(send(blockClass, sel("alloc")), sel("initWithAttachment:"), seedDisk)
+			if seedBlock == 0 {
+				return fmt.Errorf("create cloud-init block device")
+			}
+			defer release(seedBlock, sel("release"))
+			addObject(devices, sel("addObject:"), seedBlock)
+		} else if seedErr != nil && !os.IsNotExist(seedErr) {
+			return fmt.Errorf("inspect cloud-init seed: %w", seedErr)
+		}
 		setObject(config, sel("setStorageDevices:"), devices)
 
 		socket := send(objcID(native.getClass("VZVirtioSocketDeviceConfiguration")), sel("new"))
@@ -133,6 +157,20 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		defer release(socket, sel("release"))
 		sockets := fromObject(array, sel("arrayWithObject:"), socket)
 		setObject(config, sel("setSocketDevices:"), sockets)
+
+		entropy := send(objcID(native.getClass("VZVirtioEntropyDeviceConfiguration")), sel("new"))
+		if entropy == 0 {
+			return fmt.Errorf("create entropy device")
+		}
+		defer release(entropy, sel("release"))
+		setObject(config, sel("setEntropyDevices:"), fromObject(array, sel("arrayWithObject:"), entropy))
+
+		balloon := send(objcID(native.getClass("VZVirtioTraditionalMemoryBalloonDeviceConfiguration")), sel("new"))
+		if balloon == 0 {
+			return fmt.Errorf("create memory balloon device")
+		}
+		defer release(balloon, sel("release"))
+		setObject(config, sel("setMemoryBalloonDevices:"), fromObject(array, sel("arrayWithObject:"), balloon))
 
 		if options.network != nil {
 			if err := attachNetwork(native, config, *options.network); err != nil {
