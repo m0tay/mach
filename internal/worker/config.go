@@ -10,6 +10,13 @@ import (
 	"strconv"
 )
 
+type bootOptions struct {
+	expectedAgent string
+	listener      net.Listener
+	network       *networkOptions
+	writable      bool
+}
+
 // ValidateConfiguration checks an EFI VM with a read-only raw disk.
 func ValidateConfiguration(disk, cpuArg, memoryArg string) error {
 	return withDiskOptions(disk, cpuArg, memoryArg, validateConfiguration)
@@ -18,7 +25,7 @@ func ValidateConfiguration(disk, cpuArg, memoryArg string) error {
 // BootSmoke starts and stops an EFI VM using a read-only raw disk attachment.
 func BootSmoke(ctx context.Context, disk, cpuArg, memoryArg string) error {
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return bootSmoke(ctx, path, cpus, memory, "", nil, nil)
+		return bootSmoke(ctx, path, cpus, memory, bootOptions{})
 	})
 }
 
@@ -28,7 +35,7 @@ func CheckGuestAgent(ctx context.Context, disk, cpuArg, memoryArg, machineID str
 		return fmt.Errorf("expected guest machine ID must not be empty")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return bootSmoke(ctx, path, cpus, memory, machineID, nil, nil)
+		return bootSmoke(ctx, path, cpus, memory, bootOptions{expectedAgent: machineID})
 	})
 }
 
@@ -38,7 +45,7 @@ func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, m
 		return fmt.Errorf("expected guest machine ID must not be empty")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return bootSmoke(ctx, path, cpus, memory, machineID, listener, nil)
+		return bootSmoke(ctx, path, cpus, memory, bootOptions{expectedAgent: machineID, listener: listener})
 	})
 }
 

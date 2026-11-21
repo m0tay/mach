@@ -164,6 +164,10 @@ The staged controller delegates container start, stop, and status to the documen
 
 The controller lists legacy Docker and K3s only when matching infrastructure metadata exists. The staged `machctl docker status --json` probes the existing Unix socket with Docker's read-only ping. K3s discovery checks the configured loopback port and reports TCP reachability. Discovery leaves legacy state in place. Go-managed tunnels and lifecycle, Compose coverage, and preserved volume tests remain pending.
 
+## Staged ephemeral disks
+
+On the dedicated Mac, run the signed `machd worker-ephemeral-check SOURCE_RAW CPUS MEMORY_MIB SCRATCH_DIRECTORY` against a copied EFI fixture. The scratch directory must be on the same APFS volume. The worker uses `clonefile`, verifies a distinct disk, boots with only that clone writable, and removes its temporary directory on exit. This command exercises VM startup and teardown. Distro selection, command execution through `machctl vm run --rm`, and cleanup after an uncatchable process death remain pending.
+
 ## Acceptance tests
 
 - Golden tests for CLI parsing/output/exit codes, JSON output, completion, and old YAML fixtures.

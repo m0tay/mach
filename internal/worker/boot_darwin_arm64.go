@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"structs"
 	"time"
@@ -57,8 +56,8 @@ func newCompletionBlock(encoding string, callback any) (*completionBlock, error)
 	return block, nil
 }
 
-func bootSmoke(ctx context.Context, path string, cpus, memory uint64, expectedAgent string, listener net.Listener, network *networkOptions) error {
-	return withConfiguration(path, cpus, memory, network, func(native objcRuntime, config objcID, describe func(string, objcID) error) error {
+func bootSmoke(ctx context.Context, path string, cpus, memory uint64, options bootOptions) error {
+	return withConfiguration(path, cpus, memory, options, func(native objcRuntime, config objcID, describe func(string, objcID) error) error {
 		var isMainThread func() int32
 		purego.RegisterLibFunc(&isMainThread, purego.RTLD_DEFAULT, "pthread_main_np")
 		if isMainThread() == 0 {
@@ -138,17 +137,17 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, expectedAg
 		}
 
 		var healthErr error
-		if expectedAgent != "" {
+		if options.expectedAgent != "" {
 			healthCtx, cancelHealth := context.WithTimeout(ctx, 45*time.Second)
 			dial, err := newVirtioDialer(native, vm, describe, pump)
 			if err != nil {
 				healthErr = err
 			} else {
-				healthErr = waitForAgent(healthCtx, dial, expectedAgent, pump)
+				healthErr = waitForAgent(healthCtx, dial, options.expectedAgent, pump)
 			}
 			cancelHealth()
-			if healthErr == nil && listener != nil {
-				healthErr = relayGuest(ctx, listener, dial, pump, func() bool { return vmState(vm, sel("state")) != 0 })
+			if healthErr == nil && options.listener != nil {
+				healthErr = relayGuest(ctx, options.listener, dial, pump, func() bool { return vmState(vm, sel("state")) != 0 })
 				if vmState(vm, sel("state")) != 0 {
 					graceful, cancelGraceful := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 					request, cancelRequest := context.WithTimeout(graceful, 3*time.Second)

@@ -8,12 +8,12 @@ import (
 )
 
 func validateConfiguration(path string, cpus, memory uint64) error {
-	return withConfiguration(path, cpus, memory, nil, func(objcRuntime, objcID, func(string, objcID) error) error {
+	return withConfiguration(path, cpus, memory, bootOptions{}, func(objcRuntime, objcID, func(string, objcID) error) error {
 		return nil
 	})
 }
 
-func withConfiguration(path string, cpus, memory uint64, network *networkOptions, use func(objcRuntime, objcID, func(string, objcID) error) error) error {
+func withConfiguration(path string, cpus, memory uint64, options bootOptions, use func(objcRuntime, objcID, func(string, objcID) error) error) error {
 	return withRuntime(func(native objcRuntime) error {
 		limits, err := native.capabilities()
 		if err != nil {
@@ -72,10 +72,10 @@ func withConfiguration(path string, cpus, memory uint64, network *networkOptions
 		}
 		var failure objcID
 		diskClass := objcID(native.getClass("VZDiskImageStorageDeviceAttachment"))
-		disk := attachDisk(send(diskClass, sel("alloc")), sel("initWithURL:readOnly:error:"), url, true, &failure)
+		disk := attachDisk(send(diskClass, sel("alloc")), sel("initWithURL:readOnly:error:"), url, !options.writable, &failure)
 		runtime.KeepAlive(&failure)
 		if disk == 0 {
-			return describe("attach read-only raw disk", failure)
+			return describe("attach raw disk", failure)
 		}
 		defer release(disk, sel("release"))
 		blockClass := objcID(native.getClass("VZVirtioBlockDeviceConfiguration"))
@@ -96,8 +96,8 @@ func withConfiguration(path string, cpus, memory uint64, network *networkOptions
 		sockets := fromObject(array, sel("arrayWithObject:"), socket)
 		setObject(config, sel("setSocketDevices:"), sockets)
 
-		if network != nil {
-			if err := attachNetwork(native, config, *network); err != nil {
+		if options.network != nil {
+			if err := attachNetwork(native, config, *options.network); err != nil {
 				return err
 			}
 		}

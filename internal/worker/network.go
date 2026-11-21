@@ -35,6 +35,6 @@ func BootNetworkSmoke(ctx context.Context, disk, cpuArg, memoryArg, subnet, gues
 		return err
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return bootSmoke(ctx, path, cpus, memory, "", nil, &network)
+		return bootSmoke(ctx, path, cpus, memory, bootOptions{network: &network})
 	})
 }

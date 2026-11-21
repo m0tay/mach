@@ -5,7 +5,6 @@ package worker
 import (
 	"context"
 	"errors"
-	"net"
 )
 
 func probe() (Capabilities, error) {
@@ -17,7 +16,12 @@ func validateConfiguration(string, uint64, uint64) error {
 	return err
 }
 
-func bootSmoke(context.Context, string, uint64, uint64, string, net.Listener, *networkOptions) error {
+func bootSmoke(context.Context, string, uint64, uint64, bootOptions) error {
+	_, err := probe()
+	return err
+}
+
+func cloneDisk(string, string) error {
 	_, err := probe()
 	return err
 }
