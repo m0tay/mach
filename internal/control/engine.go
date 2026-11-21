@@ -13,14 +13,35 @@ import (
 
 func (s *server) ListEngines(ctx context.Context, _ *api.ListEnginesRequest) (*api.ListEnginesResponse, error) {
 	response, err := s.GetEngine(ctx, &api.GetEngineRequest{Name: "container"})
-	if err != nil {
+	if err != nil && status.Code(err) != codes.Unavailable {
 		return nil, err
 	}
-	return &api.ListEnginesResponse{Engines: []*api.Engine{response.Engine}}, nil
+	result := &api.ListEnginesResponse{}
+	if response != nil {
+		result.Engines = append(result.Engines, response.Engine)
+	}
+	for _, name := range []string{"docker", "k3s"} {
+		engine, err := s.legacyEngine(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if engine.State != "not configured" {
+			result.Engines = append(result.Engines, engine)
+		}
+	}
+	return result, nil
 }
 
 func (s *server) GetEngine(ctx context.Context, req *api.GetEngineRequest) (*api.GetEngineResponse, error) {
-	if req.GetName() != "container" {
+	switch req.GetName() {
+	case "docker", "k3s":
+		engine, err := s.legacyEngine(ctx, req.GetName())
+		if err != nil {
+			return nil, err
+		}
+		return &api.GetEngineResponse{Engine: engine}, nil
+	case "container":
+	default:
 		return nil, status.Error(codes.NotFound, "engine not found")
 	}
 	s.engineMu.RLock()

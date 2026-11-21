@@ -160,6 +160,10 @@ The dependency lock records the signed Apple container 1.7.1 installer. `machctl
 
 The staged controller delegates container start, stop, and status to the documented Apple CLI. `machctl container doctor --json` includes cluster IDs and states when the service is running. Keep using Apple `container` and `kubectl` for workload operations. Apple container DNS integration and signed runtime validation are still pending.
 
+## Staged legacy engine discovery
+
+The controller lists legacy Docker and K3s only when matching infrastructure metadata exists. The staged `machctl docker status --json` probes the existing Unix socket with Docker's read-only ping. K3s discovery checks the configured loopback port and reports TCP reachability. Discovery leaves legacy state in place. Go-managed tunnels and lifecycle, Compose coverage, and preserved volume tests remain pending.
+
 ## Acceptance tests
 
 - Golden tests for CLI parsing/output/exit codes, JSON output, completion, and old YAML fixtures.

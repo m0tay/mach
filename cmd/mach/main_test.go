@@ -80,6 +80,7 @@ func TestReadOnlyController(t *testing.T) {
 		{"system status --json", 0, `"state":"ready"`, ""},
 		{"vm ls", 0, "baseline-user\tubuntu\tunknown", "mach-system"},
 		{"vm ls --system", 0, "mach-system\tubuntu\tunknown", ""},
+		{"docker status --json", 0, `"state":"unavailable"`, ""},
 		{"vm inspect --json", 0, `"default_machine":true`, ""},
 		{"vm inspect missing", exitNotFound, "not found", ""},
 		{"vm start baseline-user", exitUnavailable, "require an opted-in controller", ""},

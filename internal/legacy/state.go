@@ -15,10 +15,21 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+type DockerConfig struct {
+	Enabled    *bool  `json:"enabled" yaml:"enabled"`
+	SocketPath string `json:"socket_path" yaml:"socket_path"`
+}
+
+type K3sConfig struct {
+	Port uint16 `json:"port" yaml:"port"`
+}
+
 type Config struct {
-	DataDir        string `json:"data_dir" yaml:"data_dir"`
-	DefaultMachine string `json:"default_machine" yaml:"default_machine"`
-	MachinesDir    string `json:"machines_dir" yaml:"machines_dir"`
+	Docker         DockerConfig `json:"docker" yaml:"docker"`
+	K3s            K3sConfig    `json:"k8s" yaml:"k8s"`
+	DataDir        string       `json:"data_dir" yaml:"data_dir"`
+	DefaultMachine string       `json:"default_machine" yaml:"default_machine"`
+	MachinesDir    string       `json:"machines_dir" yaml:"machines_dir"`
 }
 
 type MachineConfig struct {

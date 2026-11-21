@@ -159,7 +159,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | vm ls [--system] | vm inspect|start|stop [MACHINE] | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm ls [--system] | vm inspect|start|stop [MACHINE] | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -214,6 +214,8 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	defer cancel()
 	var response proto.Message
 	switch adminArgs.command {
+	case "docker status":
+		response, err = api.NewEngineServiceClient(conn).GetEngine(request, &api.GetEngineRequest{Name: "docker"})
 	case "container status", "container doctor":
 		response, err = api.NewEngineServiceClient(conn).GetEngine(request,
 			&api.GetEngineRequest{Name: "container", IncludeClusters: adminArgs.command == "container doctor"})
@@ -278,7 +280,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
 	case "system status", "system doctor", "system migrate", "vm ls", "vm inspect", "vm start", "vm stop",
-		"container status", "container doctor", "container start", "container stop":
+		"container status", "container doctor", "container start", "container stop", "docker status":
 	default:
 		return adminCommand{}, false
 	}
@@ -317,7 +319,13 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 		return err
 	case *api.GetEngineResponse:
 		engine := message.GetEngine()
-		if _, err := fmt.Fprintf(out, "Apple container %s (%s)\n", engine.GetVersion(), engine.GetState()); err != nil {
+		label := "Apple container"
+		if engine.GetName() == "docker" {
+			label = "Docker compatibility"
+		} else if engine.GetVersion() != "" {
+			label += " " + engine.GetVersion()
+		}
+		if _, err := fmt.Fprintf(out, "%s (%s)\n", label, engine.GetState()); err != nil {
 			return err
 		}
 		if engine.GetDiagnostic() != "" {

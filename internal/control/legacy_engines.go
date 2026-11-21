@@ -1,0 +1,105 @@
+package control
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"github.com/m0tay/mach/internal/legacy"
+)
+
+func (s *server) legacyEngine(ctx context.Context, name string) (*api.Engine, error) {
+	state, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	engine := &api.Engine{Name: name, Kind: "legacy", State: "not configured"}
+	if !hasLegacyMachine(state.Machines, name) {
+		return engine, nil
+	}
+	engine.State = "unavailable"
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if name == "docker" {
+		if state.Config.Docker.Enabled != nil && !*state.Config.Docker.Enabled {
+			engine.State = "disabled"
+			return engine, nil
+		}
+		path := state.Config.Docker.SocketPath
+		if path == "" {
+			path = filepath.Join(state.Config.DataDir, "run", "docker.sock")
+		} else if strings.HasPrefix(path, "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, err
+			}
+			path = filepath.Join(home, path[2:])
+		}
+		if dockerResponds(probe, path) {
+			engine.State = "running"
+			engine.Diagnostic = "Existing Docker socket responded to /_ping"
+		} else {
+			engine.Diagnostic = "Existing Docker socket did not respond to /_ping"
+		}
+		return engine, nil
+	}
+
+	port := state.Config.K3s.Port
+	if port == 0 {
+		port = 26443
+	}
+	dialer := net.Dialer{}
+	conn, err := dialer.DialContext(probe, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
+	if err == nil {
+		conn.Close()
+		engine.State = "reachable"
+		engine.Diagnostic = "Existing Kubernetes loopback port accepted a TCP connection"
+	}
+	return engine, nil
+}
+
+func hasLegacyMachine(machines []legacy.Machine, engine string) bool {
+	for _, machine := range machines {
+		switch machine.Config.Name {
+		case "mach-system":
+			return true
+		case "mach-docker":
+			if engine == "docker" {
+				return true
+			}
+		case "mach-k8s", "mach-kubernetes":
+			if engine == "k3s" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func dockerResponds(ctx context.Context, path string) bool {
+	transport := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", path)
+		},
+	}
+	defer transport.CloseIdleConnections()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/_ping", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := transport.RoundTrip(request)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, 16))
+	return err == nil && resp.StatusCode == http.StatusOK && string(payload) == "OK"
+}
