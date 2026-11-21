@@ -47,7 +47,10 @@ func ServeFixtureWorkers(ctx context.Context, root string) error {
 
 func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	path := SocketPath(root)
-	listener, err := listenLocal(path)
+	listener, err := activatedListener(path)
+	if err == nil && listener == nil {
+		listener, err = listenLocal(path)
+	}
 	if err != nil {
 		return err
 	}

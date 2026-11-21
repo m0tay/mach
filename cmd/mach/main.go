@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -158,12 +159,28 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system migrate [--rollback] | container setup|start|stop|status|doctor | vm ls [--system] | vm inspect|start|stop [MACHINE] | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | vm ls [--system] | vm inspect|start|stop [MACHINE] | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
 	}
 
+	if len(args) == 2 && args[0] == "system" && (args[1] == "install" || args[1] == "uninstall") {
+		root, err := stateRoot()
+		if err == nil {
+			request, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			err = control.ChangeLaunchAgent(request, root, args[1] == "install")
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			if errors.Is(err, control.ErrLaunchdUnavailable) {
+				return exitUnavailable
+			}
+			return exitFailure
+		}
+		return 0
+	}
 	if len(args) >= 2 && args[0] == "container" && args[1] == "setup" {
 		return runContainerSetup(ctx, args[2:], stdout, stderr)
 	}

@@ -88,17 +88,24 @@ func ListenGuest(root, id string) (net.Listener, error) {
 	return listenLocal(GuestSocketPath(root, id))
 }
 
-func listenLocal(path string) (net.Listener, error) {
+func prepareSocketDirectory(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
+		return err
 	}
 	info, err := os.Lstat(filepath.Dir(path))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	owner := info.Sys().(*syscall.Stat_t).Uid
 	if !info.IsDir() || owner != uint32(os.Geteuid()) || info.Mode().Perm()&0o022 != 0 {
-		return nil, fmt.Errorf("runtime directory must be owned by the current user and writable only by that user")
+		return fmt.Errorf("runtime directory must be owned by the current user and writable only by that user")
+	}
+	return nil
+}
+
+func listenLocal(path string) (net.Listener, error) {
+	if err := prepareSocketDirectory(path); err != nil {
+		return nil, err
 	}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
