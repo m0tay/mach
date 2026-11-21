@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -194,7 +195,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm ls [--system] | vm inspect|start|stop [MACHINE] | vm run --rm DISTRO -- COMMAND | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm create DISTRO [--name NAME] [--image RAW] | vm ls [--system] | vm inspect|start|stop|rm [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -286,6 +287,21 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case "vm inspect":
 		response, err = api.NewMachineServiceClient(conn).GetMachine(request,
 			&api.GetMachineRequest{Name: adminArgs.name})
+	case "vm create":
+		response, err = api.NewMachineServiceClient(conn).CreateMachine(request, &api.CreateMachineRequest{
+			Name: adminArgs.name, Distro: adminArgs.distro, Image: adminArgs.image, Cpus: adminArgs.cpus,
+			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated,
+		})
+	case "vm rm":
+		response, err = api.NewMachineServiceClient(conn).DeleteMachine(request,
+			&api.DeleteMachineRequest{Name: adminArgs.name, Force: adminArgs.force})
+	case "vm default":
+		if adminArgs.name == "" {
+			response, err = api.NewMachineServiceClient(conn).GetMachine(request, &api.GetMachineRequest{})
+		} else {
+			response, err = api.NewMachineServiceClient(conn).SetDefaultMachine(request,
+				&api.SetDefaultMachineRequest{Name: adminArgs.name})
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, status.Convert(err).Message())
@@ -315,6 +331,13 @@ type adminCommand struct {
 	system   bool
 	rollback bool
 	name     string
+	distro   string
+	image    string
+	cpus     uint32
+	memory   uint64
+	disk     uint64
+	isolated bool
+	force    bool
 }
 
 func parseAdminCommand(args []string) (adminCommand, bool) {
@@ -323,12 +346,13 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	}
 	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
-	case "system status", "system doctor", "system migrate", "vm ls", "vm inspect", "vm start", "vm stop",
+	case "system status", "system doctor", "system migrate", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm rm", "vm default",
 		"container status", "container doctor", "container start", "container stop", "docker status":
 	default:
 		return adminCommand{}, false
 	}
-	for _, arg := range args[2:] {
+	for index := 2; index < len(args); index++ {
+		arg := args[index]
 		switch {
 		case arg == "--rollback" && result.command == "system migrate" && !result.rollback:
 			result.rollback = true
@@ -336,11 +360,47 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.json = true
 		case arg == "--system" && !result.system && result.command == "vm ls":
 			result.system = true
-		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm inspect" || result.command == "vm start" || result.command == "vm stop"):
+		case arg == "--name" && result.command == "vm create" && result.name == "" && index+1 < len(args):
+			index++
+			result.name = args[index]
+		case arg == "--image" && result.command == "vm create" && result.image == "" && index+1 < len(args):
+			index++
+			result.image = args[index]
+		case arg == "--cpus" && result.command == "vm create" && result.cpus == 0 && index+1 < len(args):
+			index++
+			value, err := strconv.ParseUint(args[index], 10, 32)
+			if err != nil || value == 0 {
+				return adminCommand{}, false
+			}
+			result.cpus = uint32(value)
+		case arg == "--memory" && result.command == "vm create" && result.memory == 0 && index+1 < len(args):
+			index++
+			value, err := strconv.ParseUint(args[index], 10, 64)
+			if err != nil || value == 0 {
+				return adminCommand{}, false
+			}
+			result.memory = value
+		case arg == "--disk" && result.command == "vm create" && result.disk == 0 && index+1 < len(args):
+			index++
+			value, err := strconv.ParseUint(args[index], 10, 64)
+			if err != nil || value == 0 {
+				return adminCommand{}, false
+			}
+			result.disk = value
+		case arg == "--isolated" && result.command == "vm create" && !result.isolated:
+			result.isolated = true
+		case arg == "--force" && result.command == "vm rm" && !result.force:
+			result.force = true
+		case len(arg) > 0 && arg[0] != '-' && result.distro == "" && result.command == "vm create":
+			result.distro = arg
+		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm inspect" || result.command == "vm start" || result.command == "vm stop" || result.command == "vm rm" || result.command == "vm default"):
 			result.name = arg
 		default:
 			return adminCommand{}, false
 		}
+	}
+	if result.command == "vm create" && result.distro == "" || result.command == "vm rm" && result.name == "" {
+		return adminCommand{}, false
 	}
 	return result, true
 }
@@ -390,6 +450,15 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 		return err
 	case *api.StopMachineResponse:
 		_, err := fmt.Fprintf(out, "%s: %s\n", message.GetOperation().GetResource(), message.GetOperation().GetState())
+		return err
+	case *api.CreateMachineResponse:
+		_, err := fmt.Fprintf(out, "%s: %s\n", message.GetOperation().GetResource(), message.GetOperation().GetState())
+		return err
+	case *api.DeleteMachineResponse:
+		_, err := fmt.Fprintf(out, "%s: %s\n", message.GetOperation().GetResource(), message.GetOperation().GetState())
+		return err
+	case *api.SetDefaultMachineResponse:
+		_, err := fmt.Fprintf(out, "Default machine: %s\n", message.GetMachine().GetName())
 		return err
 	case *api.MigrateResponse:
 		if !message.GetChanged() {

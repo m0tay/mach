@@ -834,6 +834,7 @@ type CreateMachineRequest struct {
 	DiskGib       uint64                 `protobuf:"varint,5,opt,name=disk_gib,json=diskGib,proto3" json:"disk_gib,omitempty"`
 	Isolated      bool                   `protobuf:"varint,6,opt,name=isolated,proto3" json:"isolated,omitempty"`
 	Ephemeral     bool                   `protobuf:"varint,7,opt,name=ephemeral,proto3" json:"ephemeral,omitempty"`
+	Distro        string                 `protobuf:"bytes,8,opt,name=distro,proto3" json:"distro,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -915,6 +916,13 @@ func (x *CreateMachineRequest) GetEphemeral() bool {
 		return x.Ephemeral
 	}
 	return false
+}
+
+func (x *CreateMachineRequest) GetDistro() string {
+	if x != nil {
+		return x.Distro
+	}
+	return ""
 }
 
 type CreateMachineResponse struct {
@@ -2284,7 +2292,7 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x11GetMachineRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"N\n" +
 	"\x12GetMachineResponse\x128\n" +
-	"\amachine\x18\x01 \x01(\v2\x1e.mach.control.v1alpha1.MachineR\amachine\"\xc8\x01\n" +
+	"\amachine\x18\x01 \x01(\v2\x1e.mach.control.v1alpha1.MachineR\amachine\"\xe0\x01\n" +
 	"\x14CreateMachineRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x12\n" +
@@ -2293,7 +2301,8 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"memory_mib\x18\x04 \x01(\x04R\tmemoryMib\x12\x19\n" +
 	"\bdisk_gib\x18\x05 \x01(\x04R\adiskGib\x12\x1a\n" +
 	"\bisolated\x18\x06 \x01(\bR\bisolated\x12\x1c\n" +
-	"\tephemeral\x18\a \x01(\bR\tephemeral\"W\n" +
+	"\tephemeral\x18\a \x01(\bR\tephemeral\x12\x16\n" +
+	"\x06distro\x18\b \x01(\tR\x06distro\"W\n" +
 	"\x15CreateMachineResponse\x12>\n" +
 	"\toperation\x18\x01 \x01(\v2 .mach.control.v1alpha1.OperationR\toperation\")\n" +
 	"\x13StartMachineRequest\x12\x12\n" +

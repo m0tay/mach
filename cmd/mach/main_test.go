@@ -168,3 +168,26 @@ func TestReadOnlyController(t *testing.T) {
 		t.Fatalf("future sequence: %v", err)
 	}
 }
+
+func TestParseMachineMutationCommands(t *testing.T) {
+	created, ok := parseAdminCommand(strings.Fields("vm create debian --name dev --image /tmp/base.raw --cpus 4 --memory 4096 --disk 30 --isolated"))
+	if !ok || created.command != "vm create" || created.distro != "debian" || created.name != "dev" ||
+		created.image != "/tmp/base.raw" || created.cpus != 4 || created.memory != 4096 || created.disk != 30 || !created.isolated {
+		t.Fatalf("create parse: %+v, %v", created, ok)
+	}
+	removed, ok := parseAdminCommand(strings.Fields("vm rm dev --force"))
+	if !ok || removed.name != "dev" || !removed.force {
+		t.Fatalf("remove parse: %+v, %v", removed, ok)
+	}
+	if current, ok := parseAdminCommand(strings.Fields("vm default")); !ok || current.name != "" {
+		t.Fatalf("default query parse: %+v, %v", current, ok)
+	}
+	if selected, ok := parseAdminCommand(strings.Fields("vm default dev")); !ok || selected.name != "dev" {
+		t.Fatalf("default selection parse: %+v, %v", selected, ok)
+	}
+	for _, invalid := range []string{"vm create", "vm create debian --cpus nope", "vm rm", "vm default one two"} {
+		if parsed, ok := parseAdminCommand(strings.Fields(invalid)); ok {
+			t.Errorf("invalid command accepted: %q => %+v", invalid, parsed)
+		}
+	}
+}

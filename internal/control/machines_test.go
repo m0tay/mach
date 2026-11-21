@@ -22,13 +22,13 @@ func TestControllerOwnsMachineMetadataLifecycle(t *testing.T) {
 	}
 	s := &server{root: root}
 	created, err := s.CreateMachine(context.Background(), &api.CreateMachineRequest{
-		Name: "fixture-one", Image: source, Cpus: 2, MemoryMib: 1024,
+		Name: "fixture-one", Distro: "debian", Image: source, Cpus: 2, MemoryMib: 1024,
 	})
 	if err != nil || created.GetOperation().GetState() != "stopped" {
 		t.Fatalf("create machine: %+v, %v", created, err)
 	}
 	state, err := legacy.Load(root)
-	if err != nil || len(state.Machines) != 1 || state.Machines[0].Config.Name != "fixture-one" || state.Config.DefaultMachine != "fixture-one" {
+	if err != nil || len(state.Machines) != 1 || state.Machines[0].Config.Name != "fixture-one" || state.Machines[0].Config.Distro != "debian" || state.Config.DefaultMachine != "fixture-one" {
 		t.Fatalf("created state: %+v, %v", state, err)
 	}
 	if got, err := os.ReadFile(source); err != nil || string(got) != string(payload) {

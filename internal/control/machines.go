@@ -34,7 +34,7 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	}
 	name := strings.ToLower(req.GetName())
 	if name == "" {
-		name = strings.ToLower(req.GetImage())
+		name = strings.ToLower(req.GetDistro())
 	}
 	if !machineName.MatchString(name) {
 		return nil, status.Error(codes.InvalidArgument, "machine name must contain only lowercase letters, digits, and internal hyphens")
@@ -106,7 +106,7 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	}
 	machine := legacy.Machine{
 		ID: id, Directory: directory, CreatedAt: time.Now().UTC(), State: legacy.RecordedState{Name: "stopped"},
-		Config: legacy.MachineConfig{Name: name, Distro: name, Architecture: "aarch64", CPUs: cpus,
+		Config: legacy.MachineConfig{Name: name, Distro: strings.ToLower(req.GetDistro()), Architecture: "aarch64", CPUs: cpus,
 			MemoryMiB: memory, DiskGiB: diskGiB, Isolated: req.GetIsolated()},
 	}
 	data, err := yaml.Marshal(machine)

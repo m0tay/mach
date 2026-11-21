@@ -110,6 +110,7 @@ message CreateMachineRequest {
   uint64 disk_gib = 5;
   bool isolated = 6;
   bool ephemeral = 7;
+  string distro = 8;
 }
 
 message CreateMachineResponse {
