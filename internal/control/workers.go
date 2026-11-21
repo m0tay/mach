@@ -1,0 +1,251 @@
+package control
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+type managedWorker struct {
+	process  *os.Process
+	done     chan struct{}
+	logPath  string
+	stopping bool
+	ready    bool
+}
+
+type workerRegistry struct {
+	mu      sync.Mutex
+	byID    map[string]*managedWorker
+	closing bool
+}
+
+func (s *server) StartMachine(ctx context.Context, req *api.StartMachineRequest) (*api.StartMachineResponse, error) {
+	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: req.GetName()})
+	if err != nil {
+		return nil, err
+	}
+	_, err = s.startWorker(ctx, result.GetMachine())
+	if err != nil {
+		return nil, err
+	}
+	return &api.StartMachineResponse{Operation: &api.Operation{
+		Resource: result.GetMachine().GetName(), State: s.workers.state(result.GetMachine().GetId()),
+	}}, nil
+}
+
+func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*managedWorker, error) {
+	if !s.fixtureWorkers || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return nil, status.Error(codes.Unavailable, "managed fixture workers require an opted-in controller on Apple Silicon macOS")
+	}
+	if machine.GetSystem() {
+		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure is excluded from fixture workers")
+	}
+	registry := &s.workers
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	if ctx.Err() != nil || registry.closing {
+		return nil, status.Error(codes.Unavailable, "controller is shutting down or the request expired")
+	}
+	id := machine.GetId()
+	if existing := registry.byID[id]; existing != nil {
+		if existing.stopping {
+			return nil, status.Error(codes.Aborted, "worker is stopping")
+		}
+		return existing, nil
+	}
+	if len(registry.byID) >= 32 {
+		return nil, status.Error(codes.ResourceExhausted, "fixture worker limit reached")
+	}
+	state, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	if err := checkQuiescent(state); err != nil {
+		return nil, status.Error(codes.Aborted, err.Error())
+	}
+	var directory string
+	for _, descriptor := range state.Machines {
+		if descriptor.ID == id {
+			directory = descriptor.Directory
+			break
+		}
+	}
+	if directory == "" {
+		return nil, status.Error(codes.NotFound, "machine metadata disappeared")
+	}
+	root, rootErr := filepath.EvalSymlinks(s.root)
+	disk, diskErr := filepath.EvalSymlinks(filepath.Join(directory, "disk.raw"))
+	if rootErr != nil || diskErr != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "resolve fixture disk: %v", errors.Join(rootErr, diskErr))
+	}
+	relative, err := filepath.Rel(root, disk)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
+		return nil, status.Error(codes.FailedPrecondition, "fixture disk must be inside the fixture state directory")
+	}
+	if _, err := os.Lstat(GuestSocketPath(s.root, id)); !errors.Is(err, os.ErrNotExist) {
+		return nil, status.Error(codes.Aborted, "a worker socket already exists or cannot be inspected")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	log, err := os.CreateTemp(filepath.Join(s.root, "run"), "worker-*.log")
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	defer log.Close()
+	cmd := exec.Command(executable, "worker-agent-serve", disk,
+		strconv.FormatUint(uint64(machine.GetCpus()), 10), strconv.FormatUint(machine.GetMemoryMib(), 10), id)
+	cmd.Args[0] = "machd"
+	cmd.Env = append(os.Environ(), "MACH_HOME="+s.root)
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Start(); err != nil {
+		return nil, status.Error(codes.Unavailable, err.Error())
+	}
+	worker := &managedWorker{
+		process: cmd.Process, done: make(chan struct{}), logPath: log.Name(),
+	}
+	if registry.byID == nil {
+		registry.byID = make(map[string]*managedWorker)
+	}
+	registry.byID[id] = worker
+	s.events.publish("worker.started", machine.GetName(), worker.logPath, timestamppb.Now())
+	go func() {
+		err := cmd.Wait()
+		registry.mu.Lock()
+		defer registry.mu.Unlock()
+		delete(registry.byID, id)
+		close(worker.done)
+		kind, message := "worker.exited", ""
+		if err != nil {
+			message = fmt.Sprintf("%v. See %s", err, worker.logPath)
+		}
+		if worker.stopping {
+			kind = "worker.stopped"
+		}
+		s.events.publish(kind, machine.GetName(), message, timestamppb.Now())
+	}()
+	go s.monitorWorker(worker, machine)
+	return worker, nil
+}
+
+func (s *server) StopMachine(ctx context.Context, req *api.StopMachineRequest) (*api.StopMachineResponse, error) {
+	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: req.GetName()})
+	if err != nil {
+		return nil, err
+	}
+	registry := &s.workers
+	registry.mu.Lock()
+	worker := registry.byID[result.GetMachine().GetId()]
+	if worker == nil {
+		registry.mu.Unlock()
+		return nil, status.Error(codes.NotFound, "no controller-owned worker for this machine")
+	}
+	err = worker.stop(req.GetForce())
+	registry.mu.Unlock()
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	select {
+	case <-ctx.Done():
+		return nil, status.FromContextError(ctx.Err()).Err()
+	case <-worker.done:
+		return &api.StopMachineResponse{Operation: &api.Operation{
+			Resource: result.GetMachine().GetName(), State: "stopped",
+		}}, nil
+	}
+}
+
+func (w *managedWorker) stop(force bool) error {
+	sig := syscall.SIGTERM
+	if force {
+		sig = syscall.SIGKILL
+	}
+	err := w.process.Signal(sig)
+	if err == nil || errors.Is(err, os.ErrProcessDone) {
+		w.stopping = true
+		return nil
+	}
+	return err
+}
+
+func (r *workerRegistry) close() {
+	r.mu.Lock()
+	r.closing = true
+	active := make([]*managedWorker, 0, len(r.byID))
+	for _, worker := range r.byID {
+		worker.stop(false)
+		active = append(active, worker)
+	}
+	r.mu.Unlock()
+	timeout, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for _, worker := range active {
+		select {
+		case <-worker.done:
+		case <-timeout.Done():
+			worker.process.Kill()
+		}
+	}
+	for _, worker := range active {
+		<-worker.done
+	}
+}
+
+func (r *workerRegistry) state(id string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	w := r.byID[id]
+	switch {
+	case w == nil:
+		return "unknown"
+	case w.stopping:
+		return "stopping"
+	case w.ready:
+		return "running"
+	default:
+		return "starting"
+	}
+}
+
+func (s *server) workerReady(id, name string, worker *managedWorker) {
+	r := &s.workers
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if current := r.byID[id]; current == worker && !worker.stopping && !worker.ready {
+		worker.ready = true
+		s.events.publish("worker.ready", name, "", timestamppb.Now())
+	}
+}
+
+func (s *server) monitorWorker(worker *managedWorker, machine *api.Machine) {
+	conn, err := connectSocket(GuestSocketPath(s.root, machine.GetId()))
+	if err == nil {
+		defer conn.Close()
+		err = s.waitForWorker(context.Background(), guest.NewGuestServiceClient(conn), worker, machine)
+	}
+	if err != nil {
+		r := &s.workers
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.byID[machine.GetId()] == worker && !worker.stopping {
+			s.events.publish("worker.unavailable", machine.GetName(), status.Convert(err).Message(), timestamppb.Now())
+		}
+	}
+}

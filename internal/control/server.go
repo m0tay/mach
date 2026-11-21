@@ -27,15 +27,25 @@ type server struct {
 	api.UnimplementedSystemServiceServer
 	api.UnimplementedMachineServiceServer
 	api.UnimplementedEngineServiceServer
-	metadataMu sync.RWMutex
-	probeMu    sync.Mutex
-	engineMu   sync.RWMutex
-	root       string
-	startedAt  *timestamppb.Timestamp
-	events     eventHistory
+	metadataMu     sync.RWMutex
+	probeMu        sync.Mutex
+	engineMu       sync.RWMutex
+	root           string
+	startedAt      *timestamppb.Timestamp
+	events         eventHistory
+	fixtureWorkers bool
+	workers        workerRegistry
 }
 
 func Serve(ctx context.Context, root string) error {
+	return serve(ctx, root, false)
+}
+
+func ServeFixtureWorkers(ctx context.Context, root string) error {
+	return serve(ctx, root, true)
+}
+
+func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	path := SocketPath(root)
 	listener, err := listenLocal(path)
 	if err != nil {
@@ -45,7 +55,8 @@ func Serve(ctx context.Context, root string) error {
 
 	rpc := grpc.NewServer(grpc.MaxRecvMsgSize(maxMessageSize), grpc.MaxSendMsgSize(maxMessageSize),
 		grpc.UnaryInterceptor(requireDeadline))
-	s := &server{root: root, startedAt: timestamppb.Now()}
+	s := &server{root: root, startedAt: timestamppb.Now(), fixtureWorkers: fixtureWorkers}
+	defer s.workers.close()
 	s.events.publish("controller.started", "machd", "", s.startedAt)
 	api.RegisterSystemServiceServer(rpc, s)
 	api.RegisterMachineServiceServer(rpc, s)
@@ -120,7 +131,7 @@ func (s *server) ListMachines(_ context.Context, req *api.ListMachinesRequest) (
 	result := &api.ListMachinesResponse{Machines: make([]*api.Machine, 0, len(state.Machines))}
 	for _, m := range state.Machines {
 		if req.GetIncludeSystem() || !m.IsSystem() {
-			result.Machines = append(result.Machines, snapshot(state.Config, m))
+			result.Machines = append(result.Machines, s.snapshot(state.Config, m))
 		}
 	}
 	return result, nil
@@ -140,7 +151,7 @@ func (s *server) GetMachine(_ context.Context, req *api.GetMachineRequest) (*api
 	}
 	for _, m := range state.Machines {
 		if strings.EqualFold(m.Config.Name, name) || strings.EqualFold(m.ID, name) {
-			return &api.GetMachineResponse{Machine: snapshot(state.Config, m)}, nil
+			return &api.GetMachineResponse{Machine: s.snapshot(state.Config, m)}, nil
 		}
 	}
 	return nil, status.Errorf(codes.NotFound, "machine %q not found", name)
@@ -179,12 +190,12 @@ func (s *server) load() (legacy.State, error) {
 	return state, nil
 }
 
-func snapshot(config legacy.Config, m legacy.Machine) *api.Machine {
+func (s *server) snapshot(config legacy.Config, m legacy.Machine) *api.Machine {
 	return &api.Machine{
 		Id: m.ID, Name: m.Config.Name, Distro: m.Config.Distro, Architecture: m.Config.Architecture,
 		Cpus: m.Config.CPUs, MemoryMib: m.Config.MemoryMiB, DiskGib: m.Config.DiskGiB,
 		Isolated: m.Config.Isolated, System: m.IsSystem(), DefaultMachine: m.Config.Name == config.DefaultMachine,
-		State: "unknown",
+		State: s.workers.state(m.ID),
 	}
 }
 

@@ -114,12 +114,33 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 			}
 			return 0
 		}
-		if len(args) != 0 {
-			fmt.Fprintln(stderr, "Usage: machd")
+		fixtures := slices.Equal(args, []string{"--fixture-workers"})
+		if len(args) != 0 && !fixtures {
+			fmt.Fprintln(stderr, "Usage: machd [--fixture-workers]")
+			return exitUsage
+		}
+		if fixtures && os.Getenv("MACH_HOME") == "" {
+			fmt.Fprintln(stderr, "--fixture-workers requires MACH_HOME to point to copied fixture metadata")
 			return exitUsage
 		}
 		root, err := stateRoot()
-		if err == nil {
+		if err == nil && fixtures {
+			resolved, resolveErr := filepath.EvalSymlinks(root)
+			home, homeErr := os.UserHomeDir()
+			if resolveErr != nil || homeErr != nil {
+				fmt.Fprintln(stderr, "fixture state directory must exist")
+				return exitUsage
+			}
+			defaultRoot := filepath.Join(home, ".mach")
+			if resolvedDefault, err := filepath.EvalSymlinks(defaultRoot); err == nil {
+				defaultRoot = resolvedDefault
+			}
+			if resolved == defaultRoot {
+				fmt.Fprintln(stderr, "fixture workers require a separate state directory")
+				return exitUsage
+			}
+			err = control.ServeFixtureWorkers(ctx, resolved)
+		} else if err == nil {
 			err = control.Serve(ctx, root)
 		}
 		if err != nil {
@@ -137,7 +158,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system migrate [--rollback] | container setup|start|stop|status|doctor | vm ls [--system] | vm inspect [MACHINE] | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system migrate [--rollback] | container setup|start|stop|status|doctor | vm ls [--system] | vm inspect|start|stop [MACHINE] | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -169,7 +190,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	switch adminArgs.command {
 	case "container start", "container stop":
 		timeout = 90 * time.Second
-	case "container status", "container doctor":
+	case "vm stop", "container status", "container doctor":
 		timeout = 20 * time.Second
 	}
 	request, cancel := context.WithTimeout(ctx, timeout)
@@ -195,6 +216,10 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case "vm ls":
 		response, err = api.NewMachineServiceClient(conn).ListMachines(request,
 			&api.ListMachinesRequest{IncludeSystem: adminArgs.system})
+	case "vm start":
+		response, err = api.NewMachineServiceClient(conn).StartMachine(request, &api.StartMachineRequest{Name: adminArgs.name})
+	case "vm stop":
+		response, err = api.NewMachineServiceClient(conn).StopMachine(request, &api.StopMachineRequest{Name: adminArgs.name})
 	case "vm inspect":
 		response, err = api.NewMachineServiceClient(conn).GetMachine(request,
 			&api.GetMachineRequest{Name: adminArgs.name})
@@ -235,7 +260,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	}
 	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
-	case "system status", "system doctor", "system migrate", "vm ls", "vm inspect",
+	case "system status", "system doctor", "system migrate", "vm ls", "vm inspect", "vm start", "vm stop",
 		"container status", "container doctor", "container start", "container stop":
 	default:
 		return adminCommand{}, false
@@ -244,11 +269,11 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		switch {
 		case arg == "--rollback" && result.command == "system migrate" && !result.rollback:
 			result.rollback = true
-		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && !result.json:
+		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && result.command != "vm start" && result.command != "vm stop" && !result.json:
 			result.json = true
 		case arg == "--system" && !result.system && result.command == "vm ls":
 			result.system = true
-		case len(arg) > 0 && arg[0] != '-' && result.name == "" && result.command == "vm inspect":
+		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm inspect" || result.command == "vm start" || result.command == "vm stop"):
 			result.name = arg
 		default:
 			return adminCommand{}, false
@@ -290,6 +315,12 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 		}
 	case *api.SetEngineStateResponse:
 		_, err := fmt.Fprintf(out, "Apple container %s\n", message.GetOperation().GetState())
+		return err
+	case *api.StartMachineResponse:
+		_, err := fmt.Fprintf(out, "%s: %s\n", message.GetOperation().GetResource(), message.GetOperation().GetState())
+		return err
+	case *api.StopMachineResponse:
+		_, err := fmt.Fprintf(out, "%s: %s\n", message.GetOperation().GetResource(), message.GetOperation().GetState())
 		return err
 	case *api.MigrateResponse:
 		if !message.GetChanged() {

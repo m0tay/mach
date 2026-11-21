@@ -82,6 +82,8 @@ func TestReadOnlyController(t *testing.T) {
 		{"vm ls --system", 0, "mach-system\tubuntu\tunknown", ""},
 		{"vm inspect --json", 0, `"default_machine":true`, ""},
 		{"vm inspect missing", exitNotFound, "not found", ""},
+		{"vm start baseline-user", exitUnavailable, "require an opted-in controller", ""},
+		{"vm stop baseline-user", exitNotFound, "no controller-owned worker", ""},
 		{"vm ls --unknown", exitUsage, "Usage:", ""},
 		{"system migrate", 0, "Configuration uses schema 2", ""},
 		{"system migrate", 0, "Configuration already uses schema 2", ""},
