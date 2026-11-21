@@ -1,0 +1,279 @@
+package control
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"github.com/m0tay/mach/internal/legacy"
+	"go.yaml.in/yaml/v3"
+	"golang.org/x/sys/unix"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+var machineName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$|^[a-z0-9]$`)
+
+func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineRequest) (*api.CreateMachineResponse, error) {
+	s.metadataMu.Lock()
+	defer s.metadataMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	state, err := legacy.Load(s.root)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	name := strings.ToLower(req.GetName())
+	if name == "" {
+		name = strings.ToLower(req.GetImage())
+	}
+	if !machineName.MatchString(name) {
+		return nil, status.Error(codes.InvalidArgument, "machine name must contain only lowercase letters, digits, and internal hyphens")
+	}
+	if isProtectedName(name) {
+		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure cannot be created through the VM API")
+	}
+	for _, existing := range state.Machines {
+		if strings.EqualFold(existing.Config.Name, name) {
+			return nil, status.Error(codes.AlreadyExists, "machine already exists")
+		}
+	}
+	source := req.GetImage()
+	if source == "" {
+		return nil, status.Error(codes.FailedPrecondition, "a prepared raw image path is required")
+	}
+	source, err = filepath.Abs(source)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	info, err := os.Stat(source)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size()%512 != 0 {
+		return nil, status.Error(codes.InvalidArgument, "prepared image must be a nonempty 512-byte-aligned regular file")
+	}
+	id, err := randomID()
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	directory := filepath.Join(s.root, "machines", name)
+	if err := os.MkdirAll(filepath.Dir(directory), 0o700); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return nil, status.Error(codes.AlreadyExists, "machine directory already exists")
+		}
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.RemoveAll(directory)
+		}
+	}()
+	disk := filepath.Join(directory, "disk.raw")
+	if err := cloneOrCopy(source, disk); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if req.GetDiskGib() != 0 {
+		requested := int64(req.GetDiskGib()) << 30
+		if requested < info.Size() {
+			return nil, status.Error(codes.InvalidArgument, "requested disk size is smaller than the prepared image")
+		}
+		if err := os.Truncate(disk, requested); err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+	}
+	cpus := req.GetCpus()
+	if cpus == 0 {
+		cpus = 2
+	}
+	memory := req.GetMemoryMib()
+	if memory == 0 {
+		memory = 2048
+	}
+	diskGiB := req.GetDiskGib()
+	if diskGiB == 0 {
+		diskGiB = uint64((info.Size() + (1 << 30) - 1) >> 30)
+	}
+	machine := legacy.Machine{
+		ID: id, Directory: directory, CreatedAt: time.Now().UTC(), State: legacy.RecordedState{Name: "stopped"},
+		Config: legacy.MachineConfig{Name: name, Distro: name, Architecture: "aarch64", CPUs: cpus,
+			MemoryMiB: memory, DiskGiB: diskGiB, Isolated: req.GetIsolated()},
+	}
+	data, err := yaml.Marshal(machine)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := writeAtomic(filepath.Join(directory, "machine.yaml"), data, 0o600); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if state.Config.DefaultMachine == "" {
+		if err := patchConfigDefault(s.root, name); err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+	}
+	committed = true
+	return &api.CreateMachineResponse{Operation: &api.Operation{Resource: name, State: "stopped"}}, nil
+}
+
+func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineRequest) (*api.DeleteMachineResponse, error) {
+	s.metadataMu.Lock()
+	defer s.metadataMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	state, err := legacy.Load(s.root)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	var target *legacy.Machine
+	for index := range state.Machines {
+		if strings.EqualFold(state.Machines[index].Config.Name, req.GetName()) || state.Machines[index].ID == req.GetName() {
+			target = &state.Machines[index]
+			break
+		}
+	}
+	if target == nil {
+		return nil, status.Error(codes.NotFound, "machine not found")
+	}
+	if target.IsSystem() {
+		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure cannot be deleted through the VM API")
+	}
+	if s.workers.state(target.ID) != "unknown" {
+		return nil, status.Error(codes.FailedPrecondition, "stop the controller-owned worker before deleting the machine")
+	}
+	root, err := filepath.EvalSymlinks(filepath.Join(s.root, "machines"))
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	directory, err := filepath.EvalSymlinks(target.Directory)
+	if err != nil || filepath.Dir(directory) != root {
+		return nil, status.Error(codes.FailedPrecondition, "machine directory is outside the managed state root")
+	}
+	if err := os.RemoveAll(directory); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if state.Config.DefaultMachine == target.Config.Name {
+		if err := patchConfigDefault(s.root, ""); err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+	}
+	return &api.DeleteMachineResponse{Operation: &api.Operation{Resource: target.Config.Name, State: "deleted"}}, nil
+}
+
+func (s *server) SetDefaultMachine(ctx context.Context, req *api.SetDefaultMachineRequest) (*api.SetDefaultMachineResponse, error) {
+	s.metadataMu.Lock()
+	defer s.metadataMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	state, err := legacy.Load(s.root)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	for _, machine := range state.Machines {
+		if !machine.IsSystem() && (strings.EqualFold(machine.Config.Name, req.GetName()) || machine.ID == req.GetName()) {
+			if err := patchConfigDefault(s.root, machine.Config.Name); err != nil {
+				return nil, status.Error(codes.Internal, err.Error())
+			}
+			return &api.SetDefaultMachineResponse{Machine: s.snapshot(state.Config, machine)}, nil
+		}
+	}
+	return nil, status.Error(codes.NotFound, "machine not found")
+}
+
+func isProtectedName(name string) bool {
+	switch name {
+	case "mach-system", "mach-docker", "mach-k8s", "mach-kubernetes":
+		return true
+	default:
+		return false
+	}
+}
+
+func randomID() (string, error) {
+	var value [16]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return "", err
+	}
+	value[6] = value[6]&0x0f | 0x40
+	value[8] = value[8]&0x3f | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", value[:4], value[4:6], value[6:8], value[8:10], value[10:]), nil
+}
+
+func cloneOrCopy(source, target string) error {
+	if err := unix.Clonefile(source, target, unix.CLONE_NOFOLLOW|unix.CLONE_NOOWNERCOPY); err == nil {
+		return nil
+	}
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	return errors.Join(copyErr, out.Sync(), out.Close())
+}
+
+func patchConfigDefault(root, name string) error {
+	path := filepath.Join(root, "config.yaml")
+	var document yaml.Node
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) || len(strings.TrimSpace(string(data))) == 0 {
+		document = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode}}}
+	} else if err != nil {
+		return err
+	} else if err := yaml.Unmarshal(data, &document); err != nil {
+		return err
+	}
+	mapping := document.Content[0]
+	for index := 0; index < len(mapping.Content); index += 2 {
+		if mapping.Content[index].Value == "default_machine" {
+			mapping.Content[index+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name}
+			encoded, err := yaml.Marshal(&document)
+			if err != nil {
+				return err
+			}
+			return writeAtomic(path, encoded, 0o600)
+		}
+	}
+	mapping.Content = append(mapping.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "default_machine"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name})
+	encoded, err := yaml.Marshal(&document)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, encoded, 0o600)
+}
+
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".mach-state-*")
+	if err != nil {
+		return err
+	}
+	temporaryPath := temporary.Name()
+	defer os.Remove(temporaryPath)
+	if err := temporary.Chmod(mode); err != nil {
+		temporary.Close()
+		return err
+	}
+	if _, err := temporary.Write(data); err != nil {
+		temporary.Close()
+		return err
+	}
+	if err := errors.Join(temporary.Sync(), temporary.Close()); err != nil {
+		return err
+	}
+	return os.Rename(temporaryPath, path)
+}
