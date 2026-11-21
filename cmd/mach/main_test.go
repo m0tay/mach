@@ -147,7 +147,15 @@ func TestReadOnlyController(t *testing.T) {
 	if err != nil || event.GetSequence() != 1 || event.GetKind() != "controller.started" {
 		t.Fatalf("startup event: %v, %v", event, err)
 	}
-	events, err = client.WatchEvents(ctx, &api.WatchEventsRequest{AfterSequence: 2})
+	events, err = client.WatchEvents(ctx, &api.WatchEventsRequest{AfterSequence: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event, err = events.Recv()
+	if err != nil || event.GetSequence() != 5 || event.GetKind() != "metadata.rolled_back" {
+		t.Fatalf("resume after migration: %v, %v", event, err)
+	}
+	events, err = client.WatchEvents(ctx, &api.WatchEventsRequest{AfterSequence: 99})
 	if err != nil {
 		t.Fatal(err)
 	}

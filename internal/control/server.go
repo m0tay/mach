@@ -32,6 +32,7 @@ type server struct {
 	engineMu   sync.RWMutex
 	root       string
 	startedAt  *timestamppb.Timestamp
+	events     eventHistory
 }
 
 func Serve(ctx context.Context, root string) error {
@@ -45,6 +46,7 @@ func Serve(ctx context.Context, root string) error {
 	rpc := grpc.NewServer(grpc.MaxRecvMsgSize(maxMessageSize), grpc.MaxSendMsgSize(maxMessageSize),
 		grpc.UnaryInterceptor(requireDeadline))
 	s := &server{root: root, startedAt: timestamppb.Now()}
+	s.events.publish("controller.started", "machd", "", s.startedAt)
 	api.RegisterSystemServiceServer(rpc, s)
 	api.RegisterMachineServiceServer(rpc, s)
 	api.RegisterEngineServiceServer(rpc, s)
@@ -110,22 +112,6 @@ func (s *server) Doctor(ctx context.Context, _ *api.DoctorRequest) (*api.DoctorR
 	}, nil
 }
 
-func (s *server) WatchEvents(req *api.WatchEventsRequest, stream grpc.ServerStreamingServer[api.WatchEventsResponse]) error {
-	// A controller has one event until lifecycle mutations are implemented.
-	if req.GetAfterSequence() > 1 {
-		return status.Error(codes.OutOfRange, "sequence is newer than the controller event history")
-	}
-	if req.GetAfterSequence() == 0 {
-		if err := stream.Send(&api.WatchEventsResponse{
-			Sequence: 1, OccurredAt: s.startedAt, Kind: "controller.started", Resource: "machd",
-		}); err != nil {
-			return err
-		}
-	}
-	<-stream.Context().Done()
-	return stream.Context().Err()
-}
-
 func (s *server) ListMachines(_ context.Context, req *api.ListMachinesRequest) (*api.ListMachinesResponse, error) {
 	state, err := s.load()
 	if err != nil {
@@ -172,6 +158,13 @@ func (s *server) Migrate(ctx context.Context, req *api.MigrateRequest) (*api.Mig
 	}
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	if result.changed {
+		kind := "metadata.migrated"
+		if req.GetRollback() {
+			kind = "metadata.rolled_back"
+		}
+		s.events.publish(kind, "config.yaml", "", timestamppb.Now())
 	}
 	return &api.MigrateResponse{SchemaVersion: result.schema, BackupPath: result.backup, Changed: result.changed}, nil
 }

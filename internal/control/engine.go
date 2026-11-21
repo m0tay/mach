@@ -8,6 +8,7 @@ import (
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func (s *server) ListEngines(ctx context.Context, _ *api.ListEnginesRequest) (*api.ListEnginesResponse, error) {
@@ -57,6 +58,7 @@ func (s *server) SetEngineState(ctx context.Context, req *api.SetEngineStateRequ
 	if snapshot.State != req.GetDesiredState() {
 		return nil, status.Errorf(codes.Unavailable, "Apple container reports %s", snapshot.State)
 	}
+	s.events.publish("engine.state_confirmed", "container", snapshot.State, timestamppb.Now())
 	return &api.SetEngineStateResponse{Operation: &api.Operation{Resource: "container", State: snapshot.State}}, nil
 }
 
