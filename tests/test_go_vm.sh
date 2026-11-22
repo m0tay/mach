@@ -15,6 +15,7 @@ cd "$(dirname "$0")/.."
 scratch=$(mktemp -d /tmp/mach-go-vm.XXXXXX)
 controller_pid=
 isolated_only=${MACH_GO_ISOLATED_ONLY:-0}
+host_share_fixture=
 cleanup() {
     local result=$?
     trap - EXIT
@@ -24,6 +25,9 @@ cleanup() {
         fi
         kill -TERM "$controller_pid" 2>/dev/null || true
         wait "$controller_pid" || result=1
+    fi
+    if [[ -n $host_share_fixture && -d $host_share_fixture ]]; then
+        find "$host_share_fixture" -xdev -depth -delete || result=1
     fi
     if [[ $result -eq 0 ]]; then
         find "$scratch" -xdev -depth -delete
@@ -127,6 +131,16 @@ for distro in $distros; do
     expect "$host_gid" "${guest[@]}" id -g
     if [[ $isolated_only != 1 && $distro == debian ]]; then
         "${guest[@]}" mountpoint -q /Users
+        host_share_fixture=$(mktemp -d "$PWD/.mach-go-virtiofs.XXXXXX")
+        host_share_token="virtiofs-$machine-$$"
+        printf '%s' "$host_share_token" >"$host_share_fixture/host-token"
+        shared_guest=("$portal" -m "$machine" -C "$host_share_fixture")
+        expect "$host_share_fixture" "${shared_guest[@]}" pwd -P
+        expect "$host_share_token" "${shared_guest[@]}" cat host-token
+        printf '%s' "$host_share_token" | "${shared_guest[@]}" sh -c 'cat > guest-token'
+        expect "$host_share_token" cat "$host_share_fixture/guest-token"
+        find "$host_share_fixture" -xdev -depth -delete
+        host_share_fixture=
     else
         mount_status=0
         "${guest[@]}" sh -c 'test -e /Users || exit 32; exec mountpoint -q /Users' || mount_status=$?
