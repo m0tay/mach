@@ -74,6 +74,10 @@ func TestReadOnlyController(t *testing.T) {
 		}
 	}
 
+	if err := waitForController(ctx, root); err != nil {
+		t.Fatalf("controller readiness: %v", err)
+	}
+
 	id := sha256.Sum256([]byte("0d845319-07d3-4c91-b9d8-b185b5ca82fd"))
 	for stamp, contents := range map[string]string{"20260101": "old log", "20260102": "new log"} {
 		name := fmt.Sprintf("worker-%x-%s-test.log", id[:8], stamp)

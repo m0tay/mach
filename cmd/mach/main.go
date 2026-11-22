@@ -21,6 +21,7 @@ import (
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/version"
 	"github.com/m0tay/mach/internal/worker"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -216,7 +217,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | k8s status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | k8s status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -233,19 +234,27 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 		return streamPortal(ctx, &api.ExecStart{EphemeralDistro: args[3], Arguments: args[5:]}, os.Stdin, stdout, stderr)
 	}
-	if len(args) == 2 && args[0] == "system" && (args[1] == "install" || args[1] == "uninstall") {
+	if len(args) == 2 && args[0] == "system" && slices.Contains([]string{"start", "stop", "restart", "install", "uninstall"}, args[1]) {
 		root, err := stateRoot()
 		if err == nil {
 			request, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
-			err = control.ChangeLaunchAgent(request, root, args[1] == "install")
+			err = control.ChangeLaunchAgent(request, root, args[1])
+			if err == nil && (args[1] == "start" || args[1] == "restart") {
+				err = waitForController(request, root)
+			}
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, err)
-			if errors.Is(err, control.ErrLaunchdUnavailable) {
+			switch {
+			case errors.Is(err, control.ErrLaunchdUnavailable), status.Code(err) == codes.Unavailable,
+				status.Code(err) == codes.DeadlineExceeded:
 				return exitUnavailable
+			case errors.Is(err, os.ErrNotExist):
+				return exitNotFound
+			default:
+				return exitFailure
 			}
-			return exitFailure
 		}
 		return 0
 	}
@@ -358,6 +367,16 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return exitFailure
 	}
 	return 0
+}
+
+func waitForController(ctx context.Context, root string) error {
+	conn, err := control.Connect(root)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	_, err = api.NewSystemServiceClient(conn).Status(ctx, &api.StatusRequest{}, grpc.WaitForReady(true))
+	return err
 }
 
 func restartMachine(ctx context.Context, client api.MachineServiceClient, name string) (*api.StartMachineResponse, error) {

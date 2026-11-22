@@ -15,7 +15,7 @@ import (
 
 const launchdLabel = "com.machvm.go.controller"
 
-var ErrLaunchdUnavailable = errors.New("controller installation requires Apple Silicon macOS")
+var ErrLaunchdUnavailable = errors.New("launchd controller management requires Apple Silicon macOS")
 
 func launchAgentPlist(executable, root string) ([]byte, error) {
 	var data bytes.Buffer
@@ -44,7 +44,7 @@ func launchAgentPlist(executable, root string) ([]byte, error) {
 	return data.Bytes(), nil
 }
 
-func ChangeLaunchAgent(ctx context.Context, root string, install bool) error {
+func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || os.Geteuid() == 0 {
 		return ErrLaunchdUnavailable
 	}
@@ -74,8 +74,24 @@ func ChangeLaunchAgent(ctx context.Context, root string, install bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	switch {
-	case install:
+	switch action {
+	case "start", "stop", "restart":
+		if !present {
+			return fmt.Errorf("Mach controller launch agent is not installed: %w", os.ErrNotExist)
+		}
+		if runLaunchctl(ctx, "print", service) == nil {
+			if action == "start" {
+				return nil
+			}
+			if err := runLaunchctl(ctx, "bootout", service); err != nil {
+				return err
+			}
+		}
+		if action == "stop" {
+			return ctx.Err()
+		}
+		return runLaunchctl(ctx, "bootstrap", domain, plistPath)
+	case "install":
 		if runLaunchctl(ctx, "print", service) == nil {
 			if !present {
 				return errors.New("launchd label is already loaded without its Mach plist")
@@ -103,7 +119,13 @@ func ChangeLaunchAgent(ctx context.Context, root string, install bool) error {
 			}
 		}
 		return runLaunchctl(ctx, "bootstrap", domain, plistPath)
-	case present:
+	case "uninstall":
+		if !present {
+			if runLaunchctl(ctx, "print", service) == nil {
+				return errors.New("launchd label is loaded without its Mach plist")
+			}
+			return ctx.Err()
+		}
 		if runLaunchctl(ctx, "print", service) == nil {
 			if err := runLaunchctl(ctx, "bootout", service); err != nil {
 				return err
@@ -121,10 +143,7 @@ func ChangeLaunchAgent(ctx context.Context, root string, install bool) error {
 		}
 		return os.Remove(plistPath)
 	default:
-		if runLaunchctl(ctx, "print", service) == nil {
-			return errors.New("launchd label is loaded without its Mach plist")
-		}
-		return nil
+		return fmt.Errorf("unknown launchd action %q", action)
 	}
 }
 
