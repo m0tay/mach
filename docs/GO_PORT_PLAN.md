@@ -46,6 +46,7 @@ machctl version
 - Use standard `docker` and `docker compose` after `machctl docker enable`.
 - Do not duplicate workload CLIs inside `machctl`.
 - Read operations support `--json`.
+- `machctl completion bash|fish|zsh` emits a script for the staged command groups and subcommands. For zsh, load it after `compinit`.
 - Exit codes are `0` success, `2` usage, `3` not found, `4` conflict, `5` unavailable, and `1` other failure.
 
 ## Engine policy
