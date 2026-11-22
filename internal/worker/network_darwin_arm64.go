@@ -18,14 +18,14 @@ const (
 	vmnetSuccess    = 1000
 )
 
-func attachNetwork(native objcRuntime, config objcID, options networkOptions) error {
+func attachNetwork(native objcRuntime, config objcID, options networkOptions) (func(), error) {
 	vmnet, err := purego.Dlopen("/System/Library/Frameworks/vmnet.framework/vmnet", purego.RTLD_NOW|purego.RTLD_LOCAL)
 	if err != nil {
-		return fmt.Errorf("load vmnet.framework: %w", err)
+		return nil, fmt.Errorf("load vmnet.framework: %w", err)
 	}
 	cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_LOCAL)
 	if err != nil {
-		return fmt.Errorf("load CoreFoundation: %w", err)
+		return nil, fmt.Errorf("load CoreFoundation: %w", err)
 	}
 	var createConfig func(uint32, *uint32) vmnetConfig
 	var setSubnet func(vmnetConfig, *[4]byte, *[4]byte) uint32
@@ -47,15 +47,27 @@ func attachNetwork(native objcRuntime, config objcID, options networkOptions) er
 	}
 	netConfig := createConfig(mode, &status)
 	if netConfig == 0 {
-		return fmt.Errorf("create vmnet configuration: status %d", status)
+		return nil, fmt.Errorf("create vmnet configuration: status %d", status)
 	}
-	defer releaseConfig(netConfig)
+	var network vmnetNetwork
+	cleanup := func() {
+		if network != 0 {
+			releaseNetwork(network)
+		}
+		releaseConfig(netConfig)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			cleanup()
+		}
+	}()
 	mask := [4]byte{255, 255, 255, 0}
 	if status := setSubnet(netConfig, &options.subnet, &mask); status != vmnetSuccess {
-		return fmt.Errorf("configure vmnet subnet: status %d", status)
+		return nil, fmt.Errorf("configure vmnet subnet: status %d", status)
 	}
 	if status := reserveDHCP(netConfig, &options.mac, &options.reservation); status != vmnetSuccess {
-		return fmt.Errorf("reserve vmnet DHCP address: status %d", status)
+		return nil, fmt.Errorf("reserve vmnet DHCP address: status %d", status)
 	}
 	if len(options.forwards) != 0 {
 		var addForward func(vmnetConfig, uint8, uint8, uint16, uint16, *[4]byte) uint32
@@ -63,15 +75,14 @@ func attachNetwork(native objcRuntime, config objcID, options networkOptions) er
 		for _, rule := range options.forwards {
 			status := addForward(netConfig, rule.protocol, syscall.AF_INET, rule.guestPort, rule.hostPort, &options.reservation)
 			if status != vmnetSuccess {
-				return fmt.Errorf("configure vmnet forwarding for external port %d (protocol %d): status %d", rule.hostPort, rule.protocol, status)
+				return nil, fmt.Errorf("configure vmnet forwarding for external port %d (protocol %d): status %d", rule.hostPort, rule.protocol, status)
 			}
 		}
 	}
-	network := createNetwork(netConfig, &status)
+	network = createNetwork(netConfig, &status)
 	if network == 0 {
-		return fmt.Errorf("create vmnet network: status %d", status)
+		return nil, fmt.Errorf("create vmnet network: status %d", status)
 	}
-	defer releaseNetwork(network)
 
 	var send func(objcID, objcSelector) objcID
 	var release func(objcID, objcSelector)
@@ -90,24 +101,25 @@ func attachNetwork(native objcRuntime, config objcID, options networkOptions) er
 	attachmentClass := objcID(native.getClass("VZVmnetNetworkDeviceAttachment"))
 	attachment := initNetwork(send(attachmentClass, sel("alloc")), sel("initWithNetwork:"), network)
 	if attachment == 0 {
-		return errors.New("create Virtualization.framework vmnet attachment")
+		return nil, errors.New("create Virtualization.framework vmnet attachment")
 	}
 	defer release(attachment, sel("release"))
 	device := send(objcID(native.getClass("VZVirtioNetworkDeviceConfiguration")), sel("new"))
 	if device == 0 {
-		return errors.New("create Virtio network device")
+		return nil, errors.New("create Virtio network device")
 	}
 	defer release(device, sel("release"))
 	text := fromCString(objcID(native.getClass("NSString")), sel("stringWithUTF8String:"), net.HardwareAddr(options.mac[:]).String())
 	macClass := objcID(native.getClass("VZMACAddress"))
 	mac := fromObject(send(macClass, sel("alloc")), sel("initWithString:"), text)
 	if mac == 0 {
-		return errors.New("create Virtio network MAC address")
+		return nil, errors.New("create Virtio network MAC address")
 	}
 	defer release(mac, sel("release"))
 	setObject(device, sel("setAttachment:"), attachment)
 	setObject(device, sel("setMACAddress:"), mac)
 	devices := fromObject(objcID(native.getClass("NSArray")), sel("arrayWithObject:"), device)
 	setObject(config, sel("setNetworkDevices:"), devices)
-	return nil
+	committed = true
+	return cleanup, nil
 }

@@ -174,9 +174,14 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 			}
 		}
 		if options.network != nil {
-			if err := attachNetwork(native, config, *options.network); err != nil {
+			cleanupNetwork, err := attachNetwork(native, config, *options.network)
+			if err != nil {
 				return err
 			}
+			// vmnet reservations and forwarding rules live only as long as the
+			// native network object. Keep it through validation, VM execution,
+			// and shutdown rather than releasing it after configuration.
+			defer cleanupNetwork()
 		}
 		failure = 0
 		ok := validate(config, sel("validateWithError:"), &failure)
