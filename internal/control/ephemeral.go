@@ -87,15 +87,25 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 		}
 	}()
 	template, disk, err := loadEphemeralTemplate(s.root, distro)
-	if err != nil {
+	_, catalogued := cloudImages[distro]
+	if err != nil && (status.Code(err) != codes.NotFound || !catalogued) {
 		return nil, nil, err
 	}
+	acquireImage := err != nil
 	scratch, err := os.MkdirTemp(filepath.Join(s.root, "run"), "ephemeral-")
 	if err != nil {
 		return nil, nil, status.Error(codes.Internal, err.Error())
 	}
 	cleanup = append(cleanup, func() error { return os.RemoveAll(scratch) })
 	id := filepath.Base(scratch)
+	var seedPath string
+	if acquireImage {
+		template, disk, err = prepareCloudTemplate(ctx, s.root, scratch, distro, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		seedPath = filepath.Join(scratch, "cidata.iso")
+	}
 	socket := GuestSocketPath(s.root, id)
 	cleanup = append(cleanup, func() error {
 		info, err := os.Lstat(socket)
@@ -119,9 +129,13 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 	if err != nil {
 		return nil, nil, status.Error(codes.Internal, err.Error())
 	}
-	cmd := exec.Command(executable, "worker-ephemeral-serve", disk,
+	args := []string{"worker-ephemeral-serve", disk,
 		strconv.FormatUint(uint64(template.CPUs), 10), strconv.FormatUint(template.MemoryMiB, 10),
-		scratch, template.MachineID, id)
+		scratch, template.MachineID, id}
+	if seedPath != "" {
+		args = append(args, seedPath)
+	}
+	cmd := exec.Command(executable, args...)
 	cmd.Args[0] = "machd"
 	cmd.Env = append(os.Environ(), "MACH_HOME="+s.root)
 	cmd.Stdout, cmd.Stderr = log, log
@@ -176,6 +190,26 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 	}
 	ready = true
 	return client, finish, nil
+}
+
+func prepareCloudTemplate(ctx context.Context, root, scratch, distro, id string) (ephemeralTemplate, string, error) {
+	agent, err := bundledGuestAgent()
+	if err != nil {
+		return ephemeralTemplate{}, "", status.Error(codes.FailedPrecondition, err.Error())
+	}
+	prepare, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	disk, err := ensurePreparedImage(prepare, root, distro)
+	if err == nil {
+		err = createAgentSeed(prepare, scratch, id, id, agent, false, "")
+	}
+	if err != nil {
+		if prepare.Err() != nil {
+			return ephemeralTemplate{}, "", status.FromContextError(prepare.Err()).Err()
+		}
+		return ephemeralTemplate{}, "", status.Errorf(codes.FailedPrecondition, "prepare ephemeral image: %v", err)
+	}
+	return ephemeralTemplate{MachineID: id, CPUs: 2, MemoryMiB: 2048}, disk, nil
 }
 
 func removeEmptyEphemeralScratch(root string) error {

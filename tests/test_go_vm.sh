@@ -100,3 +100,9 @@ for distro in debian ubuntu; do
     "$ctl" vm logs "$machine" >"$scratch/$machine.log"
     "$ctl" vm rm "$machine"
 done
+
+echo "Testing disposable Debian VMs"
+"$ctl" vm run --rm debian -- sh -c 'printf ephemeral > mach-ephemeral-token'
+expect "$host_user" "$ctl" vm run --rm debian -- sh -c 'test ! -e mach-ephemeral-token && id -un'
+scratch_remains=$(find "$MACH_HOME/run" -type d -name 'ephemeral-*' -print)
+expect "" printf '%s' "$scratch_remains"

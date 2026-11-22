@@ -16,6 +16,7 @@ type bootOptions struct {
 	network       *networkOptions
 	writable      bool
 	shareUsers    bool
+	seedPath      string
 }
 
 // ValidateConfiguration checks an EFI VM with a read-only raw disk.

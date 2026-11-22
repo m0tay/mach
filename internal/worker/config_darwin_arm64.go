@@ -128,7 +128,10 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		mutableArray := objcID(native.getClass("NSMutableArray"))
 		devices := send(mutableArray, sel("array"))
 		addObject(devices, sel("addObject:"), block)
-		seedPath := filepath.Join(filepath.Dir(path), "cidata.iso")
+		seedPath := options.seedPath
+		if seedPath == "" {
+			seedPath = filepath.Join(filepath.Dir(path), "cidata.iso")
+		}
 		if seedInfo, seedErr := os.Stat(seedPath); seedErr == nil && seedInfo.Mode().IsRegular() && seedInfo.Size() != 0 {
 			seedText := fromCString(objcID(native.getClass("NSString")), sel("stringWithUTF8String:"), seedPath)
 			seedURL := fromObject(objcID(native.getClass("NSURL")), sel("fileURLWithPath:"), seedText)
@@ -145,6 +148,8 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 			}
 			defer release(seedBlock, sel("release"))
 			addObject(devices, sel("addObject:"), seedBlock)
+		} else if options.seedPath != "" {
+			return fmt.Errorf("explicit cloud-init seed is missing or invalid: %s", seedPath)
 		} else if seedErr != nil && !os.IsNotExist(seedErr) {
 			return fmt.Errorf("inspect cloud-init seed: %w", seedErr)
 		}

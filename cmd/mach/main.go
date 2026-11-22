@@ -72,14 +72,18 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 	case "machctl":
 		return runAdmin(ctx, args, stdout, stderr)
 	case "machd":
-		if len(args) == 7 && args[0] == "worker-ephemeral-serve" {
+		if (len(args) == 7 || len(args) == 8) && args[0] == "worker-ephemeral-serve" {
+			seedPath := ""
+			if len(args) == 8 {
+				seedPath = args[7]
+			}
 			root, err := stateRoot()
 			if err == nil {
 				var listener net.Listener
 				listener, err = control.ListenGuest(root, args[6])
 				if err == nil {
 					defer listener.Close()
-					err = worker.ServeEphemeralGuest(ctx, listener, args[1], args[2], args[3], args[4], args[5])
+					err = worker.ServeEphemeralGuest(ctx, listener, args[1], args[2], args[3], args[4], args[5], seedPath)
 				}
 			}
 			if err != nil {
