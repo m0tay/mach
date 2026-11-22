@@ -8,17 +8,31 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
+)
+
+const (
+	preparedAgentStartupTimeout = 45 * time.Second
+	managedAgentStartupTimeout  = 3 * time.Minute
 )
 
 type bootOptions struct {
-	expectedAgent string
-	listener      net.Listener
-	network       *networkOptions
-	writable      bool
-	persistentEFI bool
-	shareUsers    bool
-	rosetta       bool
-	seedPath      string
+	expectedAgent       string
+	listener            net.Listener
+	network             *networkOptions
+	writable            bool
+	persistentEFI       bool
+	shareUsers          bool
+	rosetta             bool
+	seedPath            string
+	agentStartupTimeout time.Duration
+}
+
+func (options bootOptions) startupTimeout() time.Duration {
+	if options.agentStartupTimeout > 0 {
+		return options.agentStartupTimeout
+	}
+	return preparedAgentStartupTimeout
 }
 
 // ValidateConfiguration checks an EFI VM with a read-only raw disk.
@@ -50,6 +64,9 @@ func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, m
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
 		options := bootOptions{expectedAgent: machineID, listener: listener, writable: writable, shareUsers: shareUsers, rosetta: rosetta, persistentEFI: writable}
+		if writable {
+			options.agentStartupTimeout = managedAgentStartupTimeout
+		}
 		if subnet != "" || guestIP != "" {
 			network, err := managedNetwork(subnet, guestIP, machineID)
 			if err != nil {

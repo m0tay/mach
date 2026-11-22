@@ -138,7 +138,7 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, options bo
 
 		var healthErr error
 		if options.expectedAgent != "" {
-			healthCtx, cancelHealth := context.WithTimeout(ctx, 45*time.Second)
+			healthCtx, cancelHealth := context.WithTimeout(ctx, options.startupTimeout())
 			dial, err := newVirtioDialer(native, vm, describe, pump)
 			if err != nil {
 				healthErr = err

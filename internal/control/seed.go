@@ -34,7 +34,8 @@ Type=virtiofs
 
 const guestAgentService = `[Unit]
 Description=Mach guest agent
-After=systemd-binfmt.service
+DefaultDependencies=no
+After=local-fs.target systemd-binfmt.service
 %s
 [Service]
 ExecStartPre=-/usr/local/libexec/mach-enable-rosetta
@@ -49,7 +50,7 @@ const enableRosetta = `#!/bin/sh
 set -eu
 mkdir -p /media/rosetta
 if ! mountpoint -q /media/rosetta; then
-    mount -t virtiofs rosetta /media/rosetta 2>/dev/null || exit 0
+    timeout 5s mount -t virtiofs rosetta /media/rosetta 2>/dev/null || exit 0
 fi
 test -x /media/rosetta/rosetta
 binfmt=/proc/sys/fs/binfmt_misc
@@ -104,6 +105,12 @@ type guestIdentity struct {
 	gid  uint32
 }
 
+var localCloudInitModules = []string{
+	"migrator", "seed_random", "write-files", "growpart", "resizefs", "disk_setup", "mounts",
+	"set_hostname", "update_hostname", "update_etc_hosts", "ca-certs", "rsyslog", "users-groups",
+	"ssh", "bootcmd",
+}
+
 var guestUserName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_-]{0,31}$`)
 
 func hostGuestIdentity() (guestIdentity, error) {
@@ -133,16 +140,16 @@ func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers b
 		return nil, fmt.Errorf("cannot provision guest identity %q (%d:%d)", identity.name, identity.uid, identity.gid)
 	}
 	config := struct {
-		Users []any       `yaml:"users"`
+		Init  []string    `yaml:"cloud_init_modules"`
 		Files []cloudFile `yaml:"write_files"`
-		Run   [][]string  `yaml:"runcmd"`
+		Boot  [][]string  `yaml:"bootcmd"`
 	}{
-		Users: []any{},
+		Init: localCloudInitModules,
 		Files: []cloudFile{
 			{Path: "/usr/local/bin/mach-agent", Permissions: "0755", Content: base64.StdEncoding.EncodeToString(agent), Encoding: "b64"},
 			{Path: "/usr/local/libexec/mach-enable-rosetta", Permissions: "0755", Content: enableRosetta},
 		},
-		Run: [][]string{
+		Boot: [][]string{
 			{"/bin/sh", "-c", provisionGuestUser, "mach-user", identity.name,
 				strconv.FormatUint(uint64(identity.uid), 10), strconv.FormatUint(uint64(identity.gid), 10)},
 		},
@@ -165,13 +172,21 @@ func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers b
 	return append([]byte("#cloud-config\n"), data...), nil
 }
 
+func agentMetadata(id, name string) ([]byte, error) {
+	return yaml.Marshal(map[string]string{
+		"instance-id":    id,
+		"local-hostname": name,
+		"dsmode":         "local",
+	})
+}
+
 func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkMAC string) error {
 	source, err := os.MkdirTemp(directory, ".cidata-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(source)
-	metadata, err := yaml.Marshal(map[string]string{"instance-id": id, "local-hostname": name})
+	metadata, err := agentMetadata(id, name)
 	if err != nil {
 		return err
 	}

@@ -20,6 +20,8 @@ import (
 
 type virtioDial func(context.Context) (*os.File, func(), error)
 
+var errUnexpectedAgentIdentity = errors.New("unexpected guest agent identity")
+
 func newVirtioDialer(native objcRuntime, vm objcID, describe func(string, objcID) error, pump func()) (virtioDial, error) {
 	var send func(objcID, objcSelector) objcID
 	var atIndex func(objcID, objcSelector, uint64) objcID
@@ -108,19 +110,28 @@ func duplicateVirtio(nativeFD int) (*os.File, error) {
 
 func waitForAgent(ctx context.Context, dial virtioDial, expected string, pump func()) error {
 	var lastErr error
+	attempts := 0
+	started := time.Now()
 	for ctx.Err() == nil {
 		file, release, err := dial(ctx)
 		if err == nil {
-			defer release()
-			defer file.Close()
-			return healthRPC(ctx, file, expected, pump)
+			attempts++
+			attemptCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			err = healthRPC(attemptCtx, file, expected, pump)
+			cancel()
+			_ = file.Close()
+			release()
+			if err == nil || errors.Is(err, errUnexpectedAgentIdentity) {
+				return err
+			}
 		}
 		lastErr = err
 		for until := time.Now().Add(250 * time.Millisecond); ctx.Err() == nil && time.Now().Before(until); {
 			pump()
 		}
 	}
-	return fmt.Errorf("guest agent did not become reachable: %w", errors.Join(ctx.Err(), lastErr))
+	return fmt.Errorf("guest agent did not become reachable after %s (%d health attempts): %w",
+		time.Since(started).Round(time.Millisecond), attempts, errors.Join(ctx.Err(), lastErr))
 }
 
 func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pump func(), running func() bool) error {
@@ -211,7 +222,7 @@ func healthRPC(ctx context.Context, file *os.File, expected string, pump func())
 	return callAgent(ctx, file, pump, func(client api.GuestServiceClient) error {
 		response, err := client.Health(ctx, &api.HealthRequest{})
 		if err == nil && response.GetMachineId() != expected {
-			err = fmt.Errorf("guest agent identifies as %q, expected %q", response.GetMachineId(), expected)
+			err = fmt.Errorf("%w: guest agent identifies as %q, expected %q", errUnexpectedAgentIdentity, response.GetMachineId(), expected)
 		}
 		return err
 	})

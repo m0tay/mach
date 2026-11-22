@@ -105,7 +105,12 @@ expect() {
 host_user=$(id -un)
 host_uid=$(id -u)
 host_gid=$(id -g)
-for distro in debian ubuntu; do
+distros=${MACH_GO_DISTROS:-"debian ubuntu"}
+for distro in $distros; do
+	case $distro in
+		debian|ubuntu) ;;
+		*) echo "Unsupported MACH_GO_DISTROS entry: $distro" >&2; exit 2 ;;
+	esac
     machine="go-live-$distro"
     echo "Testing $machine"
     options=()

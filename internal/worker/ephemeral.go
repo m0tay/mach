@@ -32,7 +32,7 @@ func ServeEphemeralGuest(ctx context.Context, listener net.Listener, disk, cpuAr
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
 		return withEphemeralDisk(path, scratch, CloneDisk, func(clone string) error {
-			return bootSmoke(ctx, clone, cpus, memory, bootOptions{writable: true, listener: listener, expectedAgent: machineID, seedPath: seedPath, rosetta: rosetta})
+			return bootSmoke(ctx, clone, cpus, memory, bootOptions{writable: true, listener: listener, expectedAgent: machineID, seedPath: seedPath, rosetta: rosetta, agentStartupTimeout: managedAgentStartupTimeout})
 		})
 	})
 }

@@ -19,18 +19,20 @@ func TestAgentUserData(t *testing.T) {
 		t.Fatal("missing cloud-config header")
 	}
 	var config struct {
+		Init  []string    `yaml:"cloud_init_modules"`
 		Files []cloudFile `yaml:"write_files"`
-		Run   [][]string  `yaml:"runcmd"`
+		Boot  [][]string  `yaml:"bootcmd"`
 	}
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		t.Fatal(err)
 	}
-	if len(config.Files) != 3 || len(config.Run) != 1 {
+	if len(config.Files) != 3 || len(config.Boot) != 1 || len(config.Init) == 0 || config.Init[len(config.Init)-1] != "bootcmd" {
 		t.Fatalf("unexpected provisioning config: %+v", config)
 	}
 	binary, rosettaScript, service := config.Files[0], config.Files[1], config.Files[2]
 	if rosettaScript.Path != "/usr/local/libexec/mach-enable-rosetta" || rosettaScript.Permissions != "0755" ||
 		!strings.Contains(rosettaScript.Content, "/media/rosetta/rosetta:CF") ||
+		!strings.Contains(rosettaScript.Content, "timeout 5s mount -t virtiofs rosetta") ||
 		!strings.Contains(service.Content, "ExecStartPre=-"+rosettaScript.Path) {
 		t.Fatalf("invalid Rosetta setup: %+v", rosettaScript)
 	}
@@ -40,8 +42,9 @@ func TestAgentUserData(t *testing.T) {
 		t.Fatalf("invalid agent payload: %+v, %v", binary, err)
 	}
 	if !strings.Contains(service.Content, "ExecStart=/usr/local/bin/mach-agent --machine-id fixture-123 --user alice") ||
-		!strings.Contains(strings.Join(config.Run[0], " "), "systemctl enable --now mach-agent.service") ||
-		!strings.HasSuffix(strings.Join(config.Run[0], " "), "mach-user alice 501 20") {
+		!strings.Contains(service.Content, "DefaultDependencies=no") ||
+		!strings.Contains(strings.Join(config.Boot[0], " "), "systemctl enable --now mach-agent.service") ||
+		!strings.HasSuffix(strings.Join(config.Boot[0], " "), "mach-user alice 501 20") {
 		t.Fatalf("invalid service setup: %+v", config)
 	}
 }
@@ -83,5 +86,19 @@ func TestAgentUserDataRejectsInvalidGuestIdentities(t *testing.T) {
 		if _, err := agentUserData("fixture-123", nil, identity, false); err == nil {
 			t.Errorf("accepted invalid identity %+v", identity)
 		}
+	}
+}
+
+func TestAgentMetadataUsesLocalNoCloudMode(t *testing.T) {
+	data, err := agentMetadata("fixture-123", "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var metadata map[string]string
+	if err := yaml.Unmarshal(data, &metadata); err != nil {
+		t.Fatal(err)
+	}
+	if metadata["instance-id"] != "fixture-123" || metadata["local-hostname"] != "fixture" || metadata["dsmode"] != "local" {
+		t.Fatalf("unexpected NoCloud metadata: %#v", metadata)
 	}
 }

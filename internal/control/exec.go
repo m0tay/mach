@@ -168,7 +168,7 @@ func probeGuest(ctx context.Context, client guest.GuestServiceClient, id string)
 }
 
 func (s *server) waitForWorker(ctx context.Context, client guest.GuestServiceClient, worker *managedWorker, machine *api.Machine) error {
-	startup, stop := context.WithTimeout(ctx, 85*time.Second)
+	startup, stop := context.WithTimeout(ctx, 3*time.Minute+15*time.Second)
 	defer stop()
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
