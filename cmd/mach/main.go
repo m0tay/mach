@@ -216,7 +216,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | k8s status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -282,8 +282,12 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	defer cancel()
 	var response proto.Message
 	switch adminArgs.command {
-	case "docker status":
-		response, err = api.NewEngineServiceClient(conn).GetEngine(request, &api.GetEngineRequest{Name: "docker"})
+	case "docker status", "k8s status":
+		engine := "docker"
+		if adminArgs.command == "k8s status" {
+			engine = "k3s"
+		}
+		response, err = api.NewEngineServiceClient(conn).GetEngine(request, &api.GetEngineRequest{Name: engine})
 	case "container status", "container doctor":
 		response, err = api.NewEngineServiceClient(conn).GetEngine(request,
 			&api.GetEngineRequest{Name: "container", IncludeClusters: adminArgs.command == "container doctor"})
@@ -395,7 +399,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
 	case "system status", "system doctor", "system migrate", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm restart", "vm rm", "vm logs", "vm default",
-		"container status", "container doctor", "container start", "container stop", "docker status":
+		"container status", "container doctor", "container start", "container stop", "docker status", "k8s status":
 	default:
 		return adminCommand{}, false
 	}
@@ -476,10 +480,15 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 	case *api.GetEngineResponse:
 		engine := message.GetEngine()
 		label := "Apple container"
-		if engine.GetName() == "docker" {
+		switch engine.GetName() {
+		case "docker":
 			label = "Docker compatibility"
-		} else if engine.GetVersion() != "" {
-			label += " " + engine.GetVersion()
+		case "k3s":
+			label = "K3s compatibility"
+		default:
+			if engine.GetVersion() != "" {
+				label += " " + engine.GetVersion()
+			}
 		}
 		if _, err := fmt.Fprintf(out, "%s (%s)\n", label, engine.GetState()); err != nil {
 			return err

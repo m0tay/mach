@@ -180,7 +180,7 @@ The staged controller delegates container start, stop, and status to the documen
 
 ## Staged legacy engine discovery
 
-The controller lists legacy Docker and K3s only when matching infrastructure metadata exists. The staged `machctl docker status --json` probes the existing Unix socket with Docker's read-only ping. K3s discovery checks the configured loopback port and reports TCP reachability. Discovery leaves legacy state in place. Go-managed tunnels and lifecycle, Compose coverage, and preserved volume tests remain pending.
+The controller lists legacy Docker and K3s only when matching infrastructure metadata exists. The staged `machctl docker status --json` probes the existing Unix socket with Docker's read-only ping. `machctl k8s status [--json]` checks the configured K3s loopback port and reports TCP reachability. Use `kubectl --context mach` to verify the cluster itself. Discovery leaves legacy state in place. Go-managed tunnels and lifecycle, Compose coverage, and preserved volume tests remain pending.
 
 ## Staged ephemeral disks
 

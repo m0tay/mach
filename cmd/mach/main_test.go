@@ -91,6 +91,8 @@ func TestReadOnlyController(t *testing.T) {
 		{"system status --json", 0, `"state":"ready"`, ""},
 		{"vm ls", 0, "baseline-user\tubuntu\tunknown", "mach-system"},
 		{"vm ls --system", 0, "mach-system\tubuntu\tunknown", ""},
+		{"k8s status --json", 0, `"name":"k3s"`, ""},
+		{"k8s status", 0, "K3s compatibility (", "Apple container"},
 		{"docker status --json", 0, `"state":"unavailable"`, ""},
 		{"vm inspect --json", 0, `"default_machine":true`, ""},
 		{"vm logs", 0, "new log", "old log"},
