@@ -73,9 +73,9 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 	case "machctl":
 		return runAdmin(ctx, args, stdout, stderr)
 	case "machd":
-		if (len(args) == 7 || len(args) == 8) && args[0] == "worker-ephemeral-serve" {
+		if (len(args) == 7 || len(args) == 8 || len(args) == 9 && args[8] == "--no-rosetta") && args[0] == "worker-ephemeral-serve" {
 			seedPath := ""
-			if len(args) == 8 {
+			if len(args) >= 8 {
 				seedPath = args[7]
 			}
 			root, err := stateRoot()
@@ -84,7 +84,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 				listener, err = control.ListenGuest(root, args[6])
 				if err == nil {
 					defer listener.Close()
-					err = worker.ServeEphemeralGuest(ctx, listener, args[1], args[2], args[3], args[4], args[5], seedPath)
+					err = worker.ServeEphemeralGuest(ctx, listener, args[1], args[2], args[3], args[4], args[5], seedPath, len(args) == 8)
 				}
 			}
 			if err != nil {
@@ -111,10 +111,15 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 		}
 		managed := len(args) > 0 && args[0] == "worker-agent-serve-managed"
 		var subnet, guestIP string
-		var shareUsers, sharedNetwork bool
+		var shareUsers, sharedNetwork, rosetta bool
 		var forwards []string
 		if managed && len(args) >= 5 {
 			extra := args[5:]
+			rosetta = true
+			if len(extra) > 0 && extra[0] == "--no-rosetta" {
+				rosetta = false
+				extra = extra[1:]
+			}
 			if len(extra) > 0 && extra[0] == "--share-users" {
 				shareUsers = true
 				extra = extra[1:]
@@ -139,7 +144,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 				listener, err = control.ListenGuest(root, args[4])
 				if err == nil {
 					defer listener.Close()
-					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed, shareUsers, subnet, guestIP, sharedNetwork, forwards)
+					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed, shareUsers, rosetta, subnet, guestIP, sharedNetwork, forwards)
 				}
 			}
 			if err != nil {

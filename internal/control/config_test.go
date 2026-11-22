@@ -28,6 +28,18 @@ func TestSetConfigPreservesLegacyDiskKeyAndOtherSettings(t *testing.T) {
 			if err != nil || len(result.GetEntries()) != 1 || result.GetEntries()[0].GetValue() != "30" {
 				t.Fatalf("read updated setting: %v, %v", result, err)
 			}
+			option := &api.GetConfigRequest{Key: "rosetta"}
+			inherited, err := s.GetConfig(t.Context(), option)
+			if err != nil || len(inherited.GetEntries()) != 1 || inherited.GetEntries()[0].GetValue() != "true" {
+				t.Fatalf("Rosetta default: %v, %v", inherited, err)
+			}
+			if _, err := s.SetConfig(t.Context(), &api.SetConfigRequest{Key: "rosetta", Value: "false"}); err != nil {
+				t.Fatal(err)
+			}
+			state, err := s.load()
+			if err != nil || state.Config.Rosetta {
+				t.Fatalf("Rosetta remained enabled after config set: %+v, %v", state.Config, err)
+			}
 			data, err := os.ReadFile(path)
 			if err != nil || !strings.Contains(string(data), "keep") || !strings.Contains(string(data), "default_disk_gb") ||
 				strings.Contains(string(data), "default_disk_gib") {

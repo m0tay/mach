@@ -105,7 +105,13 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 	cleanup = append(cleanup, lease.Close, func() error { return os.RemoveAll(scratch) })
 	id := filepath.Base(scratch)
 	var seedPath string
+	var rosetta bool
 	if acquireImage {
+		state, err := s.load()
+		if err != nil {
+			return nil, nil, err
+		}
+		rosetta = state.Config.Rosetta
 		template, disk, err = prepareCloudTemplate(ctx, s.root, scratch, distro, id)
 		if err != nil {
 			return nil, nil, err
@@ -140,6 +146,9 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 		scratch, template.MachineID, id}
 	if seedPath != "" {
 		args = append(args, seedPath)
+		if !rosetta {
+			args = append(args, "--no-rosetta")
+		}
 	}
 	cmd := exec.Command(executable, args...)
 	// The worker inherits the lease so recovery cannot delete a disk

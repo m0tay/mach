@@ -128,6 +128,9 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	}
 	args := []string{workerCommand, disk, strconv.FormatUint(uint64(machine.GetCpus()), 10),
 		strconv.FormatUint(machine.GetMemoryMib(), 10), id}
+	if workerCommand == "worker-agent-serve-managed" && !state.Config.Rosetta {
+		args = append(args, "--no-rosetta")
+	}
 	if workerCommand == "worker-agent-serve-managed" && !machine.GetIsolated() {
 		info, err := os.Lstat(filepath.Join(directory, hostShareMarker))
 		if err == nil && info.Mode().IsRegular() {

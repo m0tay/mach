@@ -168,7 +168,7 @@ For an automatically acquired image, the opted-in controller creates a NoCloud s
 
 ### Rosetta in Go guests
 
-New managed cloud fixtures and cloud-backed disposable VMs can attach an existing Rosetta installation through the read-only VirtioFS tag `rosetta`. Cloud-init installs a guest startup script that mounts the runtime and registers its x86-64 ELF interpreter with `binfmt_misc`. ARM64 boot remains available when Rosetta is absent.
+New managed cloud fixtures and cloud-backed disposable VMs can attach an existing Rosetta installation through the read-only VirtioFS tag `rosetta`. Cloud-init installs a guest startup script that mounts the runtime and registers its x86-64 ELF interpreter with `binfmt_misc`. ARM64 boot remains available when Rosetta is absent. The existing `rosetta: false` setting skips the share on the next boot. Change it with `machctl config set rosetta false`.
 
 On a test Mac with Rosetta installed, build a static Linux amd64 test executable with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /path/to/scratch/amd64-agent ./cmd/mach-agent`. Stream it into a fresh fixture through the portal and run `amd64-agent --version` to check x86-64 execution. Repeat after restart, then verify first boot on a host without Rosetta.
 

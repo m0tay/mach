@@ -23,7 +23,7 @@ func BootEphemeralSmoke(ctx context.Context, disk, cpuArg, memoryArg, scratch st
 }
 
 // ServeEphemeralGuest runs the agent relay with a writable, disposable clone.
-func ServeEphemeralGuest(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, scratch, machineID, seedPath string) error {
+func ServeEphemeralGuest(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, scratch, machineID, seedPath string, rosetta bool) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		return errors.New("ephemeral APFS VM workers require Apple Silicon macOS")
 	}
@@ -32,7 +32,7 @@ func ServeEphemeralGuest(ctx context.Context, listener net.Listener, disk, cpuAr
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
 		return withEphemeralDisk(path, scratch, CloneDisk, func(clone string) error {
-			return bootSmoke(ctx, clone, cpus, memory, bootOptions{writable: true, listener: listener, expectedAgent: machineID, seedPath: seedPath, rosetta: seedPath != ""})
+			return bootSmoke(ctx, clone, cpus, memory, bootOptions{writable: true, listener: listener, expectedAgent: machineID, seedPath: seedPath, rosetta: rosetta})
 		})
 	})
 }

@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strconv"
 
@@ -21,6 +22,7 @@ func (s *server) GetConfig(_ context.Context, req *api.GetConfigRequest) (*api.G
 		{Key: "default_cpus", Value: strconv.FormatUint(uint64(cpus), 10)},
 		{Key: "default_memory_mib", Value: strconv.FormatUint(memory, 10)},
 		{Key: "default_disk_gib", Value: strconv.FormatUint(disk, 10)},
+		{Key: "rosetta", Value: strconv.FormatBool(state.Config.Rosetta)},
 	}
 	if key := req.GetKey(); key != "" {
 		for _, entry := range entries {
@@ -35,20 +37,9 @@ func (s *server) GetConfig(_ context.Context, req *api.GetConfigRequest) (*api.G
 
 func (s *server) SetConfig(ctx context.Context, req *api.SetConfigRequest) (*api.SetConfigResponse, error) {
 	key := req.GetKey()
-	var maximum uint64
-	switch key {
-	case "default_cpus":
-		maximum = math.MaxUint32
-	case "default_memory_mib":
-		maximum = math.MaxUint64 >> 20
-	case "default_disk_gib":
-		maximum = math.MaxInt64 >> 30
-	default:
-		return nil, status.Errorf(codes.NotFound, "configuration key %q not found", key)
-	}
-	value, err := strconv.ParseUint(req.GetValue(), 10, 64)
-	if err != nil || value == 0 || value > maximum {
-		return nil, status.Errorf(codes.InvalidArgument, "%s must be an integer from 1 through %d", key, maximum)
+	value, err := parseConfigSetting(key, req.GetValue())
+	if err != nil {
+		return nil, err
 	}
 	s.metadataMu.Lock()
 	defer s.metadataMu.Unlock()
@@ -65,5 +56,29 @@ func (s *server) SetConfig(ctx context.Context, req *api.SetConfigRequest) (*api
 	if err := patchConfig(s.root, key, value); err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
-	return &api.SetConfigResponse{Entry: &api.ConfigEntry{Key: key, Value: strconv.FormatUint(value, 10)}}, nil
+	return &api.SetConfigResponse{Entry: &api.ConfigEntry{Key: key, Value: fmt.Sprint(value)}}, nil
+}
+
+func parseConfigSetting(key, input string) (any, error) {
+	var maximum uint64
+	switch key {
+	case "rosetta":
+		if input != "true" && input != "false" {
+			return nil, status.Error(codes.InvalidArgument, "rosetta must be true or false")
+		}
+		return input == "true", nil
+	case "default_cpus":
+		maximum = math.MaxUint32
+	case "default_memory_mib":
+		maximum = math.MaxUint64 >> 20
+	case "default_disk_gib":
+		maximum = math.MaxInt64 >> 30
+	default:
+		return nil, status.Errorf(codes.NotFound, "configuration key %q not found", key)
+	}
+	value, err := strconv.ParseUint(input, 10, 64)
+	if err != nil || value == 0 || value > maximum {
+		return nil, status.Errorf(codes.InvalidArgument, "%s must be an integer from 1 through %d", key, maximum)
+	}
+	return value, nil
 }

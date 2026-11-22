@@ -25,6 +25,7 @@ type K3sConfig struct {
 }
 
 type Config struct {
+	Rosetta          bool         `json:"rosetta" yaml:"rosetta"`
 	DefaultCPUs      uint32       `json:"default_cpus" yaml:"default_cpus"`
 	DefaultMemoryMiB uint64       `json:"default_memory_mib" yaml:"default_memory_mib"`
 	DefaultMemoryMB  uint64       `json:"default_memory_mb" yaml:"default_memory_mb"`
@@ -83,7 +84,7 @@ type State struct {
 // invalid descriptor is reported so callers cannot mistake an incomplete
 // inventory for an empty one.
 func Load(root string) (State, error) {
-	state := State{Config: Config{DataDir: root, MachinesDir: filepath.Join(root, "machines")}}
+	state := State{Config: Config{Rosetta: true, DataDir: root, MachinesDir: filepath.Join(root, "machines")}}
 	if err := readMetadata(root, "config", &state.Config); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return State{}, err
 	}
