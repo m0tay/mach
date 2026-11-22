@@ -752,6 +752,7 @@ func (x *VmnetReservation) GetForwards() []string {
 type ListMachinesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	IncludeSystem bool                   `protobuf:"varint,1,opt,name=include_system,json=includeSystem,proto3" json:"include_system,omitempty"`
+	VmnetOnly     bool                   `protobuf:"varint,2,opt,name=vmnet_only,json=vmnetOnly,proto3" json:"vmnet_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -789,6 +790,13 @@ func (*ListMachinesRequest) Descriptor() ([]byte, []int) {
 func (x *ListMachinesRequest) GetIncludeSystem() bool {
 	if x != nil {
 		return x.IncludeSystem
+	}
+	return false
+}
+
+func (x *ListMachinesRequest) GetVmnetOnly() bool {
+	if x != nil {
+		return x.VmnetOnly
 	}
 	return false
 }
@@ -2910,9 +2918,11 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\vmac_address\x18\x03 \x01(\tR\n" +
 	"macAddress\x12\x16\n" +
 	"\x06shared\x18\x04 \x01(\bR\x06shared\x12\x1a\n" +
-	"\bforwards\x18\x05 \x03(\tR\bforwards\"<\n" +
+	"\bforwards\x18\x05 \x03(\tR\bforwards\"[\n" +
 	"\x13ListMachinesRequest\x12%\n" +
-	"\x0einclude_system\x18\x01 \x01(\bR\rincludeSystem\"R\n" +
+	"\x0einclude_system\x18\x01 \x01(\bR\rincludeSystem\x12\x1d\n" +
+	"\n" +
+	"vmnet_only\x18\x02 \x01(\bR\tvmnetOnly\"R\n" +
 	"\x14ListMachinesResponse\x12:\n" +
 	"\bmachines\x18\x01 \x03(\v2\x1e.mach.control.v1alpha1.MachineR\bmachines\"P\n" +
 	"\x11GetMachineRequest\x12\x12\n" +

@@ -7,10 +7,18 @@ import (
 	"strings"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"github.com/m0tay/mach/internal/legacy"
 	"github.com/m0tay/mach/internal/worker"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+func (s *server) fixtureVMNetReservation(m legacy.Machine) (*api.VmnetReservation, error) {
+	if !s.fixtureWorkers || m.Config.Isolated || m.IsSystem() {
+		return nil, nil
+	}
+	return readVMNetReservation(m.Directory, m.ID)
+}
 
 func readVMNetReservation(directory, id string) (*api.VmnetReservation, error) {
 	data, _, err := readRegular(filepath.Join(directory, managedNetworkFile))

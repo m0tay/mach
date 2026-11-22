@@ -145,9 +145,20 @@ func (s *server) ListMachines(_ context.Context, req *api.ListMachinesRequest) (
 	}
 	result := &api.ListMachinesResponse{Machines: make([]*api.Machine, 0, len(state.Machines))}
 	for _, m := range state.Machines {
-		if req.GetIncludeSystem() || !m.IsSystem() {
-			result.Machines = append(result.Machines, s.snapshot(state.Config, m))
+		if m.IsSystem() && (!req.GetIncludeSystem() || req.GetVmnetOnly()) {
+			continue
 		}
+		machine := s.snapshot(state.Config, m)
+		if req.GetVmnetOnly() {
+			machine.Vmnet, err = s.fixtureVMNetReservation(m)
+			if err != nil {
+				return nil, err
+			}
+			if machine.Vmnet == nil {
+				continue
+			}
+		}
+		result.Machines = append(result.Machines, machine)
 	}
 	return result, nil
 }
@@ -167,8 +178,8 @@ func (s *server) GetMachine(_ context.Context, req *api.GetMachineRequest) (*api
 	for _, m := range state.Machines {
 		if strings.EqualFold(m.Config.Name, name) || strings.EqualFold(m.ID, name) {
 			machine := s.snapshot(state.Config, m)
-			if req.GetIncludeNetwork() && s.fixtureWorkers && !m.Config.Isolated && !m.IsSystem() {
-				machine.Vmnet, err = readVMNetReservation(m.Directory, m.ID)
+			if req.GetIncludeNetwork() {
+				machine.Vmnet, err = s.fixtureVMNetReservation(m)
 				if err != nil {
 					return nil, err
 				}

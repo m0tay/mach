@@ -92,6 +92,8 @@ func TestReadOnlyController(t *testing.T) {
 		want   string
 		absent string
 	}{
+		{"network status", 0, "No Go fixture vmnet reservations configured", ""},
+		{"network status --json", 0, `{"machines":[]}`, ""},
 		{"system logs", 0, "controller.started", ""},
 		{"system logs --json", 0, `"kind":"controller.started"`, ""},
 		{"system status --json", 0, `"state":"ready"`, ""},

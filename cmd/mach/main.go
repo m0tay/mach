@@ -223,7 +223,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status|relay | k8s status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP [--vmnet-shared [--vmnet-forward HOST:GUEST/PROTOCOL]...]] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status|relay | k8s status | network status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP [--vmnet-shared [--vmnet-forward HOST:GUEST/PROTOCOL]...]] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -344,9 +344,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		response, err = api.NewSystemServiceClient(conn).Doctor(request, &api.DoctorRequest{})
 	case "system migrate":
 		response, err = api.NewSystemServiceClient(conn).Migrate(request, &api.MigrateRequest{Rollback: adminArgs.rollback})
-	case "vm ls":
+	case "vm ls", "network status":
 		response, err = api.NewMachineServiceClient(conn).ListMachines(request,
-			&api.ListMachinesRequest{IncludeSystem: adminArgs.system})
+			&api.ListMachinesRequest{IncludeSystem: adminArgs.system, VmnetOnly: adminArgs.command == "network status"})
 	case "vm start":
 		response, err = api.NewMachineServiceClient(conn).StartMachine(request, &api.StartMachineRequest{Name: adminArgs.name})
 	case "vm stop":
@@ -389,6 +389,10 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		default:
 			return exitFailure
 		}
+	}
+	if adminArgs.command == "network status" && !adminArgs.json && len(response.(*api.ListMachinesResponse).GetMachines()) == 0 {
+		fmt.Fprintln(stdout, "No Go fixture vmnet reservations configured")
+		return 0
 	}
 	if err := printResponse(stdout, response, adminArgs.json); err != nil {
 		fmt.Fprintln(stderr, err)
@@ -452,7 +456,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	}
 	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
-	case "system status", "system logs", "system doctor", "system migrate", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm restart", "vm rm", "vm logs", "vm default",
+	case "system status", "system logs", "system doctor", "system migrate", "network status", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm restart", "vm rm", "vm logs", "vm default",
 		"container status", "container doctor", "container start", "container stop", "docker status", "k8s status":
 	default:
 		return adminCommand{}, false
@@ -593,27 +597,37 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 		m := message.GetMachine()
 		_, err := fmt.Fprintf(out, "%s\t%s\t%s\t%d CPUs\t%d MiB\t%d GiB\n",
 			m.GetName(), m.GetDistro(), m.GetState(), m.GetCpus(), m.GetMemoryMib(), m.GetDiskGib())
-		if err == nil && m.GetVmnet() != nil {
-			network := m.GetVmnet()
-			mode := "host-only"
-			if network.GetShared() {
-				mode = "shared"
-			}
-			_, err = fmt.Fprintf(out, "vmnet reservation: %s in %s (MAC %s, %s)\n",
-				network.GetGuestIp(), network.GetSubnet(), network.GetMacAddress(), mode)
-			for _, rule := range network.GetForwards() {
-				if err != nil {
-					break
-				}
-				_, err = fmt.Fprintf(out, "vmnet forwarding: %s\n", rule)
-			}
+		if err != nil || m.GetVmnet() == nil {
+			return err
 		}
-		return err
+		return printVMNetReservation(out, m.GetVmnet())
 	case *api.ListMachinesResponse:
 		for _, m := range message.GetMachines() {
 			if _, err := fmt.Fprintf(out, "%s\t%s\t%s\n", m.GetName(), m.GetDistro(), m.GetState()); err != nil {
 				return err
 			}
+			if m.GetVmnet() != nil {
+				if err := printVMNetReservation(out, m.GetVmnet()); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func printVMNetReservation(out io.Writer, network *api.VmnetReservation) error {
+	mode := "host-only"
+	if network.GetShared() {
+		mode = "shared"
+	}
+	if _, err := fmt.Fprintf(out, "vmnet reservation: %s in %s (MAC %s, %s)\n",
+		network.GetGuestIp(), network.GetSubnet(), network.GetMacAddress(), mode); err != nil {
+		return err
+	}
+	for _, rule := range network.GetForwards() {
+		if _, err := fmt.Fprintf(out, "vmnet forwarding: %s\n", rule); err != nil {
+			return err
 		}
 	}
 	return nil

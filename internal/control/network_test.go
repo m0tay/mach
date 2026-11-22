@@ -48,6 +48,14 @@ func TestInspectOptionalVMNetReservation(t *testing.T) {
 		len(shared.GetMachine().GetVmnet().GetForwards()) != 1 || shared.GetMachine().GetVmnet().GetForwards()[0] != "18080:8080/tcp" {
 		t.Fatalf("inspect shared reservation: %v, %v", shared, err)
 	}
+	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Name: "offline-fixture", Image: image}); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := s.ListMachines(t.Context(), &api.ListMachinesRequest{VmnetOnly: true})
+	if err != nil || len(listed.GetMachines()) != 1 || listed.GetMachines()[0].GetName() != "network-fixture" ||
+		!listed.GetMachines()[0].GetVmnet().GetShared() {
+		t.Fatalf("list network status: %v, %v", listed, err)
+	}
 	if err := os.WriteFile(filepath.Join(directory, managedNetworkFile), []byte("malformed"), 0o600); err != nil {
 		t.Fatal(err)
 	}

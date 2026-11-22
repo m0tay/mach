@@ -102,6 +102,7 @@ message VmnetReservation {
 
 message ListMachinesRequest {
   bool include_system = 1;
+  bool vmnet_only = 2;
 }
 
 message ListMachinesResponse {
