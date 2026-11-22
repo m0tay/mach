@@ -73,7 +73,9 @@ func completionScript(shell string) string {
         fi
     done
 }
-complete -F _machctl_complete machctl
+if type complete >/dev/null 2>&1; then
+    complete -F _machctl_complete machctl
+fi
 `)
 	case "zsh":
 		fmt.Fprintf(&script, `_machctl() {
