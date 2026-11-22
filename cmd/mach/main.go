@@ -197,7 +197,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm create DISTRO [--name NAME] [--image RAW] | vm ls [--system] | vm inspect|start|stop|rm [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm create DISTRO [--name NAME] [--image RAW] | vm ls [--system] | vm inspect|start|stop|restart|rm [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -254,7 +254,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		timeout = 15 * time.Minute
 	case "container start", "container stop":
 		timeout = 90 * time.Second
-	case "vm stop":
+	case "vm stop", "vm restart":
 		timeout = 30 * time.Second
 	case "container status", "container doctor":
 		timeout = 20 * time.Second
@@ -288,6 +288,8 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		response, err = api.NewMachineServiceClient(conn).StartMachine(request, &api.StartMachineRequest{Name: adminArgs.name})
 	case "vm stop":
 		response, err = api.NewMachineServiceClient(conn).StopMachine(request, &api.StopMachineRequest{Name: adminArgs.name})
+	case "vm restart":
+		response, err = restartMachine(request, api.NewMachineServiceClient(conn), adminArgs.name)
 	case "vm inspect":
 		response, err = api.NewMachineServiceClient(conn).GetMachine(request,
 			&api.GetMachineRequest{Name: adminArgs.name})
@@ -329,6 +331,25 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	return 0
 }
 
+func restartMachine(ctx context.Context, client api.MachineServiceClient, name string) (*api.StartMachineResponse, error) {
+	resolved, err := client.GetMachine(ctx, &api.GetMachineRequest{Name: name})
+	if err != nil {
+		return nil, err
+	}
+	machine := resolved.GetMachine()
+	if machine.GetId() == "" {
+		return nil, status.Error(codes.Internal, "controller returned a machine without an ID")
+	}
+	if machine.GetSystem() {
+		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure cannot be restarted through the VM API")
+	}
+	_, err = client.StopMachine(ctx, &api.StopMachineRequest{Name: machine.GetId()})
+	if err != nil && status.Code(err) != codes.NotFound {
+		return nil, err
+	}
+	return client.StartMachine(ctx, &api.StartMachineRequest{Name: machine.GetId()})
+}
+
 type adminCommand struct {
 	command  string
 	json     bool
@@ -350,7 +371,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	}
 	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
-	case "system status", "system doctor", "system migrate", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm rm", "vm default",
+	case "system status", "system doctor", "system migrate", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm restart", "vm rm", "vm default",
 		"container status", "container doctor", "container start", "container stop", "docker status":
 	default:
 		return adminCommand{}, false
@@ -360,7 +381,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		switch {
 		case arg == "--rollback" && result.command == "system migrate" && !result.rollback:
 			result.rollback = true
-		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && result.command != "vm start" && result.command != "vm stop" && !result.json:
+		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && result.command != "vm start" && result.command != "vm stop" && result.command != "vm restart" && !result.json:
 			result.json = true
 		case arg == "--system" && !result.system && result.command == "vm ls":
 			result.system = true
@@ -397,7 +418,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.force = true
 		case len(arg) > 0 && arg[0] != '-' && result.distro == "" && result.command == "vm create":
 			result.distro = arg
-		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm inspect" || result.command == "vm start" || result.command == "vm stop" || result.command == "vm rm" || result.command == "vm default"):
+		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm inspect" || result.command == "vm start" || result.command == "vm stop" || result.command == "vm restart" || result.command == "vm rm" || result.command == "vm default"):
 			result.name = arg
 		default:
 			return adminCommand{}, false

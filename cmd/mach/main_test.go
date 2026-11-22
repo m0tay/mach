@@ -11,6 +11,7 @@ import (
 
 	"github.com/m0tay/mach/internal/control"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -185,9 +186,51 @@ func TestParseMachineMutationCommands(t *testing.T) {
 	if selected, ok := parseAdminCommand(strings.Fields("vm default dev")); !ok || selected.name != "dev" {
 		t.Fatalf("default selection parse: %+v, %v", selected, ok)
 	}
+	if restarted, ok := parseAdminCommand(strings.Fields("vm restart dev")); !ok || restarted.name != "dev" {
+		t.Fatalf("restart parse: %+v, %v", restarted, ok)
+	}
 	for _, invalid := range []string{"vm create", "vm create debian --cpus nope", "vm rm", "vm default one two"} {
 		if parsed, ok := parseAdminCommand(strings.Fields(invalid)); ok {
 			t.Errorf("invalid command accepted: %q => %+v", invalid, parsed)
+		}
+	}
+}
+
+type restartClient struct {
+	api.MachineServiceClient
+	stopErr error
+	calls   []string
+}
+
+func (c *restartClient) GetMachine(_ context.Context, req *api.GetMachineRequest, _ ...grpc.CallOption) (*api.GetMachineResponse, error) {
+	c.calls = append(c.calls, "get:"+req.GetName())
+	return &api.GetMachineResponse{Machine: &api.Machine{Id: "machine-id"}}, nil
+}
+
+func (c *restartClient) StopMachine(_ context.Context, req *api.StopMachineRequest, _ ...grpc.CallOption) (*api.StopMachineResponse, error) {
+	c.calls = append(c.calls, "stop:"+req.GetName())
+	return &api.StopMachineResponse{}, c.stopErr
+}
+
+func (c *restartClient) StartMachine(_ context.Context, req *api.StartMachineRequest, _ ...grpc.CallOption) (*api.StartMachineResponse, error) {
+	c.calls = append(c.calls, "start:"+req.GetName())
+	return &api.StartMachineResponse{}, nil
+}
+
+func TestRestartUsesResolvedIDAndWaitsForStop(t *testing.T) {
+	for _, tc := range []struct {
+		stopCode codes.Code
+		wantCode codes.Code
+		calls    string
+	}{
+		{codes.OK, codes.OK, "get: stop:machine-id start:machine-id"},
+		{codes.NotFound, codes.OK, "get: stop:machine-id start:machine-id"},
+		{codes.Aborted, codes.Aborted, "get: stop:machine-id"},
+	} {
+		client := &restartClient{stopErr: status.Error(tc.stopCode, "stop result")}
+		_, err := restartMachine(t.Context(), client, "")
+		if status.Code(err) != tc.wantCode || strings.Join(client.calls, " ") != tc.calls {
+			t.Errorf("stop=%v: calls %v, err %v", tc.stopCode, client.calls, err)
 		}
 	}
 }
