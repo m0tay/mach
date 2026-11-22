@@ -39,6 +39,18 @@ func TestValidateRawImage(t *testing.T) {
 	if err := validateRawImage(qcow); err == nil {
 		t.Fatal("accepted a sector-aligned QCOW2 image as raw")
 	}
+	bareFilesystem := filepath.Join(root, "bare-ext4.img")
+	disk = make([]byte, 2048)
+	// An ext filesystem superblock begins at byte 1024; its magic is at
+	// offset 56 within that superblock. This is a filesystem image, not an
+	// EFI-bootable whole disk image.
+	disk[1080], disk[1081] = 0x53, 0xef
+	if err := os.WriteFile(bareFilesystem, disk, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRawImage(bareFilesystem); err == nil {
+		t.Fatal("accepted a bare ext filesystem as an EFI-bootable raw disk")
+	}
 	if err := validateRawImage(filepath.Join(root, "missing.raw")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing image: %v", err)
 	}
