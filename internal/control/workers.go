@@ -105,7 +105,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	log, err := os.CreateTemp(filepath.Join(s.root, "run"), "worker-*.log")
+	log, err := os.CreateTemp(filepath.Join(s.root, "run"), workerLogPrefix(id)+time.Now().UTC().Format("20060102T150405.000000000Z")+"-*.log")
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}

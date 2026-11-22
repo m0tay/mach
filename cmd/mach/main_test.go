@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +74,14 @@ func TestReadOnlyController(t *testing.T) {
 		}
 	}
 
+	id := sha256.Sum256([]byte("0d845319-07d3-4c91-b9d8-b185b5ca82fd"))
+	for stamp, contents := range map[string]string{"20260101": "old log", "20260102": "new log"} {
+		name := fmt.Sprintf("worker-%x-%s-test.log", id[:8], stamp)
+		if err := os.WriteFile(filepath.Join(root, "run", name), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	for _, tc := range []struct {
 		args   string
 		code   int
@@ -83,6 +93,9 @@ func TestReadOnlyController(t *testing.T) {
 		{"vm ls --system", 0, "mach-system\tubuntu\tunknown", ""},
 		{"docker status --json", 0, `"state":"unavailable"`, ""},
 		{"vm inspect --json", 0, `"default_machine":true`, ""},
+		{"vm logs", 0, "new log", "old log"},
+		{"vm logs baseline-user --json", 0, `"data":"bmV3IGxvZw=="`, ""},
+		{"vm logs mach-system", exitNotFound, "no worker log", ""},
 		{"vm inspect missing", exitNotFound, "not found", ""},
 		{"vm start baseline-user", exitUnavailable, "require an opted-in controller", ""},
 		{"vm stop baseline-user", exitNotFound, "no controller-owned worker", ""},

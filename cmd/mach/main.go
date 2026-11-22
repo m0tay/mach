@@ -197,7 +197,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm create DISTRO [--name NAME] [--image RAW] | vm ls [--system] | vm inspect|start|stop|restart|rm [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm create DISTRO [--name NAME] [--image RAW] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -288,6 +288,8 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		response, err = api.NewMachineServiceClient(conn).StartMachine(request, &api.StartMachineRequest{Name: adminArgs.name})
 	case "vm stop":
 		response, err = api.NewMachineServiceClient(conn).StopMachine(request, &api.StopMachineRequest{Name: adminArgs.name})
+	case "vm logs":
+		return runMachineLogs(request, api.NewMachineServiceClient(conn), adminArgs, stdout, stderr)
 	case "vm restart":
 		response, err = restartMachine(request, api.NewMachineServiceClient(conn), adminArgs.name)
 	case "vm inspect":
@@ -371,7 +373,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	}
 	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
-	case "system status", "system doctor", "system migrate", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm restart", "vm rm", "vm default",
+	case "system status", "system doctor", "system migrate", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm restart", "vm rm", "vm logs", "vm default",
 		"container status", "container doctor", "container start", "container stop", "docker status":
 	default:
 		return adminCommand{}, false
@@ -418,7 +420,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.force = true
 		case len(arg) > 0 && arg[0] != '-' && result.distro == "" && result.command == "vm create":
 			result.distro = arg
-		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm inspect" || result.command == "vm start" || result.command == "vm stop" || result.command == "vm restart" || result.command == "vm rm" || result.command == "vm default"):
+		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm inspect" || result.command == "vm start" || result.command == "vm stop" || result.command == "vm restart" || result.command == "vm rm" || result.command == "vm logs" || result.command == "vm default"):
 			result.name = arg
 		default:
 			return adminCommand{}, false

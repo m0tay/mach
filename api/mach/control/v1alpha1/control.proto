@@ -21,6 +21,7 @@ service MachineService {
   rpc StopMachine(StopMachineRequest) returns (StopMachineResponse);
   rpc DeleteMachine(DeleteMachineRequest) returns (DeleteMachineResponse);
   rpc SetDefaultMachine(SetDefaultMachineRequest) returns (SetDefaultMachineResponse);
+  rpc StreamMachineLogs(StreamMachineLogsRequest) returns (stream StreamMachineLogsResponse);
   rpc Exec(stream ExecRequest) returns (stream ExecResponse);
 }
 
@@ -240,4 +241,12 @@ message SetEngineStateRequest {
 
 message SetEngineStateResponse {
   Operation operation = 1;
+}
+
+message StreamMachineLogsRequest {
+  string name = 1;
+}
+
+message StreamMachineLogsResponse {
+  bytes data = 1;
 }

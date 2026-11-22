@@ -246,6 +246,7 @@ const (
 	MachineService_StopMachine_FullMethodName       = "/mach.control.v1alpha1.MachineService/StopMachine"
 	MachineService_DeleteMachine_FullMethodName     = "/mach.control.v1alpha1.MachineService/DeleteMachine"
 	MachineService_SetDefaultMachine_FullMethodName = "/mach.control.v1alpha1.MachineService/SetDefaultMachine"
+	MachineService_StreamMachineLogs_FullMethodName = "/mach.control.v1alpha1.MachineService/StreamMachineLogs"
 	MachineService_Exec_FullMethodName              = "/mach.control.v1alpha1.MachineService/Exec"
 )
 
@@ -260,6 +261,7 @@ type MachineServiceClient interface {
 	StopMachine(ctx context.Context, in *StopMachineRequest, opts ...grpc.CallOption) (*StopMachineResponse, error)
 	DeleteMachine(ctx context.Context, in *DeleteMachineRequest, opts ...grpc.CallOption) (*DeleteMachineResponse, error)
 	SetDefaultMachine(ctx context.Context, in *SetDefaultMachineRequest, opts ...grpc.CallOption) (*SetDefaultMachineResponse, error)
+	StreamMachineLogs(ctx context.Context, in *StreamMachineLogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamMachineLogsResponse], error)
 	Exec(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ExecRequest, ExecResponse], error)
 }
 
@@ -341,9 +343,28 @@ func (c *machineServiceClient) SetDefaultMachine(ctx context.Context, in *SetDef
 	return out, nil
 }
 
+func (c *machineServiceClient) StreamMachineLogs(ctx context.Context, in *StreamMachineLogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamMachineLogsResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[0], MachineService_StreamMachineLogs_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[StreamMachineLogsRequest, StreamMachineLogsResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type MachineService_StreamMachineLogsClient = grpc.ServerStreamingClient[StreamMachineLogsResponse]
+
 func (c *machineServiceClient) Exec(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ExecRequest, ExecResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[0], MachineService_Exec_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[1], MachineService_Exec_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -365,6 +386,7 @@ type MachineServiceServer interface {
 	StopMachine(context.Context, *StopMachineRequest) (*StopMachineResponse, error)
 	DeleteMachine(context.Context, *DeleteMachineRequest) (*DeleteMachineResponse, error)
 	SetDefaultMachine(context.Context, *SetDefaultMachineRequest) (*SetDefaultMachineResponse, error)
+	StreamMachineLogs(*StreamMachineLogsRequest, grpc.ServerStreamingServer[StreamMachineLogsResponse]) error
 	Exec(grpc.BidiStreamingServer[ExecRequest, ExecResponse]) error
 	mustEmbedUnimplementedMachineServiceServer()
 }
@@ -396,6 +418,9 @@ func (UnimplementedMachineServiceServer) DeleteMachine(context.Context, *DeleteM
 }
 func (UnimplementedMachineServiceServer) SetDefaultMachine(context.Context, *SetDefaultMachineRequest) (*SetDefaultMachineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetDefaultMachine not implemented")
+}
+func (UnimplementedMachineServiceServer) StreamMachineLogs(*StreamMachineLogsRequest, grpc.ServerStreamingServer[StreamMachineLogsResponse]) error {
+	return status.Error(codes.Unimplemented, "method StreamMachineLogs not implemented")
 }
 func (UnimplementedMachineServiceServer) Exec(grpc.BidiStreamingServer[ExecRequest, ExecResponse]) error {
 	return status.Error(codes.Unimplemented, "method Exec not implemented")
@@ -547,6 +572,17 @@ func _MachineService_SetDefaultMachine_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MachineService_StreamMachineLogs_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(StreamMachineLogsRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(MachineServiceServer).StreamMachineLogs(m, &grpc.GenericServerStream[StreamMachineLogsRequest, StreamMachineLogsResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type MachineService_StreamMachineLogsServer = grpc.ServerStreamingServer[StreamMachineLogsResponse]
+
 func _MachineService_Exec_Handler(srv interface{}, stream grpc.ServerStream) error {
 	return srv.(MachineServiceServer).Exec(&grpc.GenericServerStream[ExecRequest, ExecResponse]{ServerStream: stream})
 }
@@ -591,6 +627,11 @@ var MachineService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "StreamMachineLogs",
+			Handler:       _MachineService_StreamMachineLogs_Handler,
+			ServerStreams: true,
+		},
 		{
 			StreamName:    "Exec",
 			Handler:       _MachineService_Exec_Handler,
