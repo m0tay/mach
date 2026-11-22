@@ -112,6 +112,8 @@ message CreateMachineRequest {
   bool isolated = 6;
   bool ephemeral = 7;
   string distro = 8;
+  string vmnet_subnet = 9;
+  string vmnet_guest_ip = 10;
 }
 
 message CreateMachineResponse {

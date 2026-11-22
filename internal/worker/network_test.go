@@ -21,3 +21,18 @@ func TestNetworkSmokeReservation(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedGuestMACStableAndLocal(t *testing.T) {
+	first, err := managedNetwork("192.168.75.0/24", "192.168.75.28", "fixture-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restart, err := managedNetwork("192.168.75.0/24", "192.168.75.28", "fixture-a")
+	if err != nil || restart != first {
+		t.Fatalf("reservation changed on restart: %+v %v", restart, err)
+	}
+	second, err := managedNetwork("192.168.76.0/24", "192.168.76.28", "fixture-b")
+	if err != nil || second.mac == first.mac || first.mac[0]&3 != 2 {
+		t.Fatalf("expected distinct locally administered unicast MACs: %x %x, %v", first.mac, second.mac, err)
+	}
+}

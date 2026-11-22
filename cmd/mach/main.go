@@ -105,15 +105,30 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 			return 0
 		}
 		managed := len(args) > 0 && args[0] == "worker-agent-serve-managed"
-		shareUsers := managed && len(args) == 6 && args[5] == "--share-users"
-		if shareUsers || len(args) == 5 && (managed || args[0] == "worker-agent-serve") {
+		var subnet, guestIP string
+		var shareUsers bool
+		if managed && len(args) >= 5 {
+			extra := args[5:]
+			if len(extra) > 0 && extra[0] == "--share-users" {
+				shareUsers = true
+				extra = extra[1:]
+			}
+			if len(extra) == 3 && extra[0] == "--vmnet" {
+				subnet, guestIP = extra[1], extra[2]
+				extra = extra[3:]
+			}
+			if len(extra) == 0 {
+				args = args[:5]
+			}
+		}
+		if len(args) == 5 && (managed || args[0] == "worker-agent-serve") {
 			root, err := stateRoot()
 			if err == nil {
 				var listener net.Listener
 				listener, err = control.ListenGuest(root, args[4])
 				if err == nil {
 					defer listener.Close()
-					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed, shareUsers)
+					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed, shareUsers, subnet, guestIP)
 				}
 			}
 			if err != nil {
@@ -197,7 +212,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm create DISTRO [--name NAME] [--image RAW] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system doctor | system install | system uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -298,7 +313,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case "vm create":
 		response, err = api.NewMachineServiceClient(conn).CreateMachine(request, &api.CreateMachineRequest{
 			Name: adminArgs.name, Distro: adminArgs.distro, Image: adminArgs.image, Cpus: adminArgs.cpus,
-			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated,
+			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated, VmnetSubnet: adminArgs.vmnetSubnet, VmnetGuestIp: adminArgs.vmnetGuestIP,
 		})
 	case "vm rm":
 		response, err = api.NewMachineServiceClient(conn).DeleteMachine(request,
@@ -353,18 +368,20 @@ func restartMachine(ctx context.Context, client api.MachineServiceClient, name s
 }
 
 type adminCommand struct {
-	command  string
-	json     bool
-	system   bool
-	rollback bool
-	name     string
-	distro   string
-	image    string
-	cpus     uint32
-	memory   uint64
-	disk     uint64
-	isolated bool
-	force    bool
+	vmnetSubnet  string
+	vmnetGuestIP string
+	command      string
+	json         bool
+	system       bool
+	rollback     bool
+	name         string
+	distro       string
+	image        string
+	cpus         uint32
+	memory       uint64
+	disk         uint64
+	isolated     bool
+	force        bool
 }
 
 func parseAdminCommand(args []string) (adminCommand, bool) {
@@ -414,6 +431,10 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 				return adminCommand{}, false
 			}
 			result.disk = value
+		case arg == "--vmnet" && result.command == "vm create" && result.vmnetSubnet == "" &&
+			index+2 < len(args) && args[index+1] != "" && args[index+2] != "":
+			result.vmnetSubnet, result.vmnetGuestIP = args[index+1], args[index+2]
+			index += 2
 		case arg == "--isolated" && result.command == "vm create" && !result.isolated:
 			result.isolated = true
 		case arg == "--force" && result.command == "vm rm" && !result.force:

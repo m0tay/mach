@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	managedDiskMarker = "mach-agent-instance"
-	hostShareMarker   = "mach-share-users"
+	managedDiskMarker  = "mach-agent-instance"
+	hostShareMarker    = "mach-share-users"
+	managedNetworkFile = "mach-vmnet"
 )
 
 const hostUsersMount = `[Unit]
@@ -145,7 +146,7 @@ func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers b
 	return append([]byte("#cloud-config\n"), data...), nil
 }
 
-func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool) error {
+func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkMAC string) error {
 	source, err := os.MkdirTemp(directory, ".cidata-")
 	if err != nil {
 		return err
@@ -169,8 +170,19 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 	if err := os.WriteFile(filepath.Join(source, "user-data"), userData, 0o600); err != nil {
 		return err
 	}
-	// The staged managed worker has no network attachment yet.
-	if err := os.WriteFile(filepath.Join(source, "network-config"), []byte("version: 1\nconfig: []\n"), 0o600); err != nil {
+	networkConfig := "version: 1\nconfig: []\n"
+	if networkMAC != "" {
+		networkConfig = fmt.Sprintf(`version: 2
+ethernets:
+  mach:
+    match:
+      macaddress: %q
+    dhcp4: true
+    dhcp-identifier: mac
+    optional: true
+`, networkMAC)
+	}
+	if err := os.WriteFile(filepath.Join(source, "network-config"), []byte(networkConfig), 0o600); err != nil {
 		return err
 	}
 	seed := filepath.Join(directory, "cidata.iso")

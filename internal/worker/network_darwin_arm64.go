@@ -3,6 +3,7 @@ package worker
 import (
 	"errors"
 	"fmt"
+	"net"
 
 	"github.com/ebitengine/purego"
 )
@@ -13,7 +14,6 @@ type vmnetNetwork uintptr
 const (
 	vmnetHostMode = 1000
 	vmnetSuccess  = 1000
-	vmnetMAC      = "02:4d:61:63:68:01"
 )
 
 func attachNetwork(native objcRuntime, config objcID, options networkOptions) error {
@@ -48,8 +48,7 @@ func attachNetwork(native objcRuntime, config objcID, options networkOptions) er
 	if status := setSubnet(netConfig, &options.subnet, &mask); status != vmnetSuccess {
 		return fmt.Errorf("configure vmnet subnet: status %d", status)
 	}
-	macBytes := [6]byte{0x02, 0x4d, 0x61, 0x63, 0x68, 0x01}
-	if status := reserveDHCP(netConfig, &macBytes, &options.reservation); status != vmnetSuccess {
+	if status := reserveDHCP(netConfig, &options.mac, &options.reservation); status != vmnetSuccess {
 		return fmt.Errorf("reserve vmnet DHCP address: status %d", status)
 	}
 	network := createNetwork(netConfig, &status)
@@ -83,7 +82,7 @@ func attachNetwork(native objcRuntime, config objcID, options networkOptions) er
 		return errors.New("create Virtio network device")
 	}
 	defer release(device, sel("release"))
-	text := fromCString(objcID(native.getClass("NSString")), sel("stringWithUTF8String:"), vmnetMAC)
+	text := fromCString(objcID(native.getClass("NSString")), sel("stringWithUTF8String:"), net.HardwareAddr(options.mac[:]).String())
 	macClass := objcID(native.getClass("VZMACAddress"))
 	mac := fromObject(send(macClass, sel("alloc")), sel("initWithString:"), text)
 	if mac == 0 {

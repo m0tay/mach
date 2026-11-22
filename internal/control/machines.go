@@ -65,7 +65,16 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	}
 	source := req.GetImage()
 	var agent []byte
-	if source == "" && s.fixtureWorkers && runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+	managedImage := source == "" && s.fixtureWorkers && runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
+	if req.GetVmnetSubnet() != "" || req.GetVmnetGuestIp() != "" {
+		if _, err := worker.GuestNetworkMAC(req.GetVmnetSubnet(), req.GetVmnetGuestIp(), ""); err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+		if !managedImage || req.GetIsolated() {
+			return nil, status.Error(codes.FailedPrecondition, "vmnet requires a new non-isolated managed cloud fixture")
+		}
+	}
+	if managedImage {
 		agent, err = bundledGuestAgent()
 		if err != nil {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
@@ -106,7 +115,18 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 		}
 	}()
 	if agent != nil {
-		if err := createAgentSeed(ctx, directory, id, name, agent, !req.GetIsolated()); err != nil {
+		mac := ""
+		if subnet := req.GetVmnetSubnet(); subnet != "" {
+			mac, err = worker.GuestNetworkMAC(subnet, req.GetVmnetGuestIp(), id)
+			if err != nil {
+				return nil, status.Error(codes.InvalidArgument, err.Error())
+			}
+			config := subnet + "\n" + req.GetVmnetGuestIp() + "\n"
+			if err := os.WriteFile(filepath.Join(directory, managedNetworkFile), []byte(config), 0o600); err != nil {
+				return nil, status.Error(codes.Internal, err.Error())
+			}
+		}
+		if err := createAgentSeed(ctx, directory, id, name, agent, !req.GetIsolated(), mac); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 	}
