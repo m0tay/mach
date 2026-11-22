@@ -34,7 +34,6 @@ Type=virtiofs
 
 const guestAgentService = `[Unit]
 Description=Mach guest agent
-DefaultDependencies=no
 After=local-fs.target systemd-binfmt.service
 %s
 [Service]
@@ -50,7 +49,7 @@ const enableRosetta = `#!/bin/sh
 set -eu
 mkdir -p /media/rosetta
 if ! mountpoint -q /media/rosetta; then
-    timeout 5s mount -t virtiofs rosetta /media/rosetta 2>/dev/null || exit 0
+    /usr/bin/timeout --kill-after=1s 5s mount -t virtiofs rosetta /media/rosetta 2>/dev/null || exit 0
 fi
 test -x /media/rosetta/rosetta
 binfmt=/proc/sys/fs/binfmt_misc
@@ -122,6 +121,10 @@ func hostGuestIdentity() (guestIdentity, error) {
 }
 
 const provisionGuestUser = `set -eu
+marker=/var/lib/mach/agent-provisioned
+if [ -e "$marker" ]; then
+    exit 0
+fi
 name=$1 uid=$2 gid=$3
 if ! getent group "$gid" >/dev/null; then
     groupadd --gid "$gid" "mach-host-$gid"
@@ -133,6 +136,8 @@ test "$(id -u "$name")" = "$uid"
 test "$(id -g "$name")" = "$gid"
 systemctl daemon-reload
 systemctl enable --now mach-agent.service
+mkdir -p "${marker%/*}"
+touch "$marker"
 `
 
 func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers bool) ([]byte, error) {
@@ -141,10 +146,12 @@ func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers b
 	}
 	config := struct {
 		Init  []string    `yaml:"cloud_init_modules"`
+		Users []any       `yaml:"users"`
 		Files []cloudFile `yaml:"write_files"`
 		Boot  [][]string  `yaml:"bootcmd"`
 	}{
-		Init: localCloudInitModules,
+		Init:  localCloudInitModules,
+		Users: []any{},
 		Files: []cloudFile{
 			{Path: "/usr/local/bin/mach-agent", Permissions: "0755", Content: base64.StdEncoding.EncodeToString(agent), Encoding: "b64"},
 			{Path: "/usr/local/libexec/mach-enable-rosetta", Permissions: "0755", Content: enableRosetta},

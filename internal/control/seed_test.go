@@ -20,19 +20,21 @@ func TestAgentUserData(t *testing.T) {
 	}
 	var config struct {
 		Init  []string    `yaml:"cloud_init_modules"`
+		Users []any       `yaml:"users"`
 		Files []cloudFile `yaml:"write_files"`
 		Boot  [][]string  `yaml:"bootcmd"`
 	}
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		t.Fatal(err)
 	}
-	if len(config.Files) != 3 || len(config.Boot) != 1 || len(config.Init) == 0 || config.Init[len(config.Init)-1] != "bootcmd" {
+	if config.Users == nil || len(config.Users) != 0 || len(config.Files) != 3 || len(config.Boot) != 1 ||
+		len(config.Init) == 0 || config.Init[len(config.Init)-1] != "bootcmd" {
 		t.Fatalf("unexpected provisioning config: %+v", config)
 	}
 	binary, rosettaScript, service := config.Files[0], config.Files[1], config.Files[2]
 	if rosettaScript.Path != "/usr/local/libexec/mach-enable-rosetta" || rosettaScript.Permissions != "0755" ||
 		!strings.Contains(rosettaScript.Content, "/media/rosetta/rosetta:CF") ||
-		!strings.Contains(rosettaScript.Content, "timeout 5s mount -t virtiofs rosetta") ||
+		!strings.Contains(rosettaScript.Content, "/usr/bin/timeout --kill-after=1s 5s mount -t virtiofs rosetta") ||
 		!strings.Contains(service.Content, "ExecStartPre=-"+rosettaScript.Path) {
 		t.Fatalf("invalid Rosetta setup: %+v", rosettaScript)
 	}
@@ -42,8 +44,10 @@ func TestAgentUserData(t *testing.T) {
 		t.Fatalf("invalid agent payload: %+v, %v", binary, err)
 	}
 	if !strings.Contains(service.Content, "ExecStart=/usr/local/bin/mach-agent --machine-id fixture-123 --user alice") ||
-		!strings.Contains(service.Content, "DefaultDependencies=no") ||
+		strings.Contains(service.Content, "DefaultDependencies=no") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "systemctl enable --now mach-agent.service") ||
+		!strings.Contains(strings.Join(config.Boot[0], " "), "marker=/var/lib/mach/agent-provisioned") ||
+		!strings.Contains(strings.Join(config.Boot[0], " "), `touch "$marker"`) ||
 		!strings.HasSuffix(strings.Join(config.Boot[0], " "), "mach-user alice 501 20") {
 		t.Fatalf("invalid service setup: %+v", config)
 	}
