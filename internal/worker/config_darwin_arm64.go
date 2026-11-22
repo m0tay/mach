@@ -177,8 +177,8 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		defer release(balloon, sel("release"))
 		setObject(config, sel("setMemoryBalloonDevices:"), fromObject(array, sel("arrayWithObject:"), balloon))
 
-		if options.shareUsers {
-			if err := attachUsersShare(native, config); err != nil {
+		if options.shareUsers || options.rosetta {
+			if err := attachDirectoryShares(native, config, options.shareUsers, options.rosetta); err != nil {
 				return err
 			}
 		}

@@ -166,6 +166,12 @@ For the VirtioFS check, create a disposable host directory under `/Users` with a
 
 For an automatically acquired image, the opted-in controller creates a NoCloud seed containing the agent, a default guest account matching the controller user’s name, UID and GID, and a systemd service bound to the machine ID. The worker can write only the new fixture disk and keeps the seed read-only. New non-isolated fixtures mount the host’s writable `/Users` via VirtioFS before starting the agent. The optional `--vmnet PRIVATE_SUBNET RESERVED_GUEST_IP` on `machctl vm create` attaches a host-only vmnet network to a new non-isolated cloud fixture. Use a dedicated unused private /24. The worker derives a stable locally administered MAC from the machine ID, reserves the requested IP, and the NoCloud seed requests DHCP using that MAC. Signed testing requires a host and worker signing identity accepted by vmnet. Use `machctl vm inspect --json` to read the configured reservation and verify that `ip -4 addr` in the guest shows the reserved address and probe it from the host, then repeat after restart. Automatic network assignment and native TCP/UDP forwarding remain pending. The explicit `--image` path still uses prepared fixtures and their existing configuration.
 
+### Rosetta in Go guests
+
+New managed cloud fixtures and cloud-backed disposable VMs can attach an existing Rosetta installation through the read-only VirtioFS tag `rosetta`. Cloud-init installs a guest startup script that mounts the runtime and registers its x86-64 ELF interpreter with `binfmt_misc`. ARM64 boot remains available when Rosetta is absent.
+
+On a test Mac with Rosetta installed, build a static Linux amd64 test executable with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /path/to/scratch/amd64-agent ./cmd/mach-agent`. Stream it into a fresh fixture through the portal and run `amd64-agent --version` to check x86-64 execution. Repeat after restart, then verify first boot on a host without Rosetta.
+
 ## Staged Apple container integration
 
 The dependency lock records the signed Apple container 1.7.1 installer. `machctl container setup --verify-only` checks the package size, SHA256, leaf installer identity, and macOS trust policy. Setup accepts `--package PATH` to use an existing copy of that exact package. Invoking setup without `--verify-only` calls the macOS installer after verification and requests authorization through the terminal.

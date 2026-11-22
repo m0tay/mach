@@ -25,10 +25,15 @@ func TestAgentUserData(t *testing.T) {
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		t.Fatal(err)
 	}
-	if len(config.Files) != 2 || len(config.Run) != 1 {
+	if len(config.Files) != 3 || len(config.Run) != 1 {
 		t.Fatalf("unexpected provisioning config: %+v", config)
 	}
-	binary, service := config.Files[0], config.Files[1]
+	binary, rosettaScript, service := config.Files[0], config.Files[1], config.Files[2]
+	if rosettaScript.Path != "/usr/local/libexec/mach-enable-rosetta" || rosettaScript.Permissions != "0755" ||
+		!strings.Contains(rosettaScript.Content, "/media/rosetta/rosetta:CF") ||
+		!strings.Contains(service.Content, "ExecStartPre=-"+rosettaScript.Path) {
+		t.Fatalf("invalid Rosetta setup: %+v", rosettaScript)
+	}
 	decoded, err := base64.StdEncoding.DecodeString(binary.Content)
 	if err != nil || !bytes.Equal(decoded, agent) || binary.Encoding != "b64" ||
 		binary.Path != "/usr/local/bin/mach-agent" || binary.Permissions != "0755" {

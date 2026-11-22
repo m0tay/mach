@@ -34,13 +34,31 @@ Type=virtiofs
 
 const guestAgentService = `[Unit]
 Description=Mach guest agent
+After=systemd-binfmt.service
 %s
 [Service]
+ExecStartPre=-/usr/local/libexec/mach-enable-rosetta
 ExecStart=/usr/local/bin/mach-agent --machine-id %s --user %s
 Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
+`
+
+const enableRosetta = `#!/bin/sh
+set -eu
+mkdir -p /media/rosetta
+if ! mountpoint -q /media/rosetta; then
+    mount -t virtiofs rosetta /media/rosetta 2>/dev/null || exit 0
+fi
+test -x /media/rosetta/rosetta
+binfmt=/proc/sys/fs/binfmt_misc
+if [ ! -e "$binfmt/register" ]; then
+    mount -t binfmt_misc binfmt_misc "$binfmt"
+fi
+if [ ! -e "$binfmt/rosetta" ]; then
+    printf '%s\n' ':rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/media/rosetta/rosetta:CF' > "$binfmt/register"
+fi
 `
 
 func bundledGuestAgent() ([]byte, error) {
@@ -122,6 +140,7 @@ func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers b
 		Users: []any{},
 		Files: []cloudFile{
 			{Path: "/usr/local/bin/mach-agent", Permissions: "0755", Content: base64.StdEncoding.EncodeToString(agent), Encoding: "b64"},
+			{Path: "/usr/local/libexec/mach-enable-rosetta", Permissions: "0755", Content: enableRosetta},
 		},
 		Run: [][]string{
 			{"/bin/sh", "-c", provisionGuestUser, "mach-user", identity.name,
