@@ -154,3 +154,55 @@ echo "Testing disposable Debian VMs"
 expect "$host_user" "$ctl" vm run --rm debian -- sh -c 'test ! -e mach-ephemeral-token && id -un'
 scratch_remains=$(find "$MACH_HOME/run" -type d -name 'ephemeral-*' -print)
 expect "" printf '%s' "$scratch_remains"
+
+
+run_vmnet_checks() {
+    local machine=go-live-vmnet
+    local probe=tests/fixtures/go-vm/forward_probe.py
+    local guest_probe=/tmp/mach-forward-probe.py
+    local host=${MACH_VMNET_PROBE_HOST:-127.0.0.1}
+    local token attempt probe_pid
+    token=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+
+    "$ctl" vm create debian --name "$machine" --vmnet "$MACH_VMNET_SUBNET" "$MACH_VMNET_GUEST_IP" \
+        --vmnet-shared --vmnet-forward "$MACH_VMNET_TCP_PORT:18080/tcp" \
+        --vmnet-forward "$MACH_VMNET_UDP_PORT:18081/udp"
+    "$ctl" vm upload "$machine" "$guest_probe" <"$probe"
+
+    for attempt in first restart; do
+        "$portal" -m "$machine" -C / -u root sh -c '
+            script=$1
+            shift
+            i=0
+            while [ "$i" -lt 40 ]; do
+                if ip -o -4 address | grep -F " $1/"; then
+                    exec python3 "$script" serve "$@"
+                fi
+                i=$((i + 1))
+                sleep 0.25
+            done
+            echo "Reserved guest address did not appear" >&2
+            exit 1
+        ' \
+            vmnet-probe "$guest_probe" "$MACH_VMNET_GUEST_IP" 18080 18081 "$token" >"$scratch/vmnet-$attempt.log" 2>&1 &
+        probe_pid=$!
+        python3 "$probe" probe "$MACH_VMNET_GUEST_IP" 18080 18081 "$token"
+        python3 "$probe" probe "$host" "$MACH_VMNET_TCP_PORT" "$MACH_VMNET_UDP_PORT" "$token"
+        "$ctl" network status --json >"$scratch/vmnet-status-$attempt.json"
+        if [[ $attempt == first ]]; then
+            "$ctl" vm restart "$machine"
+        else
+            "$ctl" vm stop "$machine"
+        fi
+        wait "$probe_pid" || true
+    done
+    "$ctl" vm rm "$machine"
+}
+
+if [[ -n ${MACH_VMNET_SUBNET:-}${MACH_VMNET_GUEST_IP:-}${MACH_VMNET_TCP_PORT:-}${MACH_VMNET_UDP_PORT:-} ]]; then
+    : "${MACH_VMNET_SUBNET:?Set a test-owned vmnet subnet}" \
+      "${MACH_VMNET_GUEST_IP:?Set the test guest IPv4 address}" \
+      "${MACH_VMNET_TCP_PORT:?Set an unused outside TCP port}" \
+      "${MACH_VMNET_UDP_PORT:?Set an unused outside UDP port}"
+    run_vmnet_checks
+fi
