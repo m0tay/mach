@@ -6,13 +6,56 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strconv"
+	"strings"
 )
 
 type networkOptions struct {
 	shared      bool
+	forwards    []portForward
 	subnet      [4]byte
 	reservation [4]byte
 	mac         [6]byte
+}
+
+type portForward struct {
+	protocol  uint8
+	hostPort  uint16
+	guestPort uint16
+}
+
+// ValidatePortForwards applies the same rules used by the native worker.
+func ValidatePortForwards(specs []string) error {
+	_, err := parsePortForwards(specs)
+	return err
+}
+
+func parsePortForwards(specs []string) ([]portForward, error) {
+	if len(specs) > 32 {
+		return nil, fmt.Errorf("at most 32 vmnet forwarding rules are supported")
+	}
+	forwards := make([]portForward, 0, len(specs))
+	used := make(map[[2]uint16]bool, len(specs))
+	for _, spec := range specs {
+		ports, protocol, _ := strings.Cut(spec, "/")
+		host, guest, _ := strings.Cut(ports, ":")
+		hostPort, hostErr := strconv.ParseUint(host, 10, 16)
+		guestPort, guestErr := strconv.ParseUint(guest, 10, 16)
+		if hostErr != nil || guestErr != nil || hostPort == 0 || guestPort == 0 || (protocol != "tcp" && protocol != "udp") {
+			return nil, fmt.Errorf("invalid vmnet rule %q: expected HOST_PORT:GUEST_PORT/tcp or /udp", spec)
+		}
+		number := uint8(6)
+		if protocol == "udp" {
+			number = 17
+		}
+		key := [2]uint16{uint16(number), uint16(hostPort)}
+		if used[key] {
+			return nil, fmt.Errorf("duplicate vmnet external port %d/%s", hostPort, protocol)
+		}
+		used[key] = true
+		forwards = append(forwards, portForward{protocol: number, hostPort: uint16(hostPort), guestPort: uint16(guestPort)})
+	}
+	return forwards, nil
 }
 
 func parseNetwork(subnet, guestIP string) (networkOptions, error) {

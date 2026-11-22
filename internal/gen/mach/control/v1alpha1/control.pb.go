@@ -679,6 +679,7 @@ type VmnetReservation struct {
 	GuestIp       string                 `protobuf:"bytes,2,opt,name=guest_ip,json=guestIp,proto3" json:"guest_ip,omitempty"`
 	MacAddress    string                 `protobuf:"bytes,3,opt,name=mac_address,json=macAddress,proto3" json:"mac_address,omitempty"`
 	Shared        bool                   `protobuf:"varint,4,opt,name=shared,proto3" json:"shared,omitempty"`
+	Forwards      []string               `protobuf:"bytes,5,rep,name=forwards,proto3" json:"forwards,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -739,6 +740,13 @@ func (x *VmnetReservation) GetShared() bool {
 		return x.Shared
 	}
 	return false
+}
+
+func (x *VmnetReservation) GetForwards() []string {
+	if x != nil {
+		return x.Forwards
+	}
+	return nil
 }
 
 type ListMachinesRequest struct {
@@ -939,6 +947,7 @@ type CreateMachineRequest struct {
 	VmnetGuestIp  string                 `protobuf:"bytes,10,opt,name=vmnet_guest_ip,json=vmnetGuestIp,proto3" json:"vmnet_guest_ip,omitempty"`
 	EnsureDefault bool                   `protobuf:"varint,11,opt,name=ensure_default,json=ensureDefault,proto3" json:"ensure_default,omitempty"`
 	VmnetShared   bool                   `protobuf:"varint,12,opt,name=vmnet_shared,json=vmnetShared,proto3" json:"vmnet_shared,omitempty"`
+	VmnetForwards []string               `protobuf:"bytes,13,rep,name=vmnet_forwards,json=vmnetForwards,proto3" json:"vmnet_forwards,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1055,6 +1064,13 @@ func (x *CreateMachineRequest) GetVmnetShared() bool {
 		return x.VmnetShared
 	}
 	return false
+}
+
+func (x *CreateMachineRequest) GetVmnetForwards() []string {
+	if x != nil {
+		return x.VmnetForwards
+	}
+	return nil
 }
 
 type CreateMachineResponse struct {
@@ -2887,13 +2903,14 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\bisolated\x18\v \x01(\bR\bisolated\x12\x16\n" +
 	"\x06system\x18\f \x01(\bR\x06system\x12'\n" +
 	"\x0fdefault_machine\x18\r \x01(\bR\x0edefaultMachine\x12=\n" +
-	"\x05vmnet\x18\x0e \x01(\v2'.mach.control.v1alpha1.VmnetReservationR\x05vmnet\"~\n" +
+	"\x05vmnet\x18\x0e \x01(\v2'.mach.control.v1alpha1.VmnetReservationR\x05vmnet\"\x9a\x01\n" +
 	"\x10VmnetReservation\x12\x16\n" +
 	"\x06subnet\x18\x01 \x01(\tR\x06subnet\x12\x19\n" +
 	"\bguest_ip\x18\x02 \x01(\tR\aguestIp\x12\x1f\n" +
 	"\vmac_address\x18\x03 \x01(\tR\n" +
 	"macAddress\x12\x16\n" +
-	"\x06shared\x18\x04 \x01(\bR\x06shared\"<\n" +
+	"\x06shared\x18\x04 \x01(\bR\x06shared\x12\x1a\n" +
+	"\bforwards\x18\x05 \x03(\tR\bforwards\"<\n" +
 	"\x13ListMachinesRequest\x12%\n" +
 	"\x0einclude_system\x18\x01 \x01(\bR\rincludeSystem\"R\n" +
 	"\x14ListMachinesResponse\x12:\n" +
@@ -2902,7 +2919,7 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
 	"\x0finclude_network\x18\x02 \x01(\bR\x0eincludeNetwork\"N\n" +
 	"\x12GetMachineResponse\x128\n" +
-	"\amachine\x18\x01 \x01(\v2\x1e.mach.control.v1alpha1.MachineR\amachine\"\xf3\x02\n" +
+	"\amachine\x18\x01 \x01(\v2\x1e.mach.control.v1alpha1.MachineR\amachine\"\x9a\x03\n" +
 	"\x14CreateMachineRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x12\n" +
@@ -2917,7 +2934,8 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x0evmnet_guest_ip\x18\n" +
 	" \x01(\tR\fvmnetGuestIp\x12%\n" +
 	"\x0eensure_default\x18\v \x01(\bR\rensureDefault\x12!\n" +
-	"\fvmnet_shared\x18\f \x01(\bR\vvmnetShared\"W\n" +
+	"\fvmnet_shared\x18\f \x01(\bR\vvmnetShared\x12%\n" +
+	"\x0evmnet_forwards\x18\r \x03(\tR\rvmnetForwards\"W\n" +
 	"\x15CreateMachineResponse\x12>\n" +
 	"\toperation\x18\x01 \x01(\v2 .mach.control.v1alpha1.OperationR\toperation\")\n" +
 	"\x13StartMachineRequest\x12\x12\n" +

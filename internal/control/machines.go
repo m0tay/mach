@@ -74,6 +74,13 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 			return nil, status.Error(codes.AlreadyExists, "machine already exists")
 		}
 	}
+	forwards := req.GetVmnetForwards()
+	if len(forwards) != 0 && !req.GetVmnetShared() {
+		return nil, status.Error(codes.InvalidArgument, "vmnet forwarding requires shared mode")
+	}
+	if err := worker.ValidatePortForwards(forwards); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
 	source := req.GetImage()
 	var agent []byte
 	managedImage := source == "" && s.managedVMCreation()
@@ -138,6 +145,9 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 			config := subnet + "\n" + req.GetVmnetGuestIp() + "\n"
 			if req.GetVmnetShared() {
 				config += "shared\n"
+				for _, rule := range forwards {
+					config += rule + "\n"
+				}
 			}
 			if err := os.WriteFile(filepath.Join(directory, managedNetworkFile), []byte(config), 0o600); err != nil {
 				return nil, status.Error(codes.Internal, err.Error())

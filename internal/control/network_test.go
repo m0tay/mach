@@ -40,11 +40,12 @@ func TestInspectOptionalVMNetReservation(t *testing.T) {
 		network.GetMacAddress() == "" || network.GetShared() || after.GetMachine().GetIpAddress() != "" {
 		t.Fatalf("inspect reservation: %v, %v", after, err)
 	}
-	if err := os.WriteFile(filepath.Join(directory, managedNetworkFile), []byte("192.168.75.0/24\n192.168.75.28\nshared\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, managedNetworkFile), []byte("192.168.75.0/24\n192.168.75.28\nshared\n18080:8080/tcp\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	shared, err := s.GetMachine(t.Context(), request)
-	if err != nil || !shared.GetMachine().GetVmnet().GetShared() || shared.GetMachine().GetVmnet().GetMacAddress() != network.GetMacAddress() {
+	if err != nil || !shared.GetMachine().GetVmnet().GetShared() || shared.GetMachine().GetVmnet().GetMacAddress() != network.GetMacAddress() ||
+		len(shared.GetMachine().GetVmnet().GetForwards()) != 1 || shared.GetMachine().GetVmnet().GetForwards()[0] != "18080:8080/tcp" {
 		t.Fatalf("inspect shared reservation: %v, %v", shared, err)
 	}
 	if err := os.WriteFile(filepath.Join(directory, managedNetworkFile), []byte("malformed"), 0o600); err != nil {

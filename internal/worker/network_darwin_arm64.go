@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"syscall"
 
 	"github.com/ebitengine/purego"
 )
@@ -55,6 +56,16 @@ func attachNetwork(native objcRuntime, config objcID, options networkOptions) er
 	}
 	if status := reserveDHCP(netConfig, &options.mac, &options.reservation); status != vmnetSuccess {
 		return fmt.Errorf("reserve vmnet DHCP address: status %d", status)
+	}
+	if len(options.forwards) != 0 {
+		var addForward func(vmnetConfig, uint8, uint8, uint16, uint16, *[4]byte) uint32
+		purego.RegisterLibFunc(&addForward, vmnet, "vmnet_network_configuration_add_port_forwarding_rule")
+		for _, rule := range options.forwards {
+			status := addForward(netConfig, rule.protocol, syscall.AF_INET, rule.guestPort, rule.hostPort, &options.reservation)
+			if status != vmnetSuccess {
+				return fmt.Errorf("configure vmnet forwarding for external port %d (protocol %d): status %d", rule.hostPort, rule.protocol, status)
+			}
+		}
 	}
 	network := createNetwork(netConfig, &status)
 	if network == 0 {

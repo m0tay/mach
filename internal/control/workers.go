@@ -145,6 +145,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 			args = append(args, "--vmnet", reservation.GetSubnet(), reservation.GetGuestIp())
 			if reservation.GetShared() {
 				args = append(args, "--vmnet-shared")
+				args = append(args, reservation.GetForwards()...)
 			}
 		}
 	}

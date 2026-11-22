@@ -28,11 +28,27 @@ func TestManagedGuestMACStableAndLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 	restart, err := managedNetwork("192.168.75.0/24", "192.168.75.28", "fixture-a")
-	if err != nil || restart != first {
+	if err != nil || restart.mac != first.mac || restart.reservation != first.reservation || restart.subnet != first.subnet {
 		t.Fatalf("reservation changed on restart: %+v %v", restart, err)
 	}
 	second, err := managedNetwork("192.168.76.0/24", "192.168.76.28", "fixture-b")
 	if err != nil || second.mac == first.mac || first.mac[0]&3 != 2 {
 		t.Fatalf("expected distinct locally administered unicast MACs: %x %x, %v", first.mac, second.mac, err)
+	}
+}
+
+func TestParseNativePortForwards(t *testing.T) {
+	rules, err := parsePortForwards([]string{"18080:8080/tcp", "18080:53/udp"})
+	if err != nil || len(rules) != 2 || rules[0] != (portForward{protocol: 6, hostPort: 18080, guestPort: 8080}) ||
+		rules[1] != (portForward{protocol: 17, hostPort: 18080, guestPort: 53}) {
+		t.Fatalf("rule parsing: %+v, %v", rules, err)
+	}
+	for _, specs := range [][]string{
+		{"0:53/udp"}, {"70000:53/udp"}, {"8080:80"}, {"8080:80/sctp"},
+		{"8080:80/tcp", "8080:81/tcp"},
+	} {
+		if err := ValidatePortForwards(specs); err == nil {
+			t.Errorf("accepted invalid forwarding rules %q", specs)
+		}
 	}
 }

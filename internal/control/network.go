@@ -25,7 +25,7 @@ func readVMNetReservation(directory, id string) (*api.VmnetReservation, error) {
 		return nil, status.Error(codes.FailedPrecondition, "vmnet reservation requires a matching managed disk marker")
 	}
 	fields := strings.Fields(string(data))
-	shared := len(fields) == 3 && fields[2] == "shared"
+	shared := len(fields) >= 3 && fields[2] == "shared"
 	if len(fields) != 2 && !shared {
 		return nil, status.Error(codes.FailedPrecondition, "invalid managed vmnet configuration")
 	}
@@ -33,5 +33,12 @@ func readVMNetReservation(directory, id string) (*api.VmnetReservation, error) {
 	if err != nil {
 		return nil, status.Errorf(codes.FailedPrecondition, "invalid managed vmnet configuration: %v", err)
 	}
-	return &api.VmnetReservation{Subnet: fields[0], GuestIp: fields[1], MacAddress: mac, Shared: shared}, nil
+	reservation := &api.VmnetReservation{Subnet: fields[0], GuestIp: fields[1], MacAddress: mac, Shared: shared}
+	if shared {
+		reservation.Forwards = fields[3:]
+		if err := worker.ValidatePortForwards(reservation.Forwards); err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "invalid managed vmnet configuration: %v", err)
+		}
+	}
+	return reservation, nil
 }
