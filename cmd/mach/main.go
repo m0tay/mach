@@ -37,7 +37,7 @@ const (
 
 func init() {
 	// VZVirtualMachine's default dispatch queue is the native main queue.
-	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve", "worker-network-check", "worker-ephemeral-check", "worker-ephemeral-serve"}, os.Args[1]) {
+	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve", "worker-agent-serve-managed", "worker-network-check", "worker-ephemeral-check", "worker-ephemeral-serve"}, os.Args[1]) {
 		runtime.LockOSThread()
 	}
 }
@@ -104,14 +104,14 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 			fmt.Fprintln(stdout, "VM worker started and stopped with a host-only vmnet attachment")
 			return 0
 		}
-		if len(args) == 5 && args[0] == "worker-agent-serve" {
+		if len(args) == 5 && (args[0] == "worker-agent-serve" || args[0] == "worker-agent-serve-managed") {
 			root, err := stateRoot()
 			if err == nil {
 				var listener net.Listener
 				listener, err = control.ListenGuest(root, args[4])
 				if err == nil {
 					defer listener.Close()
-					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4])
+					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], args[0] == "worker-agent-serve-managed")
 				}
 			}
 			if err != nil {
@@ -248,6 +248,8 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 	timeout := control.RequestTimeout
 	switch adminArgs.command {
+	case "vm create":
+		timeout = 15 * time.Minute
 	case "container start", "container stop":
 		timeout = 90 * time.Second
 	case "vm stop":

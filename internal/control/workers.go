@@ -113,7 +113,17 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	defer log.Close()
-	cmd := exec.Command(executable, "worker-agent-serve", disk,
+	workerCommand := "worker-agent-serve"
+	marker, err := os.ReadFile(filepath.Join(directory, managedDiskMarker))
+	if err == nil {
+		if string(marker) != id || disk != filepath.Join(root, "machines", machine.GetName(), "disk.raw") {
+			return nil, status.Error(codes.FailedPrecondition, "managed disk must match its machine directory and agent identity")
+		}
+		workerCommand = "worker-agent-serve-managed"
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, status.Errorf(codes.FailedPrecondition, "inspect managed disk: %v", err)
+	}
+	cmd := exec.Command(executable, workerCommand, disk,
 		strconv.FormatUint(uint64(machine.GetCpus()), 10), strconv.FormatUint(machine.GetMemoryMib(), 10), id)
 	cmd.Args[0] = "machd"
 	cmd.Env = append(os.Environ(), "MACH_HOME="+s.root)

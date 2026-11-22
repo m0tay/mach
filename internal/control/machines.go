@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -62,6 +63,13 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 		}
 	}
 	source := req.GetImage()
+	var agent []byte
+	if source == "" && s.fixtureWorkers && runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+		agent, err = bundledGuestAgent()
+		if err != nil {
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
+	}
 	if source == "" {
 		source, err = ensurePreparedImage(ctx, s.root, req.GetDistro())
 		if err != nil {
@@ -96,6 +104,11 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 			_ = os.RemoveAll(directory)
 		}
 	}()
+	if agent != nil {
+		if err := createAgentSeed(ctx, directory, id, name, agent); err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+	}
 	disk := filepath.Join(directory, "disk.raw")
 	if err := cloneOrCopy(source, disk); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
