@@ -156,7 +156,7 @@ Build the static Linux arm64 agent with `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 g
 
 ### Newly created Go fixtures
 
-Run `just test-go-live` on Apple Silicon macOS 26+ to check Debian and Ubuntu first boot, guest identity, VirtioFS mount and isolation, exit-code propagation, disk persistence across restarts, and disposable disk cleanup. The suite signs a staged binary in a private scratch directory and prints the path to retained state and logs if it fails.
+Run `just test-go-live` on Apple Silicon macOS 26+ to check Debian and Ubuntu first boot, guest identity, VirtioFS mount and isolation, exit-code propagation, disk persistence across restarts, controller crash recovery, and disposable disk cleanup. The crash check kills only the test-owned controller, then checks for a new guest kernel boot ID and the original file contents. The suite signs a staged binary in a private scratch directory and prints the path to retained state and logs if it fails.
 
 On Apple Silicon macOS, build the staged host binary and static Linux arm64 agent into the same scratch directory as `machd` and `mach-agent`. Sign `machd` using the worker instructions above and create `machctl` and `mach` symlinks beside it. Start `machd --fixture-workers` with a fresh, short `MACH_HOME` path. Leave the Rust state root and installed binaries out of this run.
 

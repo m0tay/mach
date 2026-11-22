@@ -46,16 +46,44 @@ ln -s machd "$scratch/mach"
 ctl="$scratch/machctl"
 portal="$scratch/mach"
 
-"$scratch/machd" --fixture-workers >"$scratch/controller.log" 2>&1 &
-controller_pid=$!
-for ((attempt = 0; attempt < 100; attempt++)); do
-    if [[ -S $MACH_HOME/run/machd.sock ]]; then
-        break
-    fi
-    kill -0 "$controller_pid"
-    sleep 0.1
-done
-"$ctl" system status
+start_controller() {
+    local attempt
+    "$scratch/machd" --fixture-workers >>"$scratch/controller.log" 2>&1 &
+    controller_pid=$!
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        if [[ -S $MACH_HOME/run/machd.sock ]]; then
+            "$ctl" system status
+            return
+        fi
+        kill -0 "$controller_pid"
+        sleep 0.1
+    done
+    echo "Timed out waiting for the fixture controller" >&2
+    return 1
+}
+start_controller
+
+recover_controller() {
+    local machine=$1 attempt code
+    kill -KILL "$controller_pid"
+    wait "$controller_pid" || true
+    controller_pid=
+    start_controller
+    for ((attempt = 0; attempt < 120; attempt++)); do
+        code=0
+        "$ctl" vm start "$machine" >"$scratch/recovery.log" 2>&1 || code=$?
+        if [[ $code -eq 0 ]]; then
+            return
+        fi
+        if [[ $code -ne 4 ]] || ! grep -Fq 'a worker still holds the VM disk lease' "$scratch/recovery.log"; then
+            cat "$scratch/recovery.log" >&2
+            return 1
+        fi
+        sleep 0.25
+    done
+    echo "Previous VM worker did not release the disk lease" >&2
+    return 1
+}
 
 expect() {
     local expected=$1 actual
@@ -96,6 +124,17 @@ for distro in debian ubuntu; do
     printf '%s\n' "$machine" | "${guest[@]}" sh -c 'cat > mach-live-token'
     "$ctl" vm restart "$machine"
     expect "$machine" "${guest[@]}" cat mach-live-token
+    if [[ $distro == ubuntu ]]; then
+        echo "Testing controller crash recovery"
+        old_boot=$("${guest[@]}" cat /proc/sys/kernel/random/boot_id)
+        recover_controller "$machine"
+        new_boot=$("${guest[@]}" cat /proc/sys/kernel/random/boot_id)
+        if [[ -z $new_boot || $new_boot == "$old_boot" ]]; then
+            echo "Expected a fresh guest kernel after controller crash" >&2
+            exit 1
+        fi
+        expect "$machine" "${guest[@]}" cat mach-live-token
+    fi
     "$ctl" vm stop "$machine"
     "$ctl" vm logs "$machine" >"$scratch/$machine.log"
     "$ctl" vm rm "$machine"
