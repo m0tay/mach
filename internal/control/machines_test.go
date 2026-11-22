@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -123,5 +124,46 @@ func TestCreatePreservesLegacyJSONConfiguration(t *testing.T) {
 	restored, err := os.ReadFile(configPath)
 	if err != nil || string(restored) != string(data) {
 		t.Fatalf("migration or rollback changed legacy JSON: %s, %v", restored, err)
+	}
+}
+
+func TestMachineLifecycleUsesConfiguredDirectory(t *testing.T) {
+	root := t.TempDir()
+	machinesDir := filepath.Join(root, "custom-machines")
+	config := fmt.Sprintf("machines_dir: %q\n", machinesDir)
+	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	image := filepath.Join(root, "prepared.raw")
+	if err := os.WriteFile(image, make([]byte, 512), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{root: root}
+	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Name: "custom", Image: image}); err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(machinesDir, "custom")
+	resolved, err := s.GetMachine(t.Context(), &api.GetMachineRequest{})
+	if err != nil || resolved.GetMachine().GetName() != "custom" {
+		t.Fatalf("resolve default VM: %v, %v", resolved, err)
+	}
+	if _, err := os.Stat(filepath.Join(directory, "disk.raw")); err != nil {
+		t.Fatalf("locate created disk: %v", err)
+	}
+	alias := filepath.Join(machinesDir, "alias")
+	if err := os.Symlink(directory, alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteMachine(t.Context(), &api.DeleteMachineRequest{Name: "custom"}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("delete through alias: %v", err)
+	}
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteMachine(t.Context(), &api.DeleteMachineRequest{Name: "custom"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(directory); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("machine directory still exists: %v", err)
 	}
 }

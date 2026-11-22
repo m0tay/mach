@@ -89,7 +89,7 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	directory := filepath.Join(s.root, "machines", name)
+	directory := filepath.Join(state.Config.MachinesDir, name)
 	if err := os.MkdirAll(filepath.Dir(directory), 0o700); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -185,9 +185,13 @@ func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineReques
 	if s.workers.state(target.ID) != "unknown" {
 		return nil, status.Error(codes.FailedPrecondition, "stop the controller-owned worker before deleting the machine")
 	}
-	root, err := filepath.EvalSymlinks(filepath.Join(s.root, "machines"))
+	root, err := filepath.EvalSymlinks(state.Config.MachinesDir)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	info, err := os.Lstat(target.Directory)
+	if err != nil || !info.IsDir() {
+		return nil, status.Error(codes.FailedPrecondition, "machine directory must be a real directory")
 	}
 	directory, err := filepath.EvalSymlinks(target.Directory)
 	if err != nil || filepath.Dir(directory) != root {
