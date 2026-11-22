@@ -137,7 +137,30 @@ Record Rust baselines before replacing it. Targets are acceptance criteria, not 
 9. Implement ephemeral full VMs, menu integration, crash recovery, and cleanup.
 10. Pass all acceptance gates, cut packaging to Go, remove Rust, and release as Mach v0.16.0.
 
-Commit completed phases separately. Only the coordinator runs signed installs, live suites, final migration, version synchronization, release, and push operations.
+### Parallel execution
+
+The coordinator should delegate up to three non-overlapping workstreams in separate Git worktrees. Give each agent the same integration commit, its owned paths and interfaces, and the checks it must run. Agents return a commit, test results, and any platform assumptions or unresolved integration points.
+
+| Owner | Workstream | Integration boundary |
+| --- | --- | --- |
+| Agent 1 | Native VM workers, vmnet, and SSH bootstrap for cloned legacy guests | Worker and guest packages. Agree on endpoint and identity contracts with the coordinator. |
+| Agent 2 | Apple container DNS and legacy Docker/K3s lifecycle, context handoff, and preservation tests | Apple container and engine-specific code and fixtures. Use the agreed VM and relay contracts. |
+| Agent 3 | AppKit menu worker and CLI acceptance gaps | Menu and CLI code. Use the controller API for VM and engine state. |
+| Coordinator | Shared protobuf and generated bindings, controller integration, migration gates, and benchmarks | Assign shared files before work starts. Integrate interface changes first and publish the updated commit for dependent agents. |
+
+Agents can run focused tests and cross-builds in their own worktrees. The coordinator owns signed installs, live suites, final migration, version synchronization, release, and push operations. Keep phase commits separate. Feed Mac failures back to the owning agent while other agents continue work that does not depend on the failure.
+
+### First signed run on macOS
+
+Run one command from a dedicated checkout at the commit under test:
+
+```sh
+just test-go-live-isolated
+```
+
+Use a standard macOS account. The recipe builds and ad-hoc signs binaries in a fresh private directory under `/tmp`, points those binaries at their own `MACH_HOME`, and runs Debian and Ubuntu as isolated fixtures. It disables Rosetta and skips configured vmnet forwarding checks. This first run can download the cloud images into its private cache. It verifies guest identity, command execution, file transfer, persistence, and crash recovery. The intentional crash targets only the controller started by the script. The script removes its temporary directory after success and prints its location for diagnosis after failure.
+
+For this first pass, the coordinator's host scope is that one recipe, inspection of its checkout and scratch logs, and diagnosis of its own processes. Keep the installed Rust binaries, default `~/.mach`, host services, launchd jobs, Docker/K3s contexts, and resolver settings outside that scope. The recipe needs no `sudo` or `just install`. Review the command and exit status after the run. Run full host sharing, vmnet, engine, and migration checks as separately scoped passes using the fixtures below. Keep the Rust release in place until all acceptance gates pass.
 
 ## Staged controller and migration checkpoint
 

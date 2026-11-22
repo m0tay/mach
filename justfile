@@ -47,6 +47,10 @@ test-live:
 test-go-live:
     ./tests/test_go_vm.sh
 
+# Run the first signed Go VM pass with no /Users share, Rosetta, or vmnet probes.
+test-go-live-isolated:
+    MACH_GO_ISOLATED_ONLY=1 ./tests/test_go_vm.sh
+
 # Verify Go migration and rollback on a cloned Rust VM disk.
 test-go-migration machine-directory:
     ./tests/test_go_migration.sh "$1"

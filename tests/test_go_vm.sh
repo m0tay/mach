@@ -14,6 +14,7 @@ fi
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d /tmp/mach-go-vm.XXXXXX)
 controller_pid=
+isolated_only=${MACH_GO_ISOLATED_ONLY:-0}
 cleanup() {
     local result=$?
     trap - EXIT
@@ -65,6 +66,9 @@ start_controller() {
     return 1
 }
 start_controller
+if [[ $isolated_only == 1 ]]; then
+    "$ctl" config set rosetta false >/dev/null
+fi
 
 recover_controller() {
     local machine=$1 attempt code
@@ -105,7 +109,7 @@ for distro in debian ubuntu; do
     machine="go-live-$distro"
     echo "Testing $machine"
     options=()
-    if [[ $distro == ubuntu ]]; then
+    if [[ $isolated_only == 1 || $distro == ubuntu ]]; then
         options+=(--isolated)
     fi
     # Bash 3.2 treats an empty array as unset with nounset.
@@ -114,7 +118,7 @@ for distro in debian ubuntu; do
     expect "$host_user" "${guest[@]}" id -un
     expect "$host_uid" "${guest[@]}" id -u
     expect "$host_gid" "${guest[@]}" id -g
-    if [[ $distro == debian ]]; then
+    if [[ $isolated_only != 1 && $distro == debian ]]; then
         "${guest[@]}" mountpoint -q /Users
     else
         mount_status=0
@@ -199,7 +203,7 @@ run_vmnet_checks() {
     "$ctl" vm rm "$machine"
 }
 
-if [[ -n ${MACH_VMNET_SUBNET:-}${MACH_VMNET_GUEST_IP:-}${MACH_VMNET_TCP_PORT:-}${MACH_VMNET_UDP_PORT:-} ]]; then
+if [[ $isolated_only != 1 && -n ${MACH_VMNET_SUBNET:-}${MACH_VMNET_GUEST_IP:-}${MACH_VMNET_TCP_PORT:-}${MACH_VMNET_UDP_PORT:-} ]]; then
     : "${MACH_VMNET_SUBNET:?Set a test-owned vmnet subnet}" \
       "${MACH_VMNET_GUEST_IP:?Set the test guest IPv4 address}" \
       "${MACH_VMNET_TCP_PORT:?Set an unused outside TCP port}" \
