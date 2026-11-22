@@ -25,11 +25,16 @@ type K3sConfig struct {
 }
 
 type Config struct {
-	Docker         DockerConfig `json:"docker" yaml:"docker"`
-	K3s            K3sConfig    `json:"k8s" yaml:"k8s"`
-	DataDir        string       `json:"data_dir" yaml:"data_dir"`
-	DefaultMachine string       `json:"default_machine" yaml:"default_machine"`
-	MachinesDir    string       `json:"machines_dir" yaml:"machines_dir"`
+	DefaultCPUs      uint32       `json:"default_cpus" yaml:"default_cpus"`
+	DefaultMemoryMiB uint64       `json:"default_memory_mib" yaml:"default_memory_mib"`
+	DefaultMemoryMB  uint64       `json:"default_memory_mb" yaml:"default_memory_mb"`
+	DefaultDiskGiB   uint64       `json:"default_disk_gib" yaml:"default_disk_gib"`
+	DefaultDiskGB    uint64       `json:"default_disk_gb" yaml:"default_disk_gb"`
+	Docker           DockerConfig `json:"docker" yaml:"docker"`
+	K3s              K3sConfig    `json:"k8s" yaml:"k8s"`
+	DataDir          string       `json:"data_dir" yaml:"data_dir"`
+	DefaultMachine   string       `json:"default_machine" yaml:"default_machine"`
+	MachinesDir      string       `json:"machines_dir" yaml:"machines_dir"`
 }
 
 type MachineConfig struct {

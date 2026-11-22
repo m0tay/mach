@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -30,12 +31,16 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
-	if req.GetDiskGib() > math.MaxInt64>>30 {
-		return nil, status.Error(codes.InvalidArgument, "disk size exceeds the maximum raw file size")
-	}
 	state, err := legacy.Load(s.root)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	cpus, memory, diskGiB := machineResources(req, state.Config)
+	if diskGiB > math.MaxInt64>>30 {
+		return nil, status.Error(codes.InvalidArgument, "disk size exceeds the maximum raw file size")
+	}
+	if memory > math.MaxUint64>>20 {
+		return nil, status.Error(codes.InvalidArgument, "memory MiB exceeds the maximum byte count")
 	}
 	if req.GetEnsureDefault() && state.Config.DefaultMachine != "" {
 		return &api.CreateMachineResponse{Operation: &api.Operation{
@@ -115,6 +120,14 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
+	const gib = int64(1 << 30)
+	minimumGiB := uint64((info.Size()-1)/gib) + 1
+	if req.GetDiskGib() != 0 && int64(diskGiB)*gib < info.Size() {
+		return nil, status.Error(codes.InvalidArgument, "requested disk size is smaller than the prepared image")
+	}
+	// A configured default may be smaller than a newer image. Keep the full image.
+	expandDisk := diskGiB >= minimumGiB
+	diskGiB = max(diskGiB, minimumGiB)
 	id, err := randomID()
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
@@ -161,26 +174,10 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	if err := cloneOrCopy(source, disk); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	if req.GetDiskGib() != 0 {
-		requested := int64(req.GetDiskGib()) << 30
-		if requested < info.Size() {
-			return nil, status.Error(codes.InvalidArgument, "requested disk size is smaller than the prepared image")
-		}
-		if err := os.Truncate(disk, requested); err != nil {
+	if expandDisk {
+		if err := os.Truncate(disk, int64(diskGiB)*gib); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
-	}
-	cpus := req.GetCpus()
-	if cpus == 0 {
-		cpus = 2
-	}
-	memory := req.GetMemoryMib()
-	if memory == 0 {
-		memory = 2048
-	}
-	diskGiB := req.GetDiskGib()
-	if diskGiB == 0 {
-		diskGiB = uint64((info.Size() + (1 << 30) - 1) >> 30)
 	}
 	machine := legacy.Machine{
 		ID: id, Directory: directory, CreatedAt: time.Now().UTC(), State: legacy.RecordedState{Name: "stopped"},
@@ -201,6 +198,16 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	}
 	committed = true
 	return &api.CreateMachineResponse{Operation: &api.Operation{Resource: name, State: "stopped"}}, nil
+}
+
+func machineResources(req *api.CreateMachineRequest, config legacy.Config) (uint32, uint64, uint64) {
+	cpus := cmp.Or(req.GetCpus(), config.DefaultCPUs, 2)
+	memory := cmp.Or(req.GetMemoryMib(), config.DefaultMemoryMiB, config.DefaultMemoryMB, 2048)
+	disk := cmp.Or(req.GetDiskGib(), config.DefaultDiskGiB, config.DefaultDiskGB)
+	if disk == 0 && req.GetImage() == "" {
+		disk = 20
+	}
+	return cpus, memory, disk
 }
 
 func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineRequest) (*api.DeleteMachineResponse, error) {

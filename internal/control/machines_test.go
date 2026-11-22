@@ -143,7 +143,7 @@ func TestCreatePreservesLegacyJSONConfiguration(t *testing.T) {
 func TestMachineLifecycleUsesConfiguredDirectory(t *testing.T) {
 	root := t.TempDir()
 	machinesDir := filepath.Join(root, "custom-machines")
-	config := fmt.Sprintf("machines_dir: %q\n", machinesDir)
+	config := fmt.Sprintf("machines_dir: %q\ndefault_cpus: 4\ndefault_memory_mb: 3072\ndefault_memory_mib: 4096\ndefault_disk_gb: 2\n", machinesDir)
 	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +160,12 @@ func TestMachineLifecycleUsesConfiguredDirectory(t *testing.T) {
 	if err != nil || resolved.GetMachine().GetName() != "custom" {
 		t.Fatalf("resolve default VM: %v, %v", resolved, err)
 	}
-	if _, err := os.Stat(filepath.Join(directory, "disk.raw")); err != nil {
-		t.Fatalf("locate created disk: %v", err)
+	machine := resolved.GetMachine()
+	if machine.GetCpus() != 4 || machine.GetMemoryMib() != 4096 || machine.GetDiskGib() != 2 {
+		t.Fatalf("VM did not inherit preferred resource defaults: %v", machine)
+	}
+	if info, err := os.Stat(filepath.Join(directory, "disk.raw")); err != nil || info.Size() != 2<<30 {
+		t.Fatalf("created disk size: %v, %v", info, err)
 	}
 	alias := filepath.Join(machinesDir, "alias")
 	if err := os.Symlink(directory, alias); err != nil {
