@@ -44,7 +44,9 @@ func TestAgentUserData(t *testing.T) {
 		t.Fatalf("invalid agent payload: %+v, %v", binary, err)
 	}
 	if !strings.Contains(service.Content, "ExecStart=/usr/local/bin/mach-agent --machine-id fixture-123 --user alice") ||
-		strings.Contains(service.Content, "DefaultDependencies=no") ||
+		!strings.Contains(service.Content, "DefaultDependencies=no") ||
+		!strings.Contains(service.Content, "Conflicts=shutdown.target") ||
+		!strings.Contains(service.Content, "Before=shutdown.target") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "systemctl enable --now mach-agent.service") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "marker=/var/lib/mach/agent-provisioned") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), `touch "$marker"`) ||

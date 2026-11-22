@@ -34,7 +34,10 @@ Type=virtiofs
 
 const guestAgentService = `[Unit]
 Description=Mach guest agent
+DefaultDependencies=no
 After=local-fs.target systemd-binfmt.service
+Conflicts=shutdown.target
+Before=shutdown.target
 %s
 [Service]
 ExecStartPre=-/usr/local/libexec/mach-enable-rosetta
