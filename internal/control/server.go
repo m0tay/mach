@@ -48,11 +48,6 @@ func ServeFixtureWorkers(ctx context.Context, root string) error {
 }
 
 func serve(ctx context.Context, root string, fixtureWorkers bool) error {
-	if fixtureWorkers {
-		if err := removeEmptyEphemeralScratch(root); err != nil {
-			return err
-		}
-	}
 	path := SocketPath(root)
 	listener, err := activatedListener(path)
 	if err == nil && listener == nil {
@@ -62,6 +57,11 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 		return err
 	}
 	defer listener.Close()
+	if fixtureWorkers {
+		if err := recoverEphemeralScratch(root); err != nil {
+			return err
+		}
+	}
 
 	rpc := grpc.NewServer(grpc.MaxRecvMsgSize(maxMessageSize), grpc.MaxSendMsgSize(maxMessageSize),
 		grpc.UnaryInterceptor(requireDeadline))

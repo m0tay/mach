@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
+	"golang.org/x/sys/unix"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -96,7 +98,11 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 	if err != nil {
 		return nil, nil, status.Error(codes.Internal, err.Error())
 	}
-	cleanup = append(cleanup, func() error { return os.RemoveAll(scratch) })
+	lease, err := openEphemeralLease(scratch, true)
+	if err != nil {
+		return nil, nil, status.Error(codes.Internal, errors.Join(err, os.RemoveAll(scratch)).Error())
+	}
+	cleanup = append(cleanup, lease.Close, func() error { return os.RemoveAll(scratch) })
 	id := filepath.Base(scratch)
 	var seedPath string
 	if acquireImage {
@@ -136,6 +142,9 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 		args = append(args, seedPath)
 	}
 	cmd := exec.Command(executable, args...)
+	// The worker inherits the lease so recovery cannot delete a disk
+	// while an orphaned worker is still using it.
+	cmd.ExtraFiles = []*os.File{lease}
 	cmd.Args[0] = "machd"
 	cmd.Env = append(os.Environ(), "MACH_HOME="+s.root)
 	cmd.Stdout, cmd.Stderr = log, log
@@ -212,7 +221,34 @@ func prepareCloudTemplate(ctx context.Context, root, scratch, distro, id string)
 	return ephemeralTemplate{MachineID: id, CPUs: 2, MemoryMiB: 2048}, disk, nil
 }
 
-func removeEmptyEphemeralScratch(root string) error {
+const ephemeralLeaseName = ".worker-lease"
+
+func openEphemeralLease(directory string, create bool) (*os.File, error) {
+	flags := unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK
+	if create {
+		flags |= unix.O_CREAT | unix.O_EXCL
+	}
+	path := filepath.Join(directory, ephemeralLeaseName)
+	fd, err := unix.Open(path, flags, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), path)
+	info, err := file.Stat()
+	if err == nil && (!info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid())) {
+		err = errors.New("ephemeral lease is not a regular file owned by the current user")
+	}
+	if err == nil {
+		err = unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
+	}
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func recoverEphemeralScratch(root string) error {
 	entries, err := os.ReadDir(filepath.Join(root, "run"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -221,10 +257,29 @@ func removeEmptyEphemeralScratch(root string) error {
 		return err
 	}
 	for _, entry := range entries {
-		if entry.Type().IsDir() && strings.HasPrefix(entry.Name(), "ephemeral-") {
-			if err := os.Remove(filepath.Join(root, "run", entry.Name())); err != nil && !errors.Is(err, syscall.ENOTEMPTY) {
-				return err
+		if !entry.Type().IsDir() || !strings.HasPrefix(entry.Name(), "ephemeral-") {
+			continue
+		}
+		path := filepath.Join(root, "run", entry.Name())
+		lease, err := openEphemeralLease(path, false)
+		switch {
+		case errors.Is(err, unix.EWOULDBLOCK):
+			continue
+		case errors.Is(err, os.ErrNotExist):
+			// Pre-lease versions only permit recovery of empty scratch.
+			err = os.Remove(path)
+			if errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, os.ErrNotExist) {
+				continue
 			}
+		case err == nil:
+			err = removeStaleSocket(GuestSocketPath(root, entry.Name()))
+			if err == nil {
+				err = os.RemoveAll(path)
+			}
+			err = errors.Join(err, lease.Close())
+		}
+		if err != nil {
+			return fmt.Errorf("recover ephemeral scratch %s: %w", path, err)
 		}
 	}
 	return nil
