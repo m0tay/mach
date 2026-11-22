@@ -43,6 +43,10 @@ test-cli:
 test-live:
     ./tests/test_real_deal.sh
 
+# Run staged Go VM smoke checks on Apple Silicon macOS.
+test-go-live:
+    ./tests/test_go_vm.sh
+
 # Build, sign, install, and package Mach locally.
 install:
     ./install.sh

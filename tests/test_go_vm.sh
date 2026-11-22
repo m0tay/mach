@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
+    echo "Go VM live tests require Apple Silicon macOS 26 or newer" >&2
+    exit 5
+fi
+version=$(sw_vers -productVersion)
+if (( ${version%%.*} < 26 || EUID == 0 )); then
+    echo "Run Go VM live tests as a standard user on macOS 26 or newer" >&2
+    exit 5
+fi
+
+cd "$(dirname "$0")/.."
+scratch=$(mktemp -d /tmp/mach-go-vm.XXXXXX)
+controller_pid=
+cleanup() {
+    local result=$?
+    trap - EXIT
+    if [[ -n $controller_pid ]]; then
+        kill -TERM "$controller_pid" 2>/dev/null || true
+        wait "$controller_pid" || result=1
+    fi
+    if [[ $result -eq 0 ]]; then
+        find "$scratch" -xdev -depth -delete
+    else
+        echo "Test state and logs retained at $scratch" >&2
+        if [[ -f $scratch/controller.log ]]; then
+            tail -n 30 "$scratch/controller.log" >&2 || true
+        fi
+    fi
+    exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+export MACH_HOME="$scratch/state"
+mkdir "$MACH_HOME"
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o "$scratch/machd" ./cmd/mach
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$scratch/mach-agent" ./cmd/mach-agent
+codesign --force --entitlements entitlements.plist --sign - "$scratch/machd"
+codesign --verify "$scratch/machd"
+ln -s machd "$scratch/machctl"
+ln -s machd "$scratch/mach"
+ctl="$scratch/machctl"
+portal="$scratch/mach"
+
+"$scratch/machd" --fixture-workers >"$scratch/controller.log" 2>&1 &
+controller_pid=$!
+for ((attempt = 0; attempt < 100; attempt++)); do
+    if [[ -S $MACH_HOME/run/machd.sock ]]; then
+        break
+    fi
+    kill -0 "$controller_pid"
+    sleep 0.1
+done
+"$ctl" system status
+
+expect() {
+    local expected=$1 actual
+    shift
+    actual=$("$@")
+    if [[ $actual != "$expected" ]]; then
+        printf 'Expected %q, got %q from %s\n' "$expected" "$actual" "$*" >&2
+        return 1
+    fi
+}
+
+host_user=$(id -un)
+host_uid=$(id -u)
+host_gid=$(id -g)
+for distro in debian ubuntu; do
+    machine="go-live-$distro"
+    echo "Testing $machine"
+    options=()
+    if [[ $distro == ubuntu ]]; then
+        options+=(--isolated)
+    fi
+    # Bash 3.2 treats an empty array as unset with nounset.
+    "$ctl" vm create "$distro" --name "$machine" ${options[@]+"${options[@]}"}
+    guest=("$portal" -m "$machine" -C "/home/$host_user")
+    expect "$host_user" "${guest[@]}" id -un
+    expect "$host_uid" "${guest[@]}" id -u
+    expect "$host_gid" "${guest[@]}" id -g
+    if [[ $distro == debian ]]; then
+        "${guest[@]}" mountpoint -q /Users
+    else
+        mount_status=0
+        "${guest[@]}" sh -c 'test -e /Users || exit 32; exec mountpoint -q /Users' || mount_status=$?
+        [[ $mount_status -eq 32 ]]
+    fi
+    guest_status=0
+    "${guest[@]}" sh -c 'exit 42' || guest_status=$?
+    expect 42 printf '%s' "$guest_status"
+    printf '%s\n' "$machine" | "${guest[@]}" sh -c 'cat > mach-live-token'
+    "$ctl" vm restart "$machine"
+    expect "$machine" "${guest[@]}" cat mach-live-token
+    "$ctl" vm stop "$machine"
+    "$ctl" vm logs "$machine" >"$scratch/$machine.log"
+    "$ctl" vm rm "$machine"
+done
