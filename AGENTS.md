@@ -39,7 +39,8 @@ Use the root `justfile`; its language-neutral recipe names are the stable human 
 | Version consistency | `just version-check` |
 | Go/protobuf checks | `just go-check` |
 | Nix flake checks | `just nix-check` |
-| Clone-mode Codex sandbox | `just agent-codex` |
+| Clone-mode Codex sandbox | `just agent-codex` or `just agent-codex sandbox` |
+| Codex directly on the host | `just agent-codex host` |
 | Clone-mode Claude sandbox | `just agent-claude` |
 
 ## Validation tiers

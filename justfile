@@ -86,7 +86,21 @@ agent agent:
     esac
     sbx run --clone --name "mach-$1" "$1" .
 
-agent-codex: (agent "codex")
+# Run Codex in the clone-mode sandbox by default, or directly on the host.
+agent-codex mode="sandbox":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "$1" in
+        sandbox) exec sbx run --clone --name mach-codex codex . ;;
+        host)
+            if [[ -n ${SANDBOX_NAME:-} || -d /run/sandbox/source ]]; then
+                echo "Run 'just agent-codex host' from a terminal on the host." >&2
+                exit 2
+            fi
+            exec codex
+            ;;
+        *) echo "Usage: just agent-codex [sandbox|host]" >&2; exit 2 ;;
+    esac
 
 agent-claude: (agent "claude")
 
