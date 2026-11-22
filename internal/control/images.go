@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,56 +48,64 @@ func ensurePreparedImage(ctx context.Context, root, distro string) (string, erro
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("cached image is invalid: %w", err)
 	}
-	temporary, err := os.CreateTemp(cache, ".image-*.raw")
-	if err != nil {
+	if err := downloadCloudImage(ctx, target, image); err != nil {
 		return "", err
+	}
+	return target, nil
+}
+
+func downloadCloudImage(ctx context.Context, target string, image cloudImage) error {
+	temporary, err := os.CreateTemp(filepath.Dir(target), ".image-*.raw")
+	if err != nil {
+		return err
 	}
 	temporaryPath := temporary.Name()
 	defer os.Remove(temporaryPath)
-	if err := temporary.Chmod(0o600); err != nil {
-		temporary.Close()
-		return "", err
-	}
+	defer temporary.Close()
 	flag := "-xJOf"
 	if image.Archive == "gz" {
 		flag = "-xzOf"
 	}
-	curl := exec.CommandContext(ctx, "/usr/bin/curl", "--fail", "--silent", "--show-error", "--location", image.URL)
+	curl := exec.CommandContext(ctx, "/usr/bin/curl", "--disable", "--fail", "--silent", "--show-error", "--location", image.URL)
 	tar := exec.CommandContext(ctx, "/usr/bin/tar", flag, "-", image.Member)
 	pipe, err := curl.StdoutPipe()
 	if err != nil {
-		temporary.Close()
-		return "", err
+		return err
 	}
 	var curlError, tarError strings.Builder
 	curl.Stderr = &curlError
 	tar.Stdin, tar.Stdout, tar.Stderr = pipe, temporary, &tarError
 	if err := curl.Start(); err != nil {
-		temporary.Close()
-		return "", err
+		return err
 	}
 	if err := tar.Start(); err != nil {
 		_ = curl.Process.Kill()
 		_ = curl.Wait()
-		temporary.Close()
-		return "", err
+		return err
 	}
 	tarWait := tar.Wait()
+	var drainErr error
+	if tarWait == nil {
+		// tar may exit after the archive end marker while curl still has
+		// bytes to deliver. Drain the pipe before checking the HTTP result.
+		_, drainErr = io.Copy(io.Discard, pipe)
+	} else {
+		_ = curl.Process.Kill()
+	}
 	curlWait := curl.Wait()
-	if err := errors.Join(tarWait, curlWait); err != nil {
-		temporary.Close()
-		return "", fmt.Errorf("download/extract cloud image: %w: %s %s", err, strings.TrimSpace(curlError.String()), strings.TrimSpace(tarError.String()))
+	if err := errors.Join(tarWait, drainErr, curlWait); err != nil {
+		return fmt.Errorf("download/extract cloud image: %w: %s %s", err, strings.TrimSpace(curlError.String()), strings.TrimSpace(tarError.String()))
 	}
 	if err := errors.Join(temporary.Sync(), temporary.Close()); err != nil {
-		return "", err
+		return err
 	}
 	if err := validateRawImage(temporaryPath); err != nil {
-		return "", fmt.Errorf("downloaded image is invalid: %w", err)
+		return fmt.Errorf("downloaded image is invalid: %w", err)
 	}
 	if err := os.Rename(temporaryPath, target); err != nil {
-		return "", err
+		return err
 	}
-	return target, nil
+	return nil
 }
 
 func validateRawImage(path string) error {
@@ -106,6 +115,18 @@ func validateRawImage(path string) error {
 	}
 	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size()%512 != 0 {
 		return errors.New("raw image must be a nonempty 512-byte-aligned regular file")
+	}
+	image, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer image.Close()
+	var magic [4]byte
+	if _, err := io.ReadFull(image, magic[:]); err != nil {
+		return err
+	}
+	if magic == [4]byte{'Q', 'F', 'I', 0xfb} {
+		return errors.New("QCOW2 image must be converted to raw")
 	}
 	return nil
 }

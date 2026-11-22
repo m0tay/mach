@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,6 +30,9 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	defer s.metadataMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
+	}
+	if req.GetDiskGib() > math.MaxInt64>>30 {
+		return nil, status.Error(codes.InvalidArgument, "disk size exceeds the maximum raw file size")
 	}
 	state, err := legacy.Load(s.root)
 	if err != nil {
@@ -90,9 +94,12 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
+	if err := validateRawImage(source); err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid prepared image: %v", err)
+	}
 	info, err := os.Stat(source)
-	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size()%512 != 0 {
-		return nil, status.Error(codes.InvalidArgument, "prepared image must be a nonempty 512-byte-aligned regular file")
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	id, err := randomID()
 	if err != nil {
