@@ -55,8 +55,10 @@ start_controller() {
     "$scratch/machd" --fixture-workers >>"$scratch/controller.log" 2>&1 &
     controller_pid=$!
     for ((attempt = 0; attempt < 100; attempt++)); do
-        if [[ -S $MACH_HOME/run/machd.sock ]]; then
-            "$ctl" system status
+        # A deliberately killed controller can leave its socket pathname
+        # behind briefly. Readiness requires a successful RPC, not just the
+        # presence of that stale filesystem entry.
+        if [[ -S $MACH_HOME/run/machd.sock ]] && "$ctl" system status >/dev/null 2>&1; then
             return
         fi
         kill -0 "$controller_pid"
