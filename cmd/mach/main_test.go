@@ -94,6 +94,10 @@ func TestReadOnlyController(t *testing.T) {
 	}{
 		{"network status", 0, "No Go fixture vmnet reservations configured", ""},
 		{"network status --json", 0, `{"machines":[]}`, ""},
+		{"config get default_memory_mib", 0, "3072", ""},
+		{"config list --json", 0, `"key":"default_disk_gib"`, ""},
+		{"config get missing", exitNotFound, "not found", ""},
+		{"config set default_disk_gib 0", exitUsage, "must be an integer", ""},
 		{"system logs", 0, "controller.started", ""},
 		{"system logs --json", 0, `"kind":"controller.started"`, ""},
 		{"system status --json", 0, `"state":"ready"`, ""},

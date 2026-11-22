@@ -328,13 +328,17 @@ func cloneOrCopy(source, target string) error {
 }
 
 func patchConfigDefault(root, name string) error {
+	return patchConfig(root, "default_machine", name)
+}
+
+func patchConfig(root, key string, value any) error {
 	path := filepath.Join(root, "config.yaml")
 	data, mode, err := readRegular(path)
 	if errors.Is(err, os.ErrNotExist) {
 		jsonPath := filepath.Join(root, "config.json")
 		legacyData, legacyMode, legacyErr := readRegular(jsonPath)
 		if legacyErr == nil {
-			return patchJSONDefault(jsonPath, legacyData, legacyMode.Perm(), name)
+			return patchJSONConfig(jsonPath, legacyData, legacyMode.Perm(), key, value)
 		}
 		if !errors.Is(legacyErr, os.ErrNotExist) {
 			return legacyErr
@@ -348,7 +352,15 @@ func patchConfigDefault(root, name string) error {
 	if err != nil {
 		return err
 	}
-	setConfigValue(document.Content[0], "default_machine", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name})
+	var node yaml.Node
+	if err := node.Encode(value); err != nil {
+		return err
+	}
+	mapping := document.Content[0]
+	if key == "default_disk_gib" && configValue(mapping, key) == nil && configValue(mapping, "default_disk_gb") != nil {
+		key = "default_disk_gb"
+	}
+	setConfigValue(mapping, key, &node)
 	encoded, err := yaml.Marshal(document)
 	if err != nil {
 		return err
@@ -356,7 +368,7 @@ func patchConfigDefault(root, name string) error {
 	return writeAtomic(path, encoded, mode.Perm())
 }
 
-func patchJSONDefault(path string, data []byte, mode os.FileMode, name string) error {
+func patchJSONConfig(path string, data []byte, mode os.FileMode, key string, value any) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
@@ -364,11 +376,14 @@ func patchJSONDefault(path string, data []byte, mode os.FileMode, name string) e
 	if fields == nil {
 		return errors.New("legacy configuration must be a JSON object")
 	}
-	value, err := json.Marshal(name)
+	encodedValue, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	fields["default_machine"] = value
+	if key == "default_disk_gib" && fields[key] == nil && fields["default_disk_gb"] != nil {
+		key = "default_disk_gb"
+	}
+	fields[key] = encodedValue
 	encoded, err := json.MarshalIndent(fields, "", "  ")
 	if err != nil {
 		return err

@@ -223,7 +223,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status|relay | k8s status | network status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP [--vmnet-shared [--vmnet-forward HOST:GUEST/PROTOCOL]...]] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status|relay | k8s status | network status | config list|get KEY|set KEY VALUE | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP [--vmnet-shared [--vmnet-forward HOST:GUEST/PROTOCOL]...]] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -338,6 +338,11 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			logContext = ctx
 		}
 		return runSystemLogs(logContext, api.NewSystemServiceClient(conn), adminArgs, stdout, stderr)
+	case "config list", "config get":
+		response, err = api.NewSystemServiceClient(conn).GetConfig(request, &api.GetConfigRequest{Key: adminArgs.configKey})
+	case "config set":
+		response, err = api.NewSystemServiceClient(conn).SetConfig(request,
+			&api.SetConfigRequest{Key: adminArgs.configKey, Value: adminArgs.configValue})
 	case "system status":
 		response, err = api.NewSystemServiceClient(conn).Status(request, &api.StatusRequest{})
 	case "system doctor":
@@ -394,6 +399,14 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		fmt.Fprintln(stdout, "No Go fixture vmnet reservations configured")
 		return 0
 	}
+	if adminArgs.command == "config get" && !adminArgs.json {
+		for _, entry := range response.(*api.GetConfigResponse).GetEntries() {
+			if _, err := fmt.Fprintln(stdout, entry.GetValue()); err != nil {
+				return portalError(stderr, err)
+			}
+		}
+		return 0
+	}
 	if err := printResponse(stdout, response, adminArgs.json); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitFailure
@@ -431,6 +444,8 @@ func restartMachine(ctx context.Context, client api.MachineServiceClient, name s
 }
 
 type adminCommand struct {
+	configKey     string
+	configValue   string
 	follow        bool
 	vmnetForwards []string
 	vmnetShared   bool
@@ -456,7 +471,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	}
 	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
-	case "system status", "system logs", "system doctor", "system migrate", "network status", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm restart", "vm rm", "vm logs", "vm default",
+	case "system status", "system logs", "system doctor", "system migrate", "config list", "config get", "config set", "network status", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm restart", "vm rm", "vm logs", "vm default",
 		"container status", "container doctor", "container start", "container stop", "docker status", "k8s status":
 	default:
 		return adminCommand{}, false
@@ -464,6 +479,10 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	for index := 2; index < len(args); index++ {
 		arg := args[index]
 		switch {
+		case arg != "" && !strings.HasPrefix(arg, "-") && result.configKey == "" && (result.command == "config get" || result.command == "config set"):
+			result.configKey = arg
+		case arg != "" && !strings.HasPrefix(arg, "-") && result.configKey != "" && result.configValue == "" && result.command == "config set":
+			result.configValue = arg
 		case arg == "--follow" && result.command == "system logs" && !result.follow:
 			result.follow = true
 		case arg == "--rollback" && result.command == "system migrate" && !result.rollback:
@@ -523,6 +542,10 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	if result.command == "vm create" && (result.distro == "" || result.vmnetShared && result.vmnetSubnet == "" || len(result.vmnetForwards) != 0 && !result.vmnetShared) || result.command == "vm rm" && result.name == "" {
 		return adminCommand{}, false
 	}
+	if (result.command == "config get" || result.command == "config set") && result.configKey == "" ||
+		result.command == "config set" && result.configValue == "" {
+		return adminCommand{}, false
+	}
 	return result, true
 }
 
@@ -541,6 +564,15 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 	case *api.DoctorResponse:
 		_, err := fmt.Fprintf(out, "Virtualization.framework available\nCPUs: %d–%d\nMemory: %d–%d bytes\n",
 			message.GetMinimumCpus(), message.GetMaximumCpus(), message.GetMinimumMemoryBytes(), message.GetMaximumMemoryBytes())
+		return err
+	case *api.GetConfigResponse:
+		for _, entry := range message.GetEntries() {
+			if _, err := fmt.Fprintf(out, "%s\t%s\n", entry.GetKey(), entry.GetValue()); err != nil {
+				return err
+			}
+		}
+	case *api.SetConfigResponse:
+		_, err := fmt.Fprintf(out, "%s\t%s\n", message.GetEntry().GetKey(), message.GetEntry().GetValue())
 		return err
 	case *api.GetEngineResponse:
 		engine := message.GetEngine()

@@ -8,6 +8,8 @@ import "google/protobuf/timestamp.proto";
 
 service SystemService {
   rpc Status(StatusRequest) returns (StatusResponse);
+  rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
+  rpc SetConfig(SetConfigRequest) returns (SetConfigResponse);
   rpc Doctor(DoctorRequest) returns (DoctorResponse);
   rpc Migrate(MigrateRequest) returns (MigrateResponse);
   rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse);
@@ -304,4 +306,26 @@ message ProxyRequest {
 
 message ProxyResponse {
   bytes data = 1;
+}
+
+message GetConfigRequest {
+  string key = 1;
+}
+
+message ConfigEntry {
+  string key = 1;
+  string value = 2;
+}
+
+message GetConfigResponse {
+  repeated ConfigEntry entries = 1;
+}
+
+message SetConfigRequest {
+  string key = 1;
+  string value = 2;
+}
+
+message SetConfigResponse {
+  ConfigEntry entry = 1;
 }
