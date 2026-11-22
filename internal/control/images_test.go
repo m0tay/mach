@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net/http"
@@ -13,6 +14,24 @@ import (
 	"strconv"
 	"testing"
 )
+
+// minimalEmptyQCOW2 returns a version 2 QCOW2 image describing one unallocated
+// 512-byte cluster. Keeping the fixture in code makes the conversion tests
+// independent of qemu-img and the network.
+func minimalEmptyQCOW2(t *testing.T) []byte {
+	t.Helper()
+	const l1Offset = 512
+	image := make([]byte, l1Offset+8)
+	copy(image, "QFI\xfb")
+	binary.BigEndian.PutUint32(image[4:8], 2)          // version
+	binary.BigEndian.PutUint32(image[20:24], 9)        // 512-byte clusters
+	binary.BigEndian.PutUint64(image[24:32], 512)      // virtual size
+	binary.BigEndian.PutUint32(image[36:40], 1)        // one L1 entry
+	binary.BigEndian.PutUint64(image[40:48], l1Offset) // L1 table offset
+	// The zero header extension at byte 72 terminates extension parsing, and
+	// the zero L1 entry marks the sole virtual cluster as unallocated.
+	return image
+}
 
 func TestValidateRawImage(t *testing.T) {
 	root := t.TempDir()
@@ -108,5 +127,73 @@ func TestDownloadPublishesOnlyCompleteImage(t *testing.T) {
 	got, err := os.ReadFile(target)
 	if err != nil || !bytes.Equal(got, payload) {
 		t.Fatalf("cached image differs from archive member: %v", err)
+	}
+}
+
+func TestDownloadQCOW2ConvertsAndPublishesRawImage(t *testing.T) {
+	fixture := minimalEmptyQCOW2(t)
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, req *http.Request) {
+		_, _ = out.Write(fixture)
+	}))
+	defer server.Close()
+
+	root := t.TempDir()
+	target := filepath.Join(root, "cached.raw")
+	image := cloudImage{URL: server.URL, Archive: "qcow2"}
+	if err := downloadCloudImage(t.Context(), target, image); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 512 || !bytes.Equal(got, make([]byte, 512)) {
+		t.Fatalf("converted image is not the expected 512-byte sparse raw disk")
+	}
+	if err := validateRawImage(target); err != nil {
+		t.Fatalf("published converted image is invalid: %v", err)
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 || entries[0].Name() != "cached.raw" {
+		t.Fatalf("successful conversion left temporary state: %v, %v", entries, err)
+	}
+}
+
+func TestDownloadQCOW2FailurePreservesTargetAndCleansTemporaryFiles(t *testing.T) {
+	fixture := minimalEmptyQCOW2(t)
+	tests := map[string]func(http.ResponseWriter){
+		"malformed": func(out http.ResponseWriter) {
+			_, _ = out.Write([]byte("not a QCOW2 image"))
+		},
+		"truncated": func(out http.ResponseWriter) {
+			out.Header().Set("Content-Length", strconv.Itoa(len(fixture)+512))
+			_, _ = out.Write(fixture[:64])
+		},
+	}
+	for name, serve := range tests {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, req *http.Request) {
+				serve(out)
+			}))
+			defer server.Close()
+
+			root := t.TempDir()
+			target := filepath.Join(root, "cached.raw")
+			original := bytes.Repeat([]byte{'p'}, 512)
+			if err := os.WriteFile(target, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			image := cloudImage{URL: server.URL, Archive: "qcow2"}
+			if err := downloadCloudImage(t.Context(), target, image); err == nil {
+				t.Fatal("invalid QCOW2 acquisition succeeded")
+			}
+			got, err := os.ReadFile(target)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Fatalf("failed conversion changed published target: %v", err)
+			}
+			entries, err := os.ReadDir(root)
+			if err != nil || len(entries) != 1 || entries[0].Name() != "cached.raw" {
+				t.Fatalf("failed conversion left temporary state: %v, %v", entries, err)
+			}
+		})
 	}
 }
