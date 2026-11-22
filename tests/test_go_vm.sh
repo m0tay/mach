@@ -122,6 +122,11 @@ for distro in debian ubuntu; do
     "${guest[@]}" sh -c 'exit 42' || guest_status=$?
     expect 42 printf '%s' "$guest_status"
     printf '%s\n' "$machine" | "${guest[@]}" sh -c 'cat > mach-live-token'
+    transfer_path=/tmp/mach-live-transfer
+    printf '\000%s\377' "$machine" >"$scratch/transfer.in"
+    "$ctl" vm upload "$machine" "$transfer_path" <"$scratch/transfer.in"
+    "$ctl" vm download "$machine" "$transfer_path" >"$scratch/transfer.out"
+    cmp "$scratch/transfer.in" "$scratch/transfer.out"
     "$ctl" vm restart "$machine"
     expect "$machine" "${guest[@]}" cat mach-live-token
     if [[ $distro == ubuntu ]]; then

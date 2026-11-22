@@ -83,8 +83,19 @@ func (fixtureExecServer) Transfer(stream grpc.BidiStreamingServer[api.TransferRe
 	if err != nil {
 		return err
 	}
-	if header := first.GetHeader(); header.GetPath() != "/tmp/fixture" || header.GetUpload() {
+	header := first.GetHeader()
+	if header.GetPath() != "/tmp/fixture" {
 		return status.Error(codes.InvalidArgument, "unexpected guest transfer request")
+	}
+	if header.GetUpload() {
+		data, err := stream.Recv()
+		if err != nil || string(data.GetData()) != "upload bytes" {
+			return status.Error(codes.InvalidArgument, "unexpected upload bytes")
+		}
+		if _, err := stream.Recv(); err != io.EOF {
+			return status.Error(codes.InvalidArgument, "expected end of upload")
+		}
+		return nil
 	}
 	return stream.Send(&api.TransferResponse{Payload: &api.TransferResponse_Data{Data: []byte("fixture bytes")}})
 }
@@ -162,29 +173,16 @@ func TestPortalStreamsExactExit(t *testing.T) {
 		t.Fatalf("portal stdout=%q stderr=%q exit=%d", stdout.String(), stderr.String(), code)
 	}
 
-	conn, err := control.Connect(root)
-	if err != nil {
-		t.Fatal(err)
+	stderr.Reset()
+	stdout.Reset()
+	code = run(ctx, "machctl", []string{"vm", "download", "baseline-user", "/tmp/fixture"}, &stdout, &stderr)
+	if code != 0 || stdout.String() != "fixture bytes" || stderr.Len() != 0 {
+		t.Fatalf("download stdout=%q stderr=%q exit=%d", stdout.String(), stderr.String(), code)
 	}
-	defer conn.Close()
-	transfer, err := controlapi.NewMachineServiceClient(conn).Transfer(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := transfer.Send(&controlapi.TransferRequest{Payload: &controlapi.TransferRequest_Start{
-		Start: &controlapi.TransferStart{Machine: "baseline-user", Path: "/tmp/fixture"},
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := transfer.CloseSend(); err != nil {
-		t.Fatal(err)
-	}
-	response, err := transfer.Recv()
-	if err != nil || string(response.GetData()) != "fixture bytes" {
-		t.Fatalf("transfer response %v: %v", response, err)
-	}
-	if _, err := transfer.Recv(); err != io.EOF {
-		t.Fatalf("transfer did not finish: %v", err)
+	stdout.Reset()
+	code = runVMTransfer(ctx, []string{"vm", "upload", "baseline-user", "/tmp/fixture"}, strings.NewReader("upload bytes"), &stdout, &stderr)
+	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("upload stdout=%q stderr=%q exit=%d", stdout.String(), stderr.String(), code)
 	}
 }
 
