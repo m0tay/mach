@@ -51,6 +51,19 @@ func TestControllerOwnsMachineMetadataLifecycle(t *testing.T) {
 	if err := os.Remove(pidPath); err != nil {
 		t.Fatal(err)
 	}
+	lease, err := lockPersistentWorker(root, state.Machines[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	// A restarted controller has no in-memory worker entry.
+	replacement := &server{root: root}
+	if _, err := replacement.DeleteMachine(t.Context(), &api.DeleteMachineRequest{Name: "fixture-one"}); status.Code(err) != codes.Aborted {
+		t.Fatalf("delete machine while old worker holds lease: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	deleted, err := s.DeleteMachine(context.Background(), &api.DeleteMachineRequest{Name: "fixture-one"})
 	if err != nil || deleted.GetOperation().GetState() != "deleted" {
 		t.Fatalf("delete machine: %+v, %v", deleted, err)

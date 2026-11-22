@@ -224,6 +224,11 @@ func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineReques
 	if err != nil || filepath.Dir(directory) != root {
 		return nil, status.Error(codes.FailedPrecondition, "machine directory is outside the managed state root")
 	}
+	lease, err := lockPersistentWorker(s.root, target.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer lease.Close()
 	if err := atomicWrite(filepath.Join(s.root, "migration-rollback-blocked"), []byte("VM disk deletion\n"), 0o600); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}

@@ -224,28 +224,11 @@ func prepareCloudTemplate(ctx context.Context, root, scratch, distro, id string)
 const ephemeralLeaseName = ".worker-lease"
 
 func openEphemeralLease(directory string, create bool) (*os.File, error) {
-	flags := unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK
+	flags := 0
 	if create {
-		flags |= unix.O_CREAT | unix.O_EXCL
+		flags = unix.O_CREAT | unix.O_EXCL
 	}
-	path := filepath.Join(directory, ephemeralLeaseName)
-	fd, err := unix.Open(path, flags, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	file := os.NewFile(uintptr(fd), path)
-	info, err := file.Stat()
-	if err == nil && (!info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid())) {
-		err = errors.New("ephemeral lease is not a regular file owned by the current user")
-	}
-	if err == nil {
-		err = unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
-	}
-	if err != nil {
-		file.Close()
-		return nil, err
-	}
-	return file, nil
+	return openWorkerLease(filepath.Join(directory, ephemeralLeaseName), flags)
 }
 
 func recoverEphemeralScratch(root string) error {

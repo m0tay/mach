@@ -101,6 +101,11 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
 		return nil, status.Error(codes.FailedPrecondition, "fixture disk must be inside the fixture state directory")
 	}
+	lease, err := lockPersistentWorker(s.root, id)
+	if err != nil {
+		return nil, err
+	}
+	defer lease.Close()
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
@@ -141,6 +146,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		}
 	}
 	cmd := exec.Command(executable, args...)
+	cmd.ExtraFiles = []*os.File{lease}
 	cmd.Args[0] = "machd"
 	cmd.Env = append(os.Environ(), "MACH_HOME="+s.root)
 	cmd.Stdout, cmd.Stderr = log, log
