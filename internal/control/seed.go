@@ -14,11 +14,23 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const managedDiskMarker = "mach-agent-instance"
+const (
+	managedDiskMarker = "mach-agent-instance"
+	hostShareMarker   = "mach-share-users"
+)
+
+const hostUsersMount = `[Unit]
+Description=Mach host Users directory
+
+[Mount]
+What=mach_share
+Where=/Users
+Type=virtiofs
+`
 
 const guestAgentService = `[Unit]
 Description=Mach guest agent
-
+%s
 [Service]
 ExecStart=/usr/local/bin/mach-agent --machine-id %s --user mach
 Restart=on-failure
@@ -64,7 +76,7 @@ type cloudFile struct {
 	Encoding    string `yaml:"encoding,omitempty"`
 }
 
-func agentUserData(id string, agent []byte) ([]byte, error) {
+func agentUserData(id string, agent []byte, shareUsers bool) ([]byte, error) {
 	config := struct {
 		Users []any       `yaml:"users"`
 		Files []cloudFile `yaml:"write_files"`
@@ -73,13 +85,23 @@ func agentUserData(id string, agent []byte) ([]byte, error) {
 		Users: []any{"default", map[string]any{"name": "mach", "shell": "/bin/bash", "lock_passwd": true}},
 		Files: []cloudFile{
 			{Path: "/usr/local/bin/mach-agent", Permissions: "0755", Content: base64.StdEncoding.EncodeToString(agent), Encoding: "b64"},
-			{Path: "/etc/systemd/system/mach-agent.service", Permissions: "0644", Content: fmt.Sprintf(guestAgentService, id)},
 		},
 		Run: [][]string{
 			{"systemctl", "daemon-reload"},
 			{"systemctl", "enable", "--now", "mach-agent.service"},
 		},
 	}
+	mountDependency := ""
+	if shareUsers {
+		mountDependency = "RequiresMountsFor=/Users\n"
+		config.Files = append(config.Files, cloudFile{
+			Path: "/etc/systemd/system/Users.mount", Permissions: "0644", Content: hostUsersMount,
+		})
+	}
+	config.Files = append(config.Files, cloudFile{
+		Path: "/etc/systemd/system/mach-agent.service", Permissions: "0644",
+		Content: fmt.Sprintf(guestAgentService, mountDependency, id),
+	})
 	data, err := yaml.Marshal(config)
 	if err != nil {
 		return nil, err
@@ -87,7 +109,7 @@ func agentUserData(id string, agent []byte) ([]byte, error) {
 	return append([]byte("#cloud-config\n"), data...), nil
 }
 
-func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte) error {
+func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool) error {
 	source, err := os.MkdirTemp(directory, ".cidata-")
 	if err != nil {
 		return err
@@ -97,7 +119,7 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 	if err != nil {
 		return err
 	}
-	userData, err := agentUserData(id, agent)
+	userData, err := agentUserData(id, agent, shareUsers)
 	if err != nil {
 		return err
 	}
@@ -118,6 +140,11 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 	}
 	if err := validateRawImage(seed); err != nil {
 		return fmt.Errorf("validate cloud-init seed: %w", err)
+	}
+	if shareUsers {
+		if err := os.WriteFile(filepath.Join(directory, hostShareMarker), nil, 0o600); err != nil {
+			return err
+		}
 	}
 	return os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(id), 0o600)
 }

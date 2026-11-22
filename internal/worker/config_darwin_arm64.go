@@ -172,6 +172,11 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		defer release(balloon, sel("release"))
 		setObject(config, sel("setMemoryBalloonDevices:"), fromObject(array, sel("arrayWithObject:"), balloon))
 
+		if options.shareUsers {
+			if err := attachUsersShare(native, config); err != nil {
+				return err
+			}
+		}
 		if options.network != nil {
 			if err := attachNetwork(native, config, *options.network); err != nil {
 				return err

@@ -123,8 +123,17 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, status.Errorf(codes.FailedPrecondition, "inspect managed disk: %v", err)
 	}
-	cmd := exec.Command(executable, workerCommand, disk,
-		strconv.FormatUint(uint64(machine.GetCpus()), 10), strconv.FormatUint(machine.GetMemoryMib(), 10), id)
+	args := []string{workerCommand, disk, strconv.FormatUint(uint64(machine.GetCpus()), 10),
+		strconv.FormatUint(machine.GetMemoryMib(), 10), id}
+	if workerCommand == "worker-agent-serve-managed" && !machine.GetIsolated() {
+		info, err := os.Lstat(filepath.Join(directory, hostShareMarker))
+		if err == nil && info.Mode().IsRegular() {
+			args = append(args, "--share-users")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, status.Error(codes.FailedPrecondition, "cannot inspect host sharing marker")
+		}
+	}
+	cmd := exec.Command(executable, args...)
 	cmd.Args[0] = "machd"
 	cmd.Env = append(os.Environ(), "MACH_HOME="+s.root)
 	cmd.Stdout, cmd.Stderr = log, log

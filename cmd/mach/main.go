@@ -104,14 +104,16 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 			fmt.Fprintln(stdout, "VM worker started and stopped with a host-only vmnet attachment")
 			return 0
 		}
-		if len(args) == 5 && (args[0] == "worker-agent-serve" || args[0] == "worker-agent-serve-managed") {
+		managed := len(args) > 0 && args[0] == "worker-agent-serve-managed"
+		shareUsers := managed && len(args) == 6 && args[5] == "--share-users"
+		if shareUsers || len(args) == 5 && (managed || args[0] == "worker-agent-serve") {
 			root, err := stateRoot()
 			if err == nil {
 				var listener net.Listener
 				listener, err = control.ListenGuest(root, args[4])
 				if err == nil {
 					defer listener.Close()
-					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], args[0] == "worker-agent-serve-managed")
+					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed, shareUsers)
 				}
 			}
 			if err != nil {

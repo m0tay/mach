@@ -105,7 +105,7 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 		}
 	}()
 	if agent != nil {
-		if err := createAgentSeed(ctx, directory, id, name, agent); err != nil {
+		if err := createAgentSeed(ctx, directory, id, name, agent, !req.GetIsolated()); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 	}

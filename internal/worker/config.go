@@ -15,6 +15,7 @@ type bootOptions struct {
 	listener      net.Listener
 	network       *networkOptions
 	writable      bool
+	shareUsers    bool
 }
 
 // ValidateConfiguration checks an EFI VM with a read-only raw disk.
@@ -40,12 +41,12 @@ func CheckGuestAgent(ctx context.Context, disk, cpuArg, memoryArg, machineID str
 }
 
 // ServeGuestAgent boots a fixture and relays its agent to a local listener.
-func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, machineID string, writable bool) error {
+func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, machineID string, writable, shareUsers bool) error {
 	if machineID == "" {
 		return fmt.Errorf("expected guest machine ID must not be empty")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return bootSmoke(ctx, path, cpus, memory, bootOptions{expectedAgent: machineID, listener: listener, writable: writable})
+		return bootSmoke(ctx, path, cpus, memory, bootOptions{expectedAgent: machineID, listener: listener, writable: writable, shareUsers: shareUsers})
 	})
 }
 

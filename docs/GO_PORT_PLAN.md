@@ -160,7 +160,9 @@ On Apple Silicon macOS, build the staged host binary and static Linux arm64 agen
 
 From a second terminal with the same `MACH_HOME`, run `machctl vm create debian --name go-first-boot`, then `mach -m go-first-boot -C /home/mach id -un`. Expect `mach` on stdout. Verify a guest file survives `machctl vm stop go-first-boot` and a subsequent command that starts the VM again. Stop and remove the test VM after collecting worker logs. Repeat for Ubuntu with a distinct fixture name.
 
-For an automatically acquired image, the opted-in controller creates a NoCloud seed containing the agent, the default guest account, and a systemd service bound to the machine ID. The worker can write only the new fixture disk and keeps the seed read-only. The fixture currently has no network attachment. The explicit `--image` path still uses prepared fixtures and their existing configuration.
+For the VirtioFS check, create a disposable host directory under `/Users` with a world-readable test file. From that directory, run `mach -m go-first-boot pwd` and `mach -m go-first-boot cat TEST_FILE` to check working-directory mapping and contents. Use a task-owned file for write verification. Create a separate VM with `--isolated` and verify `mach -m ISOLATED_VM -C /home/mach mountpoint -q /Users` exits nonzero. Remove the task-owned host directory after stopping both fixtures.
+
+For an automatically acquired image, the opted-in controller creates a NoCloud seed containing the agent, the default guest account, and a systemd service bound to the machine ID. The worker can write only the new fixture disk and keeps the seed read-only. New non-isolated fixtures mount the host’s writable `/Users` via VirtioFS before starting the agent. The fixture currently has no network attachment. The explicit `--image` path still uses prepared fixtures and their existing configuration.
 
 ## Staged Apple container integration
 
