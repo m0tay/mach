@@ -24,6 +24,7 @@ service MachineService {
   rpc StreamMachineLogs(StreamMachineLogsRequest) returns (stream StreamMachineLogsResponse);
   rpc Exec(stream ExecRequest) returns (stream ExecResponse);
   rpc Transfer(stream TransferRequest) returns (stream TransferResponse);
+  rpc Proxy(stream ProxyRequest) returns (stream ProxyResponse);
 }
 
 service EngineService {
@@ -280,5 +281,22 @@ message TransferRequest {
 }
 
 message TransferResponse {
+  bytes data = 1;
+}
+
+message ProxyOpen {
+  string machine = 1;
+  string network = 2;
+  string address = 3;
+}
+
+message ProxyRequest {
+  oneof payload {
+    ProxyOpen open = 1;
+    bytes data = 2;
+  }
+}
+
+message ProxyResponse {
   bytes data = 1;
 }

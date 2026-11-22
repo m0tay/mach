@@ -100,6 +100,24 @@ func (fixtureExecServer) Transfer(stream grpc.BidiStreamingServer[api.TransferRe
 	return stream.Send(&api.TransferResponse{Payload: &api.TransferResponse_Data{Data: []byte("fixture bytes")}})
 }
 
+func (fixtureExecServer) Proxy(stream grpc.BidiStreamingServer[api.ProxyRequest, api.ProxyResponse]) error {
+	first, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	if endpoint := first.GetOpen(); endpoint.GetNetwork() != "unix" || endpoint.GetAddress() != "/tmp/echo.sock" {
+		return status.Error(codes.InvalidArgument, "unexpected guest relay endpoint")
+	}
+	data, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	if _, err := stream.Recv(); err != io.EOF {
+		return status.Error(codes.InvalidArgument, "guest did not receive a half-close")
+	}
+	return stream.Send(&api.ProxyResponse{Payload: &api.ProxyResponse_Data{Data: data.GetData()}})
+}
+
 func TestPortalStreamsExactExit(t *testing.T) {
 	root, err := os.MkdirTemp("/tmp", "mach-portal-")
 	if err != nil {
@@ -183,6 +201,36 @@ func TestPortalStreamsExactExit(t *testing.T) {
 	code = runVMTransfer(ctx, []string{"vm", "upload", "baseline-user", "/tmp/fixture"}, strings.NewReader("upload bytes"), &stdout, &stderr)
 	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Fatalf("upload stdout=%q stderr=%q exit=%d", stdout.String(), stderr.String(), code)
+	}
+
+	conn, err := control.Connect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	relay, err := controlapi.NewMachineServiceClient(conn).Proxy(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, request := range []*controlapi.ProxyRequest{
+		{Payload: &controlapi.ProxyRequest_Open{Open: &controlapi.ProxyOpen{
+			Machine: "baseline-user", Network: "unix", Address: "/tmp/echo.sock",
+		}}},
+		{Payload: &controlapi.ProxyRequest_Data{Data: []byte("relay bytes")}},
+	} {
+		if err := relay.Send(request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := relay.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	response, err := relay.Recv()
+	if err != nil || string(response.GetData()) != "relay bytes" {
+		t.Fatalf("relay response: %v, %v", response, err)
+	}
+	if _, err := relay.Recv(); err != io.EOF {
+		t.Fatalf("relay did not finish: %v", err)
 	}
 }
 

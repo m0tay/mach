@@ -249,6 +249,7 @@ const (
 	MachineService_StreamMachineLogs_FullMethodName = "/mach.control.v1alpha1.MachineService/StreamMachineLogs"
 	MachineService_Exec_FullMethodName              = "/mach.control.v1alpha1.MachineService/Exec"
 	MachineService_Transfer_FullMethodName          = "/mach.control.v1alpha1.MachineService/Transfer"
+	MachineService_Proxy_FullMethodName             = "/mach.control.v1alpha1.MachineService/Proxy"
 )
 
 // MachineServiceClient is the client API for MachineService service.
@@ -265,6 +266,7 @@ type MachineServiceClient interface {
 	StreamMachineLogs(ctx context.Context, in *StreamMachineLogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamMachineLogsResponse], error)
 	Exec(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ExecRequest, ExecResponse], error)
 	Transfer(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[TransferRequest, TransferResponse], error)
+	Proxy(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ProxyRequest, ProxyResponse], error)
 }
 
 type machineServiceClient struct {
@@ -390,6 +392,19 @@ func (c *machineServiceClient) Transfer(ctx context.Context, opts ...grpc.CallOp
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type MachineService_TransferClient = grpc.BidiStreamingClient[TransferRequest, TransferResponse]
 
+func (c *machineServiceClient) Proxy(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ProxyRequest, ProxyResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[3], MachineService_Proxy_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ProxyRequest, ProxyResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type MachineService_ProxyClient = grpc.BidiStreamingClient[ProxyRequest, ProxyResponse]
+
 // MachineServiceServer is the server API for MachineService service.
 // All implementations must embed UnimplementedMachineServiceServer
 // for forward compatibility.
@@ -404,6 +419,7 @@ type MachineServiceServer interface {
 	StreamMachineLogs(*StreamMachineLogsRequest, grpc.ServerStreamingServer[StreamMachineLogsResponse]) error
 	Exec(grpc.BidiStreamingServer[ExecRequest, ExecResponse]) error
 	Transfer(grpc.BidiStreamingServer[TransferRequest, TransferResponse]) error
+	Proxy(grpc.BidiStreamingServer[ProxyRequest, ProxyResponse]) error
 	mustEmbedUnimplementedMachineServiceServer()
 }
 
@@ -443,6 +459,9 @@ func (UnimplementedMachineServiceServer) Exec(grpc.BidiStreamingServer[ExecReque
 }
 func (UnimplementedMachineServiceServer) Transfer(grpc.BidiStreamingServer[TransferRequest, TransferResponse]) error {
 	return status.Error(codes.Unimplemented, "method Transfer not implemented")
+}
+func (UnimplementedMachineServiceServer) Proxy(grpc.BidiStreamingServer[ProxyRequest, ProxyResponse]) error {
+	return status.Error(codes.Unimplemented, "method Proxy not implemented")
 }
 func (UnimplementedMachineServiceServer) mustEmbedUnimplementedMachineServiceServer() {}
 func (UnimplementedMachineServiceServer) testEmbeddedByValue()                        {}
@@ -616,6 +635,13 @@ func _MachineService_Transfer_Handler(srv interface{}, stream grpc.ServerStream)
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type MachineService_TransferServer = grpc.BidiStreamingServer[TransferRequest, TransferResponse]
 
+func _MachineService_Proxy_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(MachineServiceServer).Proxy(&grpc.GenericServerStream[ProxyRequest, ProxyResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type MachineService_ProxyServer = grpc.BidiStreamingServer[ProxyRequest, ProxyResponse]
+
 // MachineService_ServiceDesc is the grpc.ServiceDesc for MachineService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -667,6 +693,12 @@ var MachineService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "Transfer",
 			Handler:       _MachineService_Transfer_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "Proxy",
+			Handler:       _MachineService_Proxy_Handler,
 			ServerStreams: true,
 			ClientStreams: true,
 		},
