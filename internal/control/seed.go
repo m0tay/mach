@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -32,7 +35,7 @@ const guestAgentService = `[Unit]
 Description=Mach guest agent
 %s
 [Service]
-ExecStart=/usr/local/bin/mach-agent --machine-id %s --user mach
+ExecStart=/usr/local/bin/mach-agent --machine-id %s --user %s
 Restart=on-failure
 
 [Install]
@@ -76,19 +79,52 @@ type cloudFile struct {
 	Encoding    string `yaml:"encoding,omitempty"`
 }
 
-func agentUserData(id string, agent []byte, shareUsers bool) ([]byte, error) {
+type guestIdentity struct {
+	name string
+	uid  uint32
+	gid  uint32
+}
+
+var guestUserName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_-]{0,31}$`)
+
+func hostGuestIdentity() (guestIdentity, error) {
+	account, err := user.LookupId(strconv.Itoa(os.Geteuid()))
+	if err != nil {
+		return guestIdentity{}, fmt.Errorf("look up controller user: %w", err)
+	}
+	return guestIdentity{name: account.Username, uid: uint32(os.Geteuid()), gid: uint32(os.Getegid())}, nil
+}
+
+const provisionGuestUser = `set -eu
+name=$1 uid=$2 gid=$3
+if ! getent group "$gid" >/dev/null; then
+    groupadd --gid "$gid" "mach-host-$gid"
+fi
+if ! id "$name" >/dev/null 2>&1; then
+    useradd --create-home --no-user-group --uid "$uid" --gid "$gid" --shell /bin/bash -- "$name"
+fi
+test "$(id -u "$name")" = "$uid"
+test "$(id -g "$name")" = "$gid"
+systemctl daemon-reload
+systemctl enable --now mach-agent.service
+`
+
+func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers bool) ([]byte, error) {
+	if !guestUserName.MatchString(identity.name) || identity.name == "root" || identity.uid == 0 || identity.gid == 0 {
+		return nil, fmt.Errorf("cannot provision guest identity %q (%d:%d)", identity.name, identity.uid, identity.gid)
+	}
 	config := struct {
 		Users []any       `yaml:"users"`
 		Files []cloudFile `yaml:"write_files"`
 		Run   [][]string  `yaml:"runcmd"`
 	}{
-		Users: []any{"default", map[string]any{"name": "mach", "shell": "/bin/bash", "lock_passwd": true}},
+		Users: []any{},
 		Files: []cloudFile{
 			{Path: "/usr/local/bin/mach-agent", Permissions: "0755", Content: base64.StdEncoding.EncodeToString(agent), Encoding: "b64"},
 		},
 		Run: [][]string{
-			{"systemctl", "daemon-reload"},
-			{"systemctl", "enable", "--now", "mach-agent.service"},
+			{"/bin/sh", "-c", provisionGuestUser, "mach-user", identity.name,
+				strconv.FormatUint(uint64(identity.uid), 10), strconv.FormatUint(uint64(identity.gid), 10)},
 		},
 	}
 	mountDependency := ""
@@ -100,7 +136,7 @@ func agentUserData(id string, agent []byte, shareUsers bool) ([]byte, error) {
 	}
 	config.Files = append(config.Files, cloudFile{
 		Path: "/etc/systemd/system/mach-agent.service", Permissions: "0644",
-		Content: fmt.Sprintf(guestAgentService, mountDependency, id),
+		Content: fmt.Sprintf(guestAgentService, mountDependency, id, identity.name),
 	})
 	data, err := yaml.Marshal(config)
 	if err != nil {
@@ -119,7 +155,11 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 	if err != nil {
 		return err
 	}
-	userData, err := agentUserData(id, agent, shareUsers)
+	identity, err := hostGuestIdentity()
+	if err != nil {
+		return err
+	}
+	userData, err := agentUserData(id, agent, identity, shareUsers)
 	if err != nil {
 		return err
 	}

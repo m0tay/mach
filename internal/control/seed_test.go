@@ -11,7 +11,7 @@ import (
 
 func TestAgentUserData(t *testing.T) {
 	agent := []byte{0, 1, 2, 255}
-	data, err := agentUserData("fixture-123", agent, false)
+	data, err := agentUserData("fixture-123", agent, guestIdentity{"alice", 501, 20}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +25,7 @@ func TestAgentUserData(t *testing.T) {
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		t.Fatal(err)
 	}
-	if len(config.Files) != 2 || len(config.Run) != 2 {
+	if len(config.Files) != 2 || len(config.Run) != 1 {
 		t.Fatalf("unexpected provisioning config: %+v", config)
 	}
 	binary, service := config.Files[0], config.Files[1]
@@ -34,15 +34,16 @@ func TestAgentUserData(t *testing.T) {
 		binary.Path != "/usr/local/bin/mach-agent" || binary.Permissions != "0755" {
 		t.Fatalf("invalid agent payload: %+v, %v", binary, err)
 	}
-	if !strings.Contains(service.Content, "ExecStart=/usr/local/bin/mach-agent --machine-id fixture-123 --user mach") ||
-		strings.Join(config.Run[1], " ") != "systemctl enable --now mach-agent.service" {
+	if !strings.Contains(service.Content, "ExecStart=/usr/local/bin/mach-agent --machine-id fixture-123 --user alice") ||
+		!strings.Contains(strings.Join(config.Run[0], " "), "systemctl enable --now mach-agent.service") ||
+		!strings.HasSuffix(strings.Join(config.Run[0], " "), "mach-user alice 501 20") {
 		t.Fatalf("invalid service setup: %+v", config)
 	}
 }
 
 func TestAgentUserDataSharesUsersOnlyWhenRequested(t *testing.T) {
 	for _, share := range []bool{false, true} {
-		data, err := agentUserData("fixture-123", []byte("agent"), share)
+		data, err := agentUserData("fixture-123", []byte("agent"), guestIdentity{"alice", 501, 20}, share)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,6 +64,19 @@ func TestAgentUserDataSharesUsersOnlyWhenRequested(t *testing.T) {
 		}
 		if share && (!strings.Contains(mount, "What=mach_share") || !strings.Contains(mount, "Type=virtiofs")) {
 			t.Fatal("mount must use the worker's VirtioFS tag")
+		}
+	}
+}
+
+func TestAgentUserDataRejectsInvalidGuestIdentities(t *testing.T) {
+	for _, identity := range []guestIdentity{
+		{"root", 501, 20},
+		{"alice", 0, 20},
+		{"alice", 501, 0},
+		{"alice\nEnvironment=OTHER=value", 501, 20},
+	} {
+		if _, err := agentUserData("fixture-123", nil, identity, false); err == nil {
+			t.Errorf("accepted invalid identity %+v", identity)
 		}
 	}
 }
