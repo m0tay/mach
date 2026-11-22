@@ -37,20 +37,54 @@ func (h *eventHistory) publish(kind, resource, message string, at *timestamppb.T
 func (h *eventHistory) next(after uint64) (*api.WatchEventsResponse, <-chan struct{}, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if after > h.latest || (after != 0 && h.latest-after > eventHistorySize) {
-		return nil, nil, status.Error(codes.OutOfRange, "event cursor is outside the retained history")
+	after, err := retainedCursor(after, h.latest)
+	if err != nil {
+		return nil, nil, err
 	}
 	if after == h.latest {
 		return nil, h.notify, nil
 	}
-	if after == 0 && h.latest > eventHistorySize {
-		after = h.latest - eventHistorySize
-	}
 	return h.events[after%eventHistorySize], nil, nil
+}
+
+func retainedCursor(after, latest uint64) (uint64, error) {
+	if after > latest || (after != 0 && latest-after > eventHistorySize) {
+		return 0, status.Error(codes.OutOfRange, "event cursor is outside the retained history")
+	}
+	if after == 0 && latest > eventHistorySize {
+		return latest - eventHistorySize, nil
+	}
+	return after, nil
+}
+
+func (h *eventHistory) snapshot(after uint64) ([]*api.WatchEventsResponse, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	after, err := retainedCursor(after, h.latest)
+	if err != nil {
+		return nil, err
+	}
+	events := make([]*api.WatchEventsResponse, 0, h.latest-after)
+	for sequence := after; sequence < h.latest; sequence++ {
+		events = append(events, h.events[sequence%eventHistorySize])
+	}
+	return events, nil
 }
 
 func (s *server) WatchEvents(req *api.WatchEventsRequest, stream grpc.ServerStreamingServer[api.WatchEventsResponse]) error {
 	after := req.GetAfterSequence()
+	if req.GetSnapshot() {
+		events, err := s.events.snapshot(after)
+		if err != nil {
+			return err
+		}
+		for _, event := range events {
+			if err := stream.Send(event); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	for {
 		event, notify, err := s.events.next(after)
 		if err != nil {

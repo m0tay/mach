@@ -18,6 +18,9 @@ cleanup() {
     local result=$?
     trap - EXIT
     if [[ -n $controller_pid ]]; then
+        if [[ $result -ne 0 ]]; then
+            "$scratch/machctl" system logs --json >"$scratch/controller-events.jsonl" 2>&1 || true
+        fi
         kill -TERM "$controller_pid" 2>/dev/null || true
         wait "$controller_pid" || result=1
     fi

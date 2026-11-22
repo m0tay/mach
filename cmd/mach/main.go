@@ -217,7 +217,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | k8s status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | k8s status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -311,6 +311,12 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 		response, err = api.NewEngineServiceClient(conn).SetEngineState(request,
 			&api.SetEngineStateRequest{Name: "container", DesiredState: desired})
+	case "system logs":
+		logContext := request
+		if adminArgs.follow {
+			logContext = ctx
+		}
+		return runSystemLogs(logContext, api.NewSystemServiceClient(conn), adminArgs, stdout, stderr)
 	case "system status":
 		response, err = api.NewSystemServiceClient(conn).Status(request, &api.StatusRequest{})
 	case "system doctor":
@@ -399,6 +405,7 @@ func restartMachine(ctx context.Context, client api.MachineServiceClient, name s
 }
 
 type adminCommand struct {
+	follow       bool
 	vmnetSubnet  string
 	vmnetGuestIP string
 	command      string
@@ -421,7 +428,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	}
 	result := adminCommand{command: args[0] + " " + args[1]}
 	switch result.command {
-	case "system status", "system doctor", "system migrate", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm restart", "vm rm", "vm logs", "vm default",
+	case "system status", "system logs", "system doctor", "system migrate", "vm create", "vm ls", "vm inspect", "vm start", "vm stop", "vm restart", "vm rm", "vm logs", "vm default",
 		"container status", "container doctor", "container start", "container stop", "docker status", "k8s status":
 	default:
 		return adminCommand{}, false
@@ -429,6 +436,8 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	for index := 2; index < len(args); index++ {
 		arg := args[index]
 		switch {
+		case arg == "--follow" && result.command == "system logs" && !result.follow:
+			result.follow = true
 		case arg == "--rollback" && result.command == "system migrate" && !result.rollback:
 			result.rollback = true
 		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && result.command != "vm start" && result.command != "vm stop" && result.command != "vm restart" && !result.json:

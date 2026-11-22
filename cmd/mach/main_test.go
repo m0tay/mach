@@ -92,6 +92,8 @@ func TestReadOnlyController(t *testing.T) {
 		want   string
 		absent string
 	}{
+		{"system logs", 0, "controller.started", ""},
+		{"system logs --json", 0, `"kind":"controller.started"`, ""},
 		{"system status --json", 0, `"state":"ready"`, ""},
 		{"vm ls", 0, "baseline-user\tubuntu\tunknown", "mach-system"},
 		{"vm ls --system", 0, "mach-system\tubuntu\tunknown", ""},
