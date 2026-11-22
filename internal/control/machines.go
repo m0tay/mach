@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -265,32 +266,51 @@ func cloneOrCopy(source, target string) error {
 
 func patchConfigDefault(root, name string) error {
 	path := filepath.Join(root, "config.yaml")
-	var document yaml.Node
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) || len(strings.TrimSpace(string(data))) == 0 {
-		document = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode}}}
+	data, mode, err := readRegular(path)
+	if errors.Is(err, os.ErrNotExist) {
+		jsonPath := filepath.Join(root, "config.json")
+		legacyData, legacyMode, legacyErr := readRegular(jsonPath)
+		if legacyErr == nil {
+			return patchJSONDefault(jsonPath, legacyData, legacyMode.Perm(), name)
+		}
+		if !errors.Is(legacyErr, os.ErrNotExist) {
+			return legacyErr
+		}
+		mode = 0o600
 	} else if err != nil {
 		return err
-	} else if err := yaml.Unmarshal(data, &document); err != nil {
-		return err
 	}
-	mapping := document.Content[0]
-	for index := 0; index < len(mapping.Content); index += 2 {
-		if mapping.Content[index].Value == "default_machine" {
-			mapping.Content[index+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name}
-			encoded, err := yaml.Marshal(&document)
-			if err != nil {
-				return err
-			}
-			return writeAtomic(path, encoded, 0o600)
-		}
-	}
-	mapping.Content = append(mapping.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "default_machine"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name})
-	encoded, err := yaml.Marshal(&document)
+
+	document, err := decodeConfig(data)
 	if err != nil {
 		return err
 	}
-	return writeAtomic(path, encoded, 0o600)
+	setConfigValue(document.Content[0], "default_machine", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name})
+	encoded, err := yaml.Marshal(document)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, encoded, mode.Perm())
+}
+
+func patchJSONDefault(path string, data []byte, mode os.FileMode, name string) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return errors.New("legacy configuration must be a JSON object")
+	}
+	value, err := json.Marshal(name)
+	if err != nil {
+		return err
+	}
+	fields["default_machine"] = value
+	encoded, err := json.MarshalIndent(fields, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, append(encoded, '\n'), mode)
 }
 
 func writeAtomic(path string, data []byte, mode os.FileMode) error {

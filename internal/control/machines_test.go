@@ -2,9 +2,11 @@ package control
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
@@ -76,5 +78,50 @@ func TestMachineMetadataGuards(t *testing.T) {
 		if _, err := s.CreateMachine(context.Background(), request); status.Code(err) != codes.InvalidArgument && status.Code(err) != codes.FailedPrecondition {
 			t.Errorf("request %+v was not rejected safely: %v", request, err)
 		}
+	}
+}
+
+func TestCreatePreservesLegacyJSONConfiguration(t *testing.T) {
+	root := t.TempDir()
+	configPath := filepath.Join(root, "config.json")
+	if err := os.WriteFile(configPath, []byte(`{"docker":{"socket_path":"custom.sock"},"k8s":{"port":12345},"extra":{"integer":9007199254740993}}`), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	image := filepath.Join(root, "prepared.raw")
+	if err := os.WriteFile(image, make([]byte, 512), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &server{root: root}
+	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Name: "first", Image: image}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := legacy.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Config.DefaultMachine != "first" || state.Config.Docker.SocketPath != "custom.sock" || state.Config.K3s.Port != 12345 {
+		t.Fatalf("legacy configuration changed unexpectedly: %+v", state.Config)
+	}
+	data, err := os.ReadFile(configPath)
+	if err != nil || !strings.Contains(string(data), "9007199254740993") {
+		t.Fatalf("unknown JSON field lost or changed: %s, %v", data, err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "config.yaml")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("created a YAML file shadowing JSON: %v", err)
+	}
+	for _, rollback := range []bool{false, true} {
+		result, err := s.Migrate(t.Context(), &api.MigrateRequest{Rollback: rollback})
+		if err != nil || !result.GetChanged() {
+			t.Fatalf("migration rollback=%t: %v, %v", rollback, result, err)
+		}
+		state, err := legacy.Load(root)
+		if err != nil || state.Config.DefaultMachine != "first" || state.Config.K3s.Port != 12345 {
+			t.Fatalf("read config after rollback=%t: %+v, %v", rollback, state.Config, err)
+		}
+	}
+	restored, err := os.ReadFile(configPath)
+	if err != nil || string(restored) != string(data) {
+		t.Fatalf("migration or rollback changed legacy JSON: %s, %v", restored, err)
 	}
 }
