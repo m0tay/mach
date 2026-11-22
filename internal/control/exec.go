@@ -91,7 +91,11 @@ func (s *server) execClient(ctx context.Context, start *api.ExecStart) (guest.Gu
 		}
 		return s.ephemeralClient(ctx, start.GetEphemeralDistro())
 	}
-	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: start.GetMachine()})
+	return s.machineGuestClient(ctx, start.GetMachine())
+}
+
+func (s *server) machineGuestClient(ctx context.Context, name string) (guest.GuestServiceClient, func() error, error) {
+	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: name})
 	if err != nil {
 		return nil, nil, err
 	}

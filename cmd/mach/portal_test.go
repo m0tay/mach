@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -77,6 +78,17 @@ func (fixtureExecServer) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, a
 	return nil
 }
 
+func (fixtureExecServer) Transfer(stream grpc.BidiStreamingServer[api.TransferRequest, api.TransferResponse]) error {
+	first, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	if header := first.GetHeader(); header.GetPath() != "/tmp/fixture" || header.GetUpload() {
+		return status.Error(codes.InvalidArgument, "unexpected guest transfer request")
+	}
+	return stream.Send(&api.TransferResponse{Payload: &api.TransferResponse_Data{Data: []byte("fixture bytes")}})
+}
+
 func TestPortalStreamsExactExit(t *testing.T) {
 	root, err := os.MkdirTemp("/tmp", "mach-portal-")
 	if err != nil {
@@ -148,6 +160,31 @@ func TestPortalStreamsExactExit(t *testing.T) {
 	code := runPortal(ctx, []string{"start", "$literal"}, read, &stdout, &stderr)
 	if code != 255 || stdout.String() != "input" || stderr.String() != "diagnostic" {
 		t.Fatalf("portal stdout=%q stderr=%q exit=%d", stdout.String(), stderr.String(), code)
+	}
+
+	conn, err := control.Connect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	transfer, err := controlapi.NewMachineServiceClient(conn).Transfer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := transfer.Send(&controlapi.TransferRequest{Payload: &controlapi.TransferRequest_Start{
+		Start: &controlapi.TransferStart{Machine: "baseline-user", Path: "/tmp/fixture"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := transfer.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	response, err := transfer.Recv()
+	if err != nil || string(response.GetData()) != "fixture bytes" {
+		t.Fatalf("transfer response %v: %v", response, err)
+	}
+	if _, err := transfer.Recv(); err != io.EOF {
+		t.Fatalf("transfer did not finish: %v", err)
 	}
 }
 
