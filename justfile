@@ -47,6 +47,10 @@ test-live:
 test-go-live:
     ./tests/test_go_vm.sh
 
+# Verify Go migration and rollback on a cloned Rust VM disk.
+test-go-migration machine-directory:
+    ./tests/test_go_migration.sh "$1"
+
 # Build, sign, install, and package Mach locally.
 install:
     ./install.sh
