@@ -85,6 +85,13 @@ message Machine {
   bool isolated = 11;
   bool system = 12;
   bool default_machine = 13;
+  VmnetReservation vmnet = 14;
+}
+
+message VmnetReservation {
+  string subnet = 1;
+  string guest_ip = 2;
+  string mac_address = 3;
 }
 
 message ListMachinesRequest {
@@ -97,6 +104,7 @@ message ListMachinesResponse {
 
 message GetMachineRequest {
   string name = 1;
+  bool include_network = 2;
 }
 
 message GetMachineResponse {

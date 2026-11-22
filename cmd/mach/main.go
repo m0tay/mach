@@ -309,7 +309,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		response, err = restartMachine(request, api.NewMachineServiceClient(conn), adminArgs.name)
 	case "vm inspect":
 		response, err = api.NewMachineServiceClient(conn).GetMachine(request,
-			&api.GetMachineRequest{Name: adminArgs.name})
+			&api.GetMachineRequest{Name: adminArgs.name, IncludeNetwork: true})
 	case "vm create":
 		response, err = api.NewMachineServiceClient(conn).CreateMachine(request, &api.CreateMachineRequest{
 			Name: adminArgs.name, Distro: adminArgs.distro, Image: adminArgs.image, Cpus: adminArgs.cpus,
@@ -519,6 +519,11 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 		m := message.GetMachine()
 		_, err := fmt.Fprintf(out, "%s\t%s\t%s\t%d CPUs\t%d MiB\t%d GiB\n",
 			m.GetName(), m.GetDistro(), m.GetState(), m.GetCpus(), m.GetMemoryMib(), m.GetDiskGib())
+		if err == nil && m.GetVmnet() != nil {
+			network := m.GetVmnet()
+			_, err = fmt.Fprintf(out, "vmnet reservation: %s in %s (MAC %s)\n",
+				network.GetGuestIp(), network.GetSubnet(), network.GetMacAddress())
+		}
 		return err
 	case *api.ListMachinesResponse:
 		for _, m := range message.GetMachines() {

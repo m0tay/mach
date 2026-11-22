@@ -1,0 +1,36 @@
+package control
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"github.com/m0tay/mach/internal/worker"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func readVMNetReservation(directory, id string) (*api.VmnetReservation, error) {
+	data, _, err := readRegular(filepath.Join(directory, managedNetworkFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "read managed vmnet configuration: %v", err)
+	}
+	marker, _, err := readRegular(filepath.Join(directory, managedDiskMarker))
+	if err != nil || string(marker) != id {
+		return nil, status.Error(codes.FailedPrecondition, "vmnet reservation requires a matching managed disk marker")
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) != 2 {
+		return nil, status.Error(codes.FailedPrecondition, "invalid managed vmnet configuration")
+	}
+	mac, err := worker.GuestNetworkMAC(fields[0], fields[1], id)
+	if err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "invalid managed vmnet configuration: %v", err)
+	}
+	return &api.VmnetReservation{Subnet: fields[0], GuestIp: fields[1], MacAddress: mac}, nil
+}

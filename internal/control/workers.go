@@ -132,15 +132,12 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		}
 	}
 	if workerCommand == "worker-agent-serve-managed" && !machine.GetIsolated() {
-		data, _, err := readRegular(filepath.Join(directory, managedNetworkFile))
-		if err == nil {
-			fields := strings.Fields(string(data))
-			if len(fields) != 2 {
-				return nil, status.Error(codes.FailedPrecondition, "invalid managed vmnet configuration")
-			}
-			args = append(args, "--vmnet", fields[0], fields[1])
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, status.Errorf(codes.FailedPrecondition, "read managed vmnet configuration: %v", err)
+		reservation, err := readVMNetReservation(directory, id)
+		if err != nil {
+			return nil, err
+		}
+		if reservation != nil {
+			args = append(args, "--vmnet", reservation.GetSubnet(), reservation.GetGuestIp())
 		}
 	}
 	cmd := exec.Command(executable, args...)
