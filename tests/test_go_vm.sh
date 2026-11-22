@@ -127,6 +127,7 @@ for distro in debian ubuntu; do
     "$ctl" vm upload "$machine" "$transfer_path" <"$scratch/transfer.in"
     "$ctl" vm download "$machine" "$transfer_path" >"$scratch/transfer.out"
     cmp "$scratch/transfer.in" "$scratch/transfer.out"
+    test -s "$MACH_HOME/machines/$machine/efi_vars.bin"
     "$ctl" vm restart "$machine"
     expect "$machine" "${guest[@]}" cat mach-live-token
     if [[ $distro == ubuntu ]]; then

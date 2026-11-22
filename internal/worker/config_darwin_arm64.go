@@ -67,36 +67,27 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		setNumber(config, sel("setCPUCount:"), cpus)
 		setNumber(config, sel("setMemorySize:"), memory)
 
-		variableDirectory, err := os.MkdirTemp("", "mach-efi-*")
+		variablePath, exists, cleanup, err := prepareEFIVariables(path, options.persistentEFI)
 		if err != nil {
-			return fmt.Errorf("create disposable EFI variable directory: %w", err)
+			return err
 		}
-		defer os.RemoveAll(variableDirectory)
-		variablePath := filepath.Join(variableDirectory, "efi_vars.bin")
-		sourceVariables := filepath.Join(filepath.Dir(path), "efi_vars.bin")
-		if data, readErr := os.ReadFile(sourceVariables); readErr == nil {
-			if err := os.WriteFile(variablePath, data, 0o600); err != nil {
-				return fmt.Errorf("copy EFI variable store: %w", err)
-			}
-		} else if !os.IsNotExist(readErr) {
-			return fmt.Errorf("read EFI variable store: %w", readErr)
-		}
+		defer cleanup()
 		variableText := fromCString(objcID(native.getClass("NSString")), sel("stringWithUTF8String:"), variablePath)
 		variableURL := fromObject(objcID(native.getClass("NSURL")), sel("fileURLWithPath:"), variableText)
 		variableClass := objcID(native.getClass("VZEFIVariableStore"))
 		var variableStore objcID
-		if _, err := os.Stat(variablePath); err == nil {
+		if exists {
 			variableStore = fromObject(send(variableClass, sel("alloc")), sel("initWithURL:"), variableURL)
 		} else {
 			var variableFailure objcID
 			variableStore = createVariableStore(send(variableClass, sel("alloc")), sel("initCreatingVariableStoreAtURL:options:error:"), variableURL, 0, &variableFailure)
 			runtime.KeepAlive(&variableFailure)
 			if variableStore == 0 {
-				return describe("create disposable EFI variable store", variableFailure)
+				return describe("create EFI variable store", variableFailure)
 			}
 		}
 		if variableStore == 0 {
-			return fmt.Errorf("open disposable EFI variable store")
+			return fmt.Errorf("open EFI variable store")
 		}
 		defer release(variableStore, sel("release"))
 		setObject(boot, sel("setVariableStore:"), variableStore)

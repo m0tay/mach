@@ -15,6 +15,7 @@ type bootOptions struct {
 	listener      net.Listener
 	network       *networkOptions
 	writable      bool
+	persistentEFI bool
 	shareUsers    bool
 	rosetta       bool
 	seedPath      string
@@ -48,7 +49,7 @@ func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, m
 		return fmt.Errorf("expected guest machine ID must not be empty")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		options := bootOptions{expectedAgent: machineID, listener: listener, writable: writable, shareUsers: shareUsers, rosetta: writable}
+		options := bootOptions{expectedAgent: machineID, listener: listener, writable: writable, shareUsers: shareUsers, rosetta: writable, persistentEFI: writable}
 		if subnet != "" || guestIP != "" {
 			network, err := managedNetwork(subnet, guestIP, machineID)
 			if err != nil {
