@@ -1,9 +1,15 @@
 package control
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"os/exec"
@@ -16,23 +22,29 @@ import (
 )
 
 type cloudImage struct {
-	URL      string
-	Member   string
-	Filename string
-	Archive  string
+	URL         string
+	ChecksumURL string
+	Checksum    string
+	Member      string
+	Filename    string
+	Archive     string
 }
 
 var cloudImages = map[string]cloudImage{
 	"debian": {
-		URL:      "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-arm64.tar.xz",
-		Member:   "disk.raw",
-		Filename: "debian-12-genericcloud-arm64.raw",
-		Archive:  "xz",
+		URL:         "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-arm64.tar.xz",
+		ChecksumURL: "https://cloud.debian.org/images/cloud/bookworm/latest/SHA512SUMS",
+		Checksum:    "sha512",
+		Member:      "disk.raw",
+		Filename:    "debian-12-genericcloud-arm64.raw",
+		Archive:     "xz",
 	},
 	"ubuntu": {
-		URL:      "https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-arm64.img",
-		Filename: "ubuntu-24.04-server-cloudimg-arm64.raw",
-		Archive:  "qcow2",
+		URL:         "https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-arm64.img",
+		ChecksumURL: "https://cloud-images.ubuntu.com/releases/noble/release/SHA256SUMS",
+		Checksum:    "sha256",
+		Filename:    "ubuntu-24.04-server-cloudimg-arm64.raw",
+		Archive:     "qcow2",
 	},
 }
 
@@ -65,42 +77,24 @@ func downloadCloudImage(ctx context.Context, target string, image cloudImage) er
 	temporaryPath := temporary.Name()
 	defer os.Remove(temporaryPath)
 	defer temporary.Close()
+	source, err := downloadImageSource(ctx, target, image)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(source.Name())
+	defer source.Close()
 	if image.Archive == "qcow2" {
-		return downloadQCOW2Image(ctx, target, image.URL, temporary, temporaryPath)
+		return convertQCOW2Image(target, source, temporary, temporaryPath)
 	}
 	flag := "-xJOf"
 	if image.Archive == "gz" {
 		flag = "-xzOf"
 	}
-	curl := exec.CommandContext(ctx, "/usr/bin/curl", "--disable", "--fail", "--silent", "--show-error", "--location", image.URL)
-	tar := exec.CommandContext(ctx, "/usr/bin/tar", flag, "-", image.Member)
-	pipe, err := curl.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	var curlError, tarError strings.Builder
-	curl.Stderr = &curlError
-	tar.Stdin, tar.Stdout, tar.Stderr = pipe, temporary, &tarError
-	if err := curl.Start(); err != nil {
-		return err
-	}
-	if err := tar.Start(); err != nil {
-		_ = curl.Process.Kill()
-		_ = curl.Wait()
-		return err
-	}
-	tarWait := tar.Wait()
-	var drainErr error
-	if tarWait == nil {
-		// tar may exit after the archive end marker while curl still has
-		// bytes to deliver. Drain the pipe before checking the HTTP result.
-		_, drainErr = io.Copy(io.Discard, pipe)
-	} else {
-		_ = curl.Process.Kill()
-	}
-	curlWait := curl.Wait()
-	if err := errors.Join(tarWait, drainErr, curlWait); err != nil {
-		return fmt.Errorf("download/extract cloud image: %w: %s %s", err, strings.TrimSpace(curlError.String()), strings.TrimSpace(tarError.String()))
+	var tarError strings.Builder
+	tar := exec.CommandContext(ctx, "/usr/bin/tar", flag, source.Name(), image.Member)
+	tar.Stdout, tar.Stderr = temporary, &tarError
+	if err := tar.Run(); err != nil {
+		return fmt.Errorf("extract cloud image: %w: %s", err, strings.TrimSpace(tarError.String()))
 	}
 	if err := errors.Join(temporary.Sync(), temporary.Close()); err != nil {
 		return err
@@ -114,23 +108,93 @@ func downloadCloudImage(ctx context.Context, target string, image cloudImage) er
 	return nil
 }
 
-func downloadQCOW2Image(ctx context.Context, target, url string, temporary *os.File, temporaryPath string) error {
-	source, err := os.CreateTemp(filepath.Dir(target), ".image-*.qcow2")
+func downloadImageSource(ctx context.Context, target string, image cloudImage) (*os.File, error) {
+	source, err := os.CreateTemp(filepath.Dir(target), ".image-*.download")
+	if err != nil {
+		return nil, err
+	}
+	var curlError strings.Builder
+	curl := exec.CommandContext(ctx, "/usr/bin/curl", "--disable", "--fail", "--silent", "--show-error", "--location", image.URL)
+	curl.Stdout, curl.Stderr = source, &curlError
+	if err := curl.Run(); err != nil {
+		source.Close()
+		os.Remove(source.Name())
+		return nil, fmt.Errorf("download cloud image: %w: %s", err, strings.TrimSpace(curlError.String()))
+	}
+	if image.ChecksumURL != "" {
+		if err := verifyImageChecksum(ctx, source, image); err != nil {
+			source.Close()
+			os.Remove(source.Name())
+			return nil, err
+		}
+	}
+	if _, err := source.Seek(0, io.SeekStart); err != nil {
+		source.Close()
+		os.Remove(source.Name())
+		return nil, err
+	}
+	return source, nil
+}
+
+func verifyImageChecksum(ctx context.Context, source *os.File, image cloudImage) error {
+	var manifest, curlError bytes.Buffer
+	curl := exec.CommandContext(ctx, "/usr/bin/curl", "--disable", "--fail", "--silent", "--show-error", "--location", "--max-filesize", "1048576", image.ChecksumURL)
+	curl.Stdout, curl.Stderr = &manifest, &curlError
+	if err := curl.Run(); err != nil {
+		return fmt.Errorf("download cloud image checksums: %w: %s", err, strings.TrimSpace(curlError.String()))
+	}
+	digest, size, err := checksumHash(image.Checksum)
 	if err != nil {
 		return err
 	}
-	sourcePath := source.Name()
-	defer os.Remove(sourcePath)
-	defer source.Close()
-	var curlError strings.Builder
-	curl := exec.CommandContext(ctx, "/usr/bin/curl", "--disable", "--fail", "--silent", "--show-error", "--location", url)
-	curl.Stdout, curl.Stderr = source, &curlError
-	if err := curl.Run(); err != nil {
-		return fmt.Errorf("download cloud image: %w: %s", err, strings.TrimSpace(curlError.String()))
+	expected, err := checksumForFile(manifest.Bytes(), filepath.Base(image.URL), size)
+	if err != nil {
+		return err
 	}
 	if _, err := source.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
+	if _, err := io.Copy(digest, source); err != nil {
+		return err
+	}
+	actual := hex.EncodeToString(digest.Sum(nil))
+	if actual != expected {
+		return fmt.Errorf("cloud image checksum mismatch: got %s, want %s", actual, expected)
+	}
+	return nil
+}
+
+func checksumHash(algorithm string) (hash.Hash, int, error) {
+	switch algorithm {
+	case "sha256":
+		return sha256.New(), sha256.Size, nil
+	case "sha512":
+		return sha512.New(), sha512.Size, nil
+	default:
+		return nil, 0, fmt.Errorf("unsupported cloud image checksum algorithm %q", algorithm)
+	}
+}
+
+func checksumForFile(manifest []byte, filename string, size int) (string, error) {
+	scanner := bufio.NewScanner(bytes.NewReader(manifest))
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == filename {
+			checksum := strings.ToLower(fields[0])
+			decoded, err := hex.DecodeString(checksum)
+			if err != nil || len(decoded) != size {
+				return "", fmt.Errorf("invalid checksum for %s", filename)
+			}
+			return checksum, nil
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", err
+	}
+	return "", fmt.Errorf("checksum for %s not found", filename)
+}
+
+func convertQCOW2Image(target string, source, temporary *os.File, temporaryPath string) error {
 	input, err := qcow2reader.OpenWithType(source, qcow2.Type)
 	if err != nil {
 		return fmt.Errorf("open downloaded QCOW2 image: %w", err)
