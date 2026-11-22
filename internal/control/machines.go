@@ -14,8 +14,8 @@ import (
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
+	"github.com/m0tay/mach/internal/worker"
 	"go.yaml.in/yaml/v3"
-	"golang.org/x/sys/unix"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -165,6 +165,9 @@ func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineReques
 	if target.IsSystem() {
 		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure cannot be deleted through the VM API")
 	}
+	if err := checkQuiescent(state); err != nil {
+		return nil, status.Error(codes.Aborted, err.Error())
+	}
 	if s.workers.state(target.ID) != "unknown" {
 		return nil, status.Error(codes.FailedPrecondition, "stop the controller-owned worker before deleting the machine")
 	}
@@ -175,6 +178,9 @@ func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineReques
 	directory, err := filepath.EvalSymlinks(target.Directory)
 	if err != nil || filepath.Dir(directory) != root {
 		return nil, status.Error(codes.FailedPrecondition, "machine directory is outside the managed state root")
+	}
+	if err := atomicWrite(filepath.Join(s.root, "migration-rollback-blocked"), []byte("VM disk deletion\n"), 0o600); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if err := os.RemoveAll(directory); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
@@ -228,7 +234,7 @@ func randomID() (string, error) {
 }
 
 func cloneOrCopy(source, target string) error {
-	if err := unix.Clonefile(source, target, unix.CLONE_NOFOLLOW|unix.CLONE_NOOWNERCOPY); err == nil {
+	if err := worker.CloneDisk(source, target); err == nil {
 		return nil
 	}
 	in, err := os.Open(source)

@@ -16,6 +16,7 @@ import (
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
+	"github.com/m0tay/mach/internal/legacy"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -56,6 +57,8 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	if machine.GetSystem() {
 		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure is excluded from fixture workers")
 	}
+	s.metadataMu.RLock()
+	defer s.metadataMu.RUnlock()
 	registry := &s.workers
 	registry.mu.Lock()
 	defer registry.mu.Unlock()
@@ -72,9 +75,9 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	if len(registry.byID) >= 32 {
 		return nil, status.Error(codes.ResourceExhausted, "fixture worker limit reached")
 	}
-	state, err := s.load()
+	state, err := legacy.Load(s.root)
 	if err != nil {
-		return nil, err
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
 	if err := checkQuiescent(state); err != nil {
 		return nil, status.Error(codes.Aborted, err.Error())

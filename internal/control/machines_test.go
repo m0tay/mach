@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
@@ -37,9 +38,22 @@ func TestControllerOwnsMachineMetadataLifecycle(t *testing.T) {
 	if _, err := s.SetDefaultMachine(context.Background(), &api.SetDefaultMachineRequest{Name: state.Machines[0].ID}); err != nil {
 		t.Fatalf("set default by id: %v", err)
 	}
+	pidPath := filepath.Join(state.Machines[0].Directory, "pid")
+	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteMachine(context.Background(), &api.DeleteMachineRequest{Name: "fixture-one"}); status.Code(err) != codes.Aborted {
+		t.Fatalf("delete machine with active Rust PID: %v", err)
+	}
+	if err := os.Remove(pidPath); err != nil {
+		t.Fatal(err)
+	}
 	deleted, err := s.DeleteMachine(context.Background(), &api.DeleteMachineRequest{Name: "fixture-one"})
 	if err != nil || deleted.GetOperation().GetState() != "deleted" {
 		t.Fatalf("delete machine: %+v, %v", deleted, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "migration-rollback-blocked")); err != nil {
+		t.Fatalf("deletion must write the rollback guard: %v", err)
 	}
 	state, err = legacy.Load(root)
 	if err != nil || len(state.Machines) != 0 || state.Config.DefaultMachine != "" {

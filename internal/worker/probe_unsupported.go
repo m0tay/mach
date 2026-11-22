@@ -21,7 +21,8 @@ func bootSmoke(context.Context, string, uint64, uint64, bootOptions) error {
 	return err
 }
 
-func cloneDisk(string, string) error {
+// CloneDisk reports that APFS cloning is unavailable on this platform.
+func CloneDisk(string, string) error {
 	_, err := probe()
 	return err
 }

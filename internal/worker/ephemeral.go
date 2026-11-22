@@ -16,7 +16,7 @@ func BootEphemeralSmoke(ctx context.Context, disk, cpuArg, memoryArg, scratch st
 		return errors.New("ephemeral APFS VM workers require Apple Silicon macOS")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return withEphemeralDisk(path, scratch, cloneDisk, func(clone string) error {
+		return withEphemeralDisk(path, scratch, CloneDisk, func(clone string) error {
 			return bootSmoke(ctx, clone, cpus, memory, bootOptions{writable: true})
 		})
 	})
@@ -31,7 +31,7 @@ func ServeEphemeralGuest(ctx context.Context, listener net.Listener, disk, cpuAr
 		return errors.New("an expected template machine ID is required")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		return withEphemeralDisk(path, scratch, cloneDisk, func(clone string) error {
+		return withEphemeralDisk(path, scratch, CloneDisk, func(clone string) error {
 			return bootSmoke(ctx, clone, cpus, memory, bootOptions{writable: true, listener: listener, expectedAgent: machineID})
 		})
 	})
