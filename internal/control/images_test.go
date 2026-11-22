@@ -59,9 +59,15 @@ func TestValidateRawImage(t *testing.T) {
 func TestCloudImageCatalog(t *testing.T) {
 	for _, distro := range []string{"debian", "ubuntu"} {
 		image := cloudImages[distro]
-		if image.URL == "" || image.Member == "" || image.Filename == "" || image.Archive == "" {
+		if image.URL == "" || image.Filename == "" || image.Archive == "" {
 			t.Errorf("incomplete %s catalog entry: %+v", distro, image)
 		}
+		if image.Archive != "qcow2" && image.Member == "" {
+			t.Errorf("archive catalog entry lacks member: %+v", image)
+		}
+	}
+	if image := cloudImages["ubuntu"]; image.Archive != "qcow2" || image.Member != "" {
+		t.Errorf("Ubuntu must use Canonical's bootable direct QCOW2 image: %+v", image)
 	}
 }
 
