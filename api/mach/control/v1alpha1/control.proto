@@ -57,6 +57,7 @@ message StatusResponse {
   string state = 2;
   string socket_path = 3;
   google.protobuf.Timestamp started_at = 4;
+  bool managed_vm_creation = 5;
 }
 
 message WatchEventsRequest {
@@ -122,6 +123,7 @@ message CreateMachineRequest {
   string distro = 8;
   string vmnet_subnet = 9;
   string vmnet_guest_ip = 10;
+  bool ensure_default = 11;
 }
 
 message CreateMachineResponse {

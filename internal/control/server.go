@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -94,6 +95,7 @@ func requireDeadline(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next
 func (s *server) Status(context.Context, *api.StatusRequest) (*api.StatusResponse, error) {
 	return &api.StatusResponse{
 		Version: version.Version, State: "ready", SocketPath: SocketPath(s.root), StartedAt: s.startedAt,
+		ManagedVmCreation: s.managedVMCreation(),
 	}, nil
 }
 
@@ -160,7 +162,7 @@ func (s *server) GetMachine(_ context.Context, req *api.GetMachineRequest) (*api
 		name = state.Config.DefaultMachine
 	}
 	if name == "" {
-		return nil, status.Error(codes.NotFound, "no default machine configured")
+		return nil, status.Error(codes.NotFound, NoDefaultMachineMessage)
 	}
 	for _, m := range state.Machines {
 		if strings.EqualFold(m.Config.Name, name) || strings.EqualFold(m.ID, name) {
@@ -220,3 +222,8 @@ func (s *server) snapshot(config legacy.Config, m legacy.Machine) *api.Machine {
 }
 
 const RequestTimeout = 5 * time.Second
+const NoDefaultMachineMessage = "no default machine configured"
+
+func (s *server) managedVMCreation() bool {
+	return s.fixtureWorkers && runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
+}

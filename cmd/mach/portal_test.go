@@ -7,12 +7,16 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/m0tay/mach/internal/control"
+	controlapi "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	api "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestPortalOptions(t *testing.T) {
@@ -144,5 +148,57 @@ func TestPortalStreamsExactExit(t *testing.T) {
 	code := runPortal(ctx, []string{"start", "$literal"}, read, &stdout, &stderr)
 	if code != 255 || stdout.String() != "input" || stderr.String() != "diagnostic" {
 		t.Fatalf("portal stdout=%q stderr=%q exit=%d", stdout.String(), stderr.String(), code)
+	}
+}
+
+type firstRunClient struct {
+	controlapi.MachineServiceClient
+	controlapi.SystemServiceClient
+	lookupErr error
+	managed   bool
+	created   *controlapi.CreateMachineRequest
+}
+
+func (f *firstRunClient) GetMachine(context.Context, *controlapi.GetMachineRequest, ...grpc.CallOption) (*controlapi.GetMachineResponse, error) {
+	return &controlapi.GetMachineResponse{}, f.lookupErr
+}
+
+func (f *firstRunClient) Status(context.Context, *controlapi.StatusRequest, ...grpc.CallOption) (*controlapi.StatusResponse, error) {
+	return &controlapi.StatusResponse{ManagedVmCreation: f.managed}, nil
+}
+
+func (f *firstRunClient) CreateMachine(_ context.Context, req *controlapi.CreateMachineRequest, _ ...grpc.CallOption) (*controlapi.CreateMachineResponse, error) {
+	f.created = req
+	return &controlapi.CreateMachineResponse{}, nil
+}
+
+func TestInteractiveDefaultCreation(t *testing.T) {
+	missing := status.Error(codes.NotFound, control.NoDefaultMachineMessage)
+	for _, tc := range []struct {
+		lookup   error
+		managed  bool
+		answer   string
+		prompted bool
+		created  bool
+	}{
+		{nil, true, "yes", false, false},
+		{missing, false, "yes", false, false},
+		{status.Error(codes.NotFound, "configured VM not found"), true, "yes", false, false},
+		{missing, true, "", true, false},
+		{missing, true, "yes\n", true, true},
+	} {
+		client := &firstRunClient{lookupErr: tc.lookup, managed: tc.managed}
+		var prompt bytes.Buffer
+		err := ensureInteractiveDefault(t.Context(), client, client, strings.NewReader(tc.answer), &prompt)
+		want := tc.lookup
+		if tc.created {
+			want = nil
+		}
+		if err != want || (prompt.Len() > 0) != tc.prompted || (client.created != nil) != tc.created {
+			t.Fatalf("lookup=%v managed=%v answer=%q: prompt=%q request=%v err=%v", tc.lookup, tc.managed, tc.answer, prompt.String(), client.created, err)
+		}
+		if tc.created && (client.created.GetDistro() != "ubuntu" || !client.created.GetEnsureDefault()) {
+			t.Fatalf("unexpected creation request: %v", client.created)
+		}
 	}
 }

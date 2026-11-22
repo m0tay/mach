@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
@@ -37,6 +36,14 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	state, err := legacy.Load(s.root)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	if req.GetEnsureDefault() && state.Config.DefaultMachine != "" {
+		return &api.CreateMachineResponse{Operation: &api.Operation{
+			Resource: state.Config.DefaultMachine, State: "existing",
+		}}, nil
+	}
+	if req.GetEnsureDefault() && (req.GetImage() != "" || !s.managedVMCreation()) {
+		return nil, status.Error(codes.Unavailable, "default VM creation requires a controller with managed cloud VM support")
 	}
 	name := strings.ToLower(req.GetName())
 	if name == "" {
@@ -69,7 +76,7 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	}
 	source := req.GetImage()
 	var agent []byte
-	managedImage := source == "" && s.fixtureWorkers && runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
+	managedImage := source == "" && s.managedVMCreation()
 	if req.GetVmnetSubnet() != "" || req.GetVmnetGuestIp() != "" {
 		if _, err := worker.GuestNetworkMAC(req.GetVmnetSubnet(), req.GetVmnetGuestIp(), ""); err != nil {
 			return nil, status.Error(codes.InvalidArgument, err.Error())

@@ -322,13 +322,14 @@ func (*StatusRequest) Descriptor() ([]byte, []int) {
 }
 
 type StatusResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
-	SocketPath    string                 `protobuf:"bytes,3,opt,name=socket_path,json=socketPath,proto3" json:"socket_path,omitempty"`
-	StartedAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Version           string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	State             string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	SocketPath        string                 `protobuf:"bytes,3,opt,name=socket_path,json=socketPath,proto3" json:"socket_path,omitempty"`
+	StartedAt         *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	ManagedVmCreation bool                   `protobuf:"varint,5,opt,name=managed_vm_creation,json=managedVmCreation,proto3" json:"managed_vm_creation,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *StatusResponse) Reset() {
@@ -387,6 +388,13 @@ func (x *StatusResponse) GetStartedAt() *timestamppb.Timestamp {
 		return x.StartedAt
 	}
 	return nil
+}
+
+func (x *StatusResponse) GetManagedVmCreation() bool {
+	if x != nil {
+		return x.ManagedVmCreation
+	}
+	return false
 }
 
 type WatchEventsRequest struct {
@@ -913,6 +921,7 @@ type CreateMachineRequest struct {
 	Distro        string                 `protobuf:"bytes,8,opt,name=distro,proto3" json:"distro,omitempty"`
 	VmnetSubnet   string                 `protobuf:"bytes,9,opt,name=vmnet_subnet,json=vmnetSubnet,proto3" json:"vmnet_subnet,omitempty"`
 	VmnetGuestIp  string                 `protobuf:"bytes,10,opt,name=vmnet_guest_ip,json=vmnetGuestIp,proto3" json:"vmnet_guest_ip,omitempty"`
+	EnsureDefault bool                   `protobuf:"varint,11,opt,name=ensure_default,json=ensureDefault,proto3" json:"ensure_default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1015,6 +1024,13 @@ func (x *CreateMachineRequest) GetVmnetGuestIp() string {
 		return x.VmnetGuestIp
 	}
 	return ""
+}
+
+func (x *CreateMachineRequest) GetEnsureDefault() bool {
+	if x != nil {
+		return x.EnsureDefault
+	}
+	return false
 }
 
 type CreateMachineResponse struct {
@@ -2431,14 +2447,15 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\vbackup_path\x18\x02 \x01(\tR\n" +
 	"backupPath\x12\x18\n" +
 	"\achanged\x18\x03 \x01(\bR\achanged\"\x0f\n" +
-	"\rStatusRequest\"\x9c\x01\n" +
+	"\rStatusRequest\"\xcc\x01\n" +
 	"\x0eStatusResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1f\n" +
 	"\vsocket_path\x18\x03 \x01(\tR\n" +
 	"socketPath\x129\n" +
 	"\n" +
-	"started_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\";\n" +
+	"started_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12.\n" +
+	"\x13managed_vm_creation\x18\x05 \x01(\bR\x11managedVmCreation\";\n" +
 	"\x12WatchEventsRequest\x12%\n" +
 	"\x0eafter_sequence\x18\x01 \x01(\x04R\rafterSequence\"\xb8\x01\n" +
 	"\x13WatchEventsResponse\x12\x1a\n" +
@@ -2479,7 +2496,7 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
 	"\x0finclude_network\x18\x02 \x01(\bR\x0eincludeNetwork\"N\n" +
 	"\x12GetMachineResponse\x128\n" +
-	"\amachine\x18\x01 \x01(\v2\x1e.mach.control.v1alpha1.MachineR\amachine\"\xa9\x02\n" +
+	"\amachine\x18\x01 \x01(\v2\x1e.mach.control.v1alpha1.MachineR\amachine\"\xd0\x02\n" +
 	"\x14CreateMachineRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x12\n" +
@@ -2492,7 +2509,8 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x06distro\x18\b \x01(\tR\x06distro\x12!\n" +
 	"\fvmnet_subnet\x18\t \x01(\tR\vvmnetSubnet\x12$\n" +
 	"\x0evmnet_guest_ip\x18\n" +
-	" \x01(\tR\fvmnetGuestIp\"W\n" +
+	" \x01(\tR\fvmnetGuestIp\x12%\n" +
+	"\x0eensure_default\x18\v \x01(\bR\rensureDefault\"W\n" +
 	"\x15CreateMachineResponse\x12>\n" +
 	"\toperation\x18\x01 \x01(\v2 .mach.control.v1alpha1.OperationR\toperation\")\n" +
 	"\x13StartMachineRequest\x12\x12\n" +

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/m0tay/mach/internal/control"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
@@ -80,6 +82,40 @@ func runPortal(ctx context.Context, args []string, stdin *os.File, stdout, stder
 	return streamPortal(ctx, start, stdin, stdout, stderr)
 }
 
+func ensureInteractiveDefault(ctx context.Context, machine api.MachineServiceClient, system api.SystemServiceClient, input io.Reader, prompt io.Writer) error {
+	check, cancel := context.WithTimeout(ctx, control.RequestTimeout)
+	_, err := machine.GetMachine(check, &api.GetMachineRequest{})
+	cancel()
+	if status.Code(err) != codes.NotFound || status.Convert(err).Message() != control.NoDefaultMachineMessage {
+		return err
+	}
+	missing := err
+	check, cancel = context.WithTimeout(ctx, control.RequestTimeout)
+	state, err := system.Status(check, &api.StatusRequest{})
+	cancel()
+	if err != nil {
+		return err
+	}
+	if !state.GetManagedVmCreation() {
+		return missing
+	}
+	if _, err := fmt.Fprint(prompt, "No default VM. Create an Ubuntu VM? [y/N] "); err != nil {
+		return err
+	}
+	line, err := bufio.NewReader(io.LimitReader(input, 4096)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	answer := strings.TrimSpace(line)
+	if !strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes") {
+		return missing
+	}
+	create, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	_, err = machine.CreateMachine(create, &api.CreateMachineRequest{Distro: "ubuntu", EnsureDefault: true})
+	return err
+}
+
 func streamPortal(ctx context.Context, start *api.ExecStart, stdin *os.File, stdout, stderr io.Writer) int {
 	root, err := stateRoot()
 	if err != nil {
@@ -92,9 +128,18 @@ func streamPortal(ctx context.Context, start *api.ExecStart, stdin *os.File, std
 		return exitUnavailable
 	}
 	defer conn.Close()
+	machines := api.NewMachineServiceClient(conn)
+	fd := int(stdin.Fd())
+	output, outputIsFile := stdout.(*os.File)
+	interactive := term.IsTerminal(fd) && outputIsFile && term.IsTerminal(int(output.Fd()))
+	if interactive && start.GetMachine() == "" && start.GetEphemeralDistro() == "" {
+		if err := ensureInteractiveDefault(ctx, machines, api.NewSystemServiceClient(conn), stdin, stderr); err != nil {
+			return portalError(stderr, err)
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := api.NewMachineServiceClient(conn).Exec(ctx)
+	stream, err := machines.Exec(ctx)
 	if err != nil {
 		return portalError(stderr, err)
 	}
@@ -102,9 +147,7 @@ func streamPortal(ctx context.Context, start *api.ExecStart, stdin *os.File, std
 	signals := make(chan os.Signal, 8)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGWINCH)
 	defer signal.Stop(signals)
-	fd := int(stdin.Fd())
-	output, outputIsFile := stdout.(*os.File)
-	if term.IsTerminal(fd) && outputIsFile && term.IsTerminal(int(output.Fd())) {
+	if interactive {
 		columns, rows, err := term.GetSize(fd)
 		if err != nil {
 			return portalError(stderr, err)
