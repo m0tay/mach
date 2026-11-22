@@ -101,9 +101,6 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
 		return nil, status.Error(codes.FailedPrecondition, "fixture disk must be inside the fixture state directory")
 	}
-	if _, err := os.Lstat(GuestSocketPath(s.root, id)); !errors.Is(err, os.ErrNotExist) {
-		return nil, status.Error(codes.Aborted, "a worker socket already exists or cannot be inspected")
-	}
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

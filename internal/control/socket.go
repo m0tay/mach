@@ -3,11 +3,15 @@ package control
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -107,6 +111,19 @@ func listenLocal(path string) (net.Listener, error) {
 	if err := prepareSocketDirectory(path); err != nil {
 		return nil, err
 	}
+	// Serialize inspection and bind for staged listeners sharing this directory.
+	fd, err := unix.Open(filepath.Join(filepath.Dir(path), ".bind.lock"),
+		unix.O_CREAT|unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open bind lock: %w", err)
+	}
+	defer unix.Close(fd)
+	if err := unix.Flock(fd, unix.LOCK_EX); err != nil {
+		return nil, fmt.Errorf("acquire bind lock: %w", err)
+	}
+	if err := removeStaleSocket(path); err != nil {
+		return nil, err
+	}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return nil, fmt.Errorf("bind local socket: %w", err)
@@ -116,4 +133,40 @@ func listenLocal(path string) (net.Listener, error) {
 		return nil, err
 	}
 	return localListener{listener}, nil
+}
+
+// Only a refused connection proves a bound pathname no longer has a listener.
+func removeStaleSocket(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSocket == 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return fmt.Errorf("refuse to replace non-socket or foreign-owned path %s", path)
+	}
+	conn, err := net.DialTimeout("unix", path, 250*time.Millisecond)
+	if err == nil {
+		conn.Close()
+		return fmt.Errorf("local listener is already active at %s", path)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		return fmt.Errorf("probe existing socket: %w", err)
+	}
+	current, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, current) {
+		return fmt.Errorf("socket changed during inspection: %s", path)
+	}
+	return os.Remove(path)
 }
