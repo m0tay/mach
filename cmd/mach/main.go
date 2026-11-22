@@ -217,9 +217,24 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status | k8s status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status|relay | k8s status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
+		return 0
+	}
+
+	if len(args) >= 2 && args[0] == "docker" && args[1] == "relay" {
+		if len(args) != 3 || args[2] == "" || os.Getenv("MACH_HOME") == "" {
+			fmt.Fprintln(stderr, "Usage: MACH_HOME=FIXTURE_DIRECTORY machctl docker relay MACHINE")
+			return exitUsage
+		}
+		root, err := stateRoot()
+		if err == nil {
+			err = control.ServeDockerRelay(ctx, root, args[2], stderr)
+		}
+		if err != nil {
+			return portalError(stderr, err)
+		}
 		return 0
 	}
 

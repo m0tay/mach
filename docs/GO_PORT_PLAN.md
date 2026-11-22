@@ -180,7 +180,7 @@ The staged controller delegates container start, stop, and status to the documen
 
 ## Staged legacy engine discovery
 
-The controller lists legacy Docker and K3s only when matching infrastructure metadata exists. The staged `machctl docker status --json` probes the existing Unix socket with Docker's read-only ping. `machctl k8s status [--json]` checks the configured K3s loopback port and reports TCP reachability. Use `kubectl --context mach` to verify the cluster itself. Discovery leaves legacy state in place. Go-managed tunnels and lifecycle, Compose coverage, and preserved volume tests remain pending.
+The controller lists legacy Docker and K3s only when matching infrastructure metadata exists. The staged `machctl docker status --json` probes the existing Unix socket with Docker's read-only ping. `machctl k8s status [--json]` checks the configured K3s loopback port and reports TCP reachability. Use `kubectl --context mach` to verify the cluster itself. Discovery leaves legacy state in place. For staged transport validation, run `MACH_HOME=FIXTURE_STATE machctl docker relay MACHINE` against a fixture already running dockerd. The foreground relay binds `FIXTURE_STATE/run/docker.sock` with mode 0600, checks the client UID, and forwards to the guest socket over Virtio. Set `DOCKER_HOST=unix://FIXTURE_STATE/run/docker.sock` for Docker client checks and stop the relay with Ctrl-C. Managed infrastructure startup, Docker context handoff, Compose coverage, and preserved volume tests remain pending.
 
 ## Staged ephemeral disks
 
