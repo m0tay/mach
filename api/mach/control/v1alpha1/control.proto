@@ -96,6 +96,7 @@ message VmnetReservation {
   string subnet = 1;
   string guest_ip = 2;
   string mac_address = 3;
+  bool shared = 4;
 }
 
 message ListMachinesRequest {
@@ -127,6 +128,7 @@ message CreateMachineRequest {
   string vmnet_subnet = 9;
   string vmnet_guest_ip = 10;
   bool ensure_default = 11;
+  bool vmnet_shared = 12;
 }
 
 message CreateMachineResponse {

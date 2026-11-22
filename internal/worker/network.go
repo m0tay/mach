@@ -9,6 +9,7 @@ import (
 )
 
 type networkOptions struct {
+	shared      bool
 	subnet      [4]byte
 	reservation [4]byte
 	mac         [6]byte

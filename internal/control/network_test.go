@@ -37,8 +37,15 @@ func TestInspectOptionalVMNetReservation(t *testing.T) {
 	after, err := s.GetMachine(t.Context(), request)
 	network := after.GetMachine().GetVmnet()
 	if err != nil || network.GetSubnet() != "192.168.75.0/24" || network.GetGuestIp() != "192.168.75.28" ||
-		network.GetMacAddress() == "" || after.GetMachine().GetIpAddress() != "" {
+		network.GetMacAddress() == "" || network.GetShared() || after.GetMachine().GetIpAddress() != "" {
 		t.Fatalf("inspect reservation: %v, %v", after, err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, managedNetworkFile), []byte("192.168.75.0/24\n192.168.75.28\nshared\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shared, err := s.GetMachine(t.Context(), request)
+	if err != nil || !shared.GetMachine().GetVmnet().GetShared() || shared.GetMachine().GetVmnet().GetMacAddress() != network.GetMacAddress() {
+		t.Fatalf("inspect shared reservation: %v, %v", shared, err)
 	}
 	if err := os.WriteFile(filepath.Join(directory, managedNetworkFile), []byte("malformed"), 0o600); err != nil {
 		t.Fatal(err)

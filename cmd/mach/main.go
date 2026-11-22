@@ -111,16 +111,20 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 		}
 		managed := len(args) > 0 && args[0] == "worker-agent-serve-managed"
 		var subnet, guestIP string
-		var shareUsers bool
+		var shareUsers, sharedNetwork bool
 		if managed && len(args) >= 5 {
 			extra := args[5:]
 			if len(extra) > 0 && extra[0] == "--share-users" {
 				shareUsers = true
 				extra = extra[1:]
 			}
-			if len(extra) == 3 && extra[0] == "--vmnet" {
+			if len(extra) >= 3 && extra[0] == "--vmnet" {
 				subnet, guestIP = extra[1], extra[2]
 				extra = extra[3:]
+				if len(extra) == 1 && extra[0] == "--vmnet-shared" {
+					sharedNetwork = true
+					extra = extra[1:]
+				}
 			}
 			if len(extra) == 0 {
 				args = args[:5]
@@ -133,7 +137,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 				listener, err = control.ListenGuest(root, args[4])
 				if err == nil {
 					defer listener.Close()
-					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed, shareUsers, subnet, guestIP)
+					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed, shareUsers, subnet, guestIP, sharedNetwork)
 				}
 			}
 			if err != nil {
@@ -217,7 +221,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status|relay | k8s status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status|relay | k8s status | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP [--vmnet-shared]] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -356,6 +360,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		response, err = api.NewMachineServiceClient(conn).CreateMachine(request, &api.CreateMachineRequest{
 			Name: adminArgs.name, Distro: adminArgs.distro, Image: adminArgs.image, Cpus: adminArgs.cpus,
 			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated, VmnetSubnet: adminArgs.vmnetSubnet, VmnetGuestIp: adminArgs.vmnetGuestIP,
+			VmnetShared: adminArgs.vmnetShared,
 		})
 	case "vm rm":
 		response, err = api.NewMachineServiceClient(conn).DeleteMachine(request,
@@ -421,6 +426,7 @@ func restartMachine(ctx context.Context, client api.MachineServiceClient, name s
 
 type adminCommand struct {
 	follow       bool
+	vmnetShared  bool
 	vmnetSubnet  string
 	vmnetGuestIP string
 	command      string
@@ -486,6 +492,8 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 				return adminCommand{}, false
 			}
 			result.disk = value
+		case arg == "--vmnet-shared" && result.command == "vm create" && !result.vmnetShared:
+			result.vmnetShared = true
 		case arg == "--vmnet" && result.command == "vm create" && result.vmnetSubnet == "" &&
 			index+2 < len(args) && args[index+1] != "" && args[index+2] != "":
 			result.vmnetSubnet, result.vmnetGuestIP = args[index+1], args[index+2]
@@ -502,7 +510,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			return adminCommand{}, false
 		}
 	}
-	if result.command == "vm create" && result.distro == "" || result.command == "vm rm" && result.name == "" {
+	if result.command == "vm create" && (result.distro == "" || result.vmnetShared && result.vmnetSubnet == "") || result.command == "vm rm" && result.name == "" {
 		return adminCommand{}, false
 	}
 	return result, true
@@ -581,8 +589,12 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 			m.GetName(), m.GetDistro(), m.GetState(), m.GetCpus(), m.GetMemoryMib(), m.GetDiskGib())
 		if err == nil && m.GetVmnet() != nil {
 			network := m.GetVmnet()
-			_, err = fmt.Fprintf(out, "vmnet reservation: %s in %s (MAC %s)\n",
-				network.GetGuestIp(), network.GetSubnet(), network.GetMacAddress())
+			mode := "host-only"
+			if network.GetShared() {
+				mode = "shared"
+			}
+			_, err = fmt.Fprintf(out, "vmnet reservation: %s in %s (MAC %s, %s)\n",
+				network.GetGuestIp(), network.GetSubnet(), network.GetMacAddress(), mode)
 		}
 		return err
 	case *api.ListMachinesResponse:

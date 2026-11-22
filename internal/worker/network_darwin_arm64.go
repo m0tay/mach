@@ -12,8 +12,9 @@ type vmnetConfig uintptr
 type vmnetNetwork uintptr
 
 const (
-	vmnetHostMode = 1000
-	vmnetSuccess  = 1000
+	vmnetHostMode   = 1000
+	vmnetSharedMode = 1001
+	vmnetSuccess    = 1000
 )
 
 func attachNetwork(native objcRuntime, config objcID, options networkOptions) error {
@@ -39,7 +40,11 @@ func attachNetwork(native objcRuntime, config objcID, options networkOptions) er
 	purego.RegisterLibFunc(&releaseConfig, cf, "CFRelease")
 
 	var status uint32
-	netConfig := createConfig(vmnetHostMode, &status)
+	mode := uint32(vmnetHostMode)
+	if options.shared {
+		mode = vmnetSharedMode
+	}
+	netConfig := createConfig(mode, &status)
 	if netConfig == 0 {
 		return fmt.Errorf("create vmnet configuration: status %d", status)
 	}

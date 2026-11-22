@@ -143,6 +143,9 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		}
 		if reservation != nil {
 			args = append(args, "--vmnet", reservation.GetSubnet(), reservation.GetGuestIp())
+			if reservation.GetShared() {
+				args = append(args, "--vmnet-shared")
+			}
 		}
 	}
 	cmd := exec.Command(executable, args...)

@@ -44,7 +44,7 @@ func CheckGuestAgent(ctx context.Context, disk, cpuArg, memoryArg, machineID str
 }
 
 // ServeGuestAgent boots a fixture and relays its agent to a local listener.
-func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, machineID string, writable, shareUsers bool, subnet, guestIP string) error {
+func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, machineID string, writable, shareUsers bool, subnet, guestIP string, sharedNetwork bool) error {
 	if machineID == "" {
 		return fmt.Errorf("expected guest machine ID must not be empty")
 	}
@@ -55,6 +55,7 @@ func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, m
 			if err != nil {
 				return err
 			}
+			network.shared = sharedNetwork
 			options.network = &network
 		}
 		return bootSmoke(ctx, path, cpus, memory, options)

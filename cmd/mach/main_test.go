@@ -197,6 +197,10 @@ func TestParseMachineMutationCommands(t *testing.T) {
 		created.image != "/tmp/base.raw" || created.cpus != 4 || created.memory != 4096 || created.disk != 30 || !created.isolated {
 		t.Fatalf("create parse: %+v, %v", created, ok)
 	}
+	shared, ok := parseAdminCommand(strings.Fields("vm create debian --vmnet-shared --vmnet 192.168.75.0/24 192.168.75.28"))
+	if !ok || !shared.vmnetShared || shared.vmnetSubnet != "192.168.75.0/24" || shared.vmnetGuestIP != "192.168.75.28" {
+		t.Fatalf("shared vmnet parse: %+v, %v", shared, ok)
+	}
 	removed, ok := parseAdminCommand(strings.Fields("vm rm dev --force"))
 	if !ok || removed.name != "dev" || !removed.force {
 		t.Fatalf("remove parse: %+v, %v", removed, ok)
@@ -210,7 +214,7 @@ func TestParseMachineMutationCommands(t *testing.T) {
 	if restarted, ok := parseAdminCommand(strings.Fields("vm restart dev")); !ok || restarted.name != "dev" {
 		t.Fatalf("restart parse: %+v, %v", restarted, ok)
 	}
-	for _, invalid := range []string{"vm create", "vm create debian --cpus nope", "vm rm", "vm default one two"} {
+	for _, invalid := range []string{"vm create", "vm create debian --cpus nope", "vm create debian --vmnet-shared", "vm rm", "vm default one two"} {
 		if parsed, ok := parseAdminCommand(strings.Fields(invalid)); ok {
 			t.Errorf("invalid command accepted: %q => %+v", invalid, parsed)
 		}

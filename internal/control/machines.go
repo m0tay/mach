@@ -77,7 +77,7 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	source := req.GetImage()
 	var agent []byte
 	managedImage := source == "" && s.managedVMCreation()
-	if req.GetVmnetSubnet() != "" || req.GetVmnetGuestIp() != "" {
+	if req.GetVmnetSubnet() != "" || req.GetVmnetGuestIp() != "" || req.GetVmnetShared() {
 		if _, err := worker.GuestNetworkMAC(req.GetVmnetSubnet(), req.GetVmnetGuestIp(), ""); err != nil {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
@@ -136,6 +136,9 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 				return nil, status.Error(codes.InvalidArgument, err.Error())
 			}
 			config := subnet + "\n" + req.GetVmnetGuestIp() + "\n"
+			if req.GetVmnetShared() {
+				config += "shared\n"
+			}
 			if err := os.WriteFile(filepath.Join(directory, managedNetworkFile), []byte(config), 0o600); err != nil {
 				return nil, status.Error(codes.Internal, err.Error())
 			}
