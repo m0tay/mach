@@ -21,3 +21,18 @@ For file throughput, time `machctl push` and `machctl pull` over a fixed-size in
 Before sharing captures, review them for local paths, machine names, IPs, SSH options, and other host-specific details. Remove only task-owned VM and relay fixtures and compare the final inventory with the initial inventory.
 
 The checked-in fixtures are synthetic inputs derived from the Rust serialization code. Actual signed CLI output, performance measurements, and live validation still require the dedicated host.
+
+## Staged Go warm comparison
+
+Use a Rust baseline captured with the current script, which records the Mac model, OS build, and VM distro and resources. On the same Mac, use a new isolated state root, signed staged Go binaries, and a running Go fixture prepared from the same distro image and with the same CPU, memory, and disk settings. Run the comparison from the port checkout:
+
+```sh
+python3 scripts/go_port_benchmark.py \
+  --bin-dir "$GO_BIN_DIR" \
+  --benchmark-home "$GO_MACH_HOME" \
+  --machine "$GO_BASELINE_VM" \
+  --rust-report "$HOME/rust-baseline-capture/rust-baseline.json" \
+  --output "$HOME/go-benchmark.json"
+```
+
+The comparison records the raw samples and p95 for all three warm commands. It evaluates the Rust p95 and 25 ms targets for status and VM listing. The warm `true` sample includes guest execution, so measuring host overhead separately still requires a paired guest-side baseline. Boot, relay throughput, and idle resource measurements use the procedures above.

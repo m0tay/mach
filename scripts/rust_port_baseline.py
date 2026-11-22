@@ -89,6 +89,14 @@ def timings(binary, args, home, count, timeout=30, warmups=5):
     }
 
 
+def benchmark_host():
+    return {
+        "platform": platform.platform(),
+        "model": subprocess.check_output(["/usr/sbin/sysctl", "-n", "hw.model"], text=True).strip(),
+        "os_build": subprocess.check_output(["/usr/bin/sw_vers", "-buildVersion"], text=True).strip(),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, required=True)
@@ -136,6 +144,13 @@ def main():
         vm = json.loads(inventory.stdout)
         if vm.get("state") != "running":
             parser.error("benchmark VM must already be running")
+        report["benchmark_host"] = benchmark_host()
+        report["benchmark_machine"] = {
+            "distro": vm["distro"],
+            "cpus": vm["hardware"]["cpus"],
+            "memory_mib": vm["hardware"]["memory_mb"],
+            "disk_gib": vm["hardware"]["disk_gb"],
+        }
         report["timings"] = {}
         for label, binary, command in (
             ("status", ctl, ["status"]),
