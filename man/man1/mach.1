@@ -1,139 +1,119 @@
 .TH MACH 1 "November 2, 2026" "Mach 0.15.0" "Mach Manual"
 .SH NAME
-mach \- Linux virtualization and command runner for macOS Apple Silicon
+mach \- open a Linux shell or run a command in a Mach virtual machine
 .SH SYNOPSIS
 .B mach
-.br
-.B mach
-[\fB\-m\fR \fImachine\fR] [\fB\-u\fR \fIuser\fR] [\fB\-w\fR \fIdir\fR]
-\fIcommand\fR [\fIargs...\fR]
-.br
-.B mach
-\fIsubcommand\fR [\fIargs...\fR]
+[
+.B \-m
+.IR machine ]
+[
+.B \-u
+.IR user ]
+[
+.B \-C
+.IR directory ]
+[
+.B \-e
+.IR key [= value ]]
+[
+.B \-\-
+]
+[
+.IR command " [" args ...]]
 .SH DESCRIPTION
 .B mach
-runs Linux virtual machines on Apple Silicon using Apple's
-\fBVirtualization.framework\fR through Rust and Objective-C. First use may
-download an image, create a disk, boot Linux, and wait for SSH. Performance
-depends on the host and guest workload.
-
-\fBmach\fR can be used in three distinct ways:
-
-.TP
-.B 1. Interactive Linux Shell
-Running \fBmach\fR with no arguments opens an interactive login shell inside
-the default Linux machine.
+is the transparent guest portal for Mach on Apple Silicon macOS. With no
+command it opens an interactive shell in the selected virtual machine. With a
+command it streams standard input, standard output, standard error, terminal
+resize events, and supported signals through the Mach controller and returns
+the guest command's exit status.
 .PP
-.RS
-.nf
-$ mach
-root@debian:~# uname -a
-Linux debian 6.1.0-53-cloud-arm64 #1 SMP aarch64
-.fi
-.RE
-
-.TP
-.B 2. Transparent Command Execution
-Prefix a guest command with \fBmach\fR to execute it through SSH. Local
-lifecycle verbs are reserved. Output and the remote command exit status are
-returned to the terminal; SSH transport failures can return status 255.
+Command words are not interpreted as local lifecycle or administration
+commands. For example,
+.B mach stop
+runs the guest executable named
+.BR stop .
+Use
+.BR machctl (1)
+for all VM, engine, network, configuration, and controller administration.
 .PP
-.RS
-.nf
-$ mach uname -a
-$ mach cat /etc/os-release
-$ mach -m debian -u root apt update
-.fi
-.RE
-
-.TP
-.B 3. Machine & Subsystem Management
-Basic lifecycle verbs are reserved by \fBmach\fR: start, stop, restart, shell,
-create, delete, list (ls), and menu. Use \fBmachctl\fR for administration. In
-particular, \fBmach docker\fR executes the guest Docker CLI; it does not
-manage the host integration.
-.PP
-.RS
-.nf
-$ mach start debian
-$ machctl top
-$ machctl docker start
-$ machctl k8s enable
-.fi
-.RE
-
+When no machine is selected, Mach uses the configured default. If no default
+exists and the terminal is interactive, Mach may offer to create a default
+Ubuntu VM. Non-interactive use reports the missing default instead of
+prompting.
 .SH OPTIONS
 .TP
-.BI \-m " " machine ", " \-\-machine " " machine
-Specify the target Linux virtual machine (defaults to the configured default
-machine, or the first running machine).
+.BI \-m " " machine
+Run in the named machine instead of the configured default.
 .TP
-.BI \-u " " user ", " \-\-user " " user
-Specify the guest username to run the command as (e.g., \fIroot\fR,
-\fIdebian\fR, \fIubuntu\fR).
+.BI \-u " " user
+Run as the named guest user.
 .TP
-.BI \-w " " dir ", " \-\-workdir " " dir
-Set the working directory inside the guest VM before executing the command.
-Failure to enter an explicitly selected directory fails the command. By
-default, a host working directory under /Users is used when it exists in the
-guest; otherwise the guest home directory is used.
+.BI \-C " " directory
+Set the guest working directory. Without this option, a current macOS path
+under
+.B /Users
+is passed through to the guest; other host paths are not selected
+automatically.
 .TP
-.B \-h\fR, \fB\-\-help
-Print summary help and options.
+.BI \-e " " key [= value ]
+Add an environment variable to the guest process. If only
+.I key
+is given, inherit its value from the host environment. The option may be
+repeated.
 .TP
-.B \-V\fR, \fB\-\-version
-Print the Mach version number.
-
-.SH COMMAND ARGUMENTS
-Use \fBmach -- command args...\fR to bypass local command routing for a guest
-executable with a reserved name. Arguments are passed literally through SSH.
-For guest shell expansion, invoke a shell explicitly, for example \fBmach sh
--c 'printf "%s\\n" "$HOME"'\fR. Machine selection uses \fB-m\fR; a leading
-command argument is not interpreted as a machine name. Interactive terminals
-request an SSH PTY; redirected input/output uses a non-PTY session.
-
-.SH ENVIRONMENT & FILE SHARING
+.B \-\-
+End portal option parsing. Use this before a guest command whose name begins
+with a hyphen.
 .TP
-.B /Users Parity
-The entire macOS \fB/Users\fR hierarchy is shared directly into the Linux
-guest via Apple VirtioFS at \fB/Users\fR, providing matching host and guest
-paths. Guest commands can access shared host files.
+.BR \-h , " " \-\-help
+Print portal usage.
 .TP
-.B Dynamic Port Forwarding
-Container ports exposed inside the guest VM are automatically bound on macOS
-localhost (\fB127.0.0.1\fR) in user space without requiring root privileges.
-.TP
-.B Local DNS Routing
-Machine and container domain integration uses the local \fB*.mach.local\fR
-domain through the background responder and macOS resolver configuration.
-Availability depends on service health and the target workload.
-.TP
-.B Rosetta 2 Translation
-Intel \fBx86_64\fR binaries and Linux containers can use Apple Rosetta 2 for
-Linux when available and configured (\fBdocker run --platform linux/amd64\fR).
-
+.B \-\-version
+Print the Mach version.
+.SH COMMAND EXECUTION
+Arguments after the first non-option are passed literally to the guest. Shell
+expansion is not implicit; invoke a guest shell explicitly when it is needed,
+for example:
+.PP
+.RS
+.nf
+mach sh -c 'printf "%s\\n" "$HOME"'
+.fi
+.RE
+.PP
+An interactive terminal receives a guest PTY. Redirected input or output uses
+a non-PTY stream. The portal forwards interrupt, terminate, hangup, quit, and
+terminal resize events when applicable.
 .SH EXAMPLES
 .TP
-.B Open default Linux shell
+.B Open a shell in the default machine
 mach
 .TP
-.B Run a quick Linux command from macOS
-mach uname -m
+.B Run a command in the default machine
+mach uname -a
 .TP
-.B Execute as root in a specific machine
-mach -m fedora -u root dnf install -y htop
+.B Run as root in a selected machine
+mach -m debian -u root apt-get update
 .TP
-.B Monitor resources in real-time
-machctl top
+.B Select a working directory and inherit an environment variable
+mach -C /Users/alice/project -e TERM make test
 .TP
-.B Configure Docker CLI context
-machctl docker start
-
+.B Run a guest command beginning with a hyphen
+mach -- -guest-command
+.SH FILE SHARING
+Managed guests can expose the macOS
+.B /Users
+hierarchy at the same guest path. Guest commands must therefore be treated as
+able to access shared host files. Availability depends on the machine's
+configuration and health.
+.SH EXIT STATUS
+For a successfully started guest process,
+.B mach
+returns that process's exit status. Portal usage errors return 2; unavailable
+controller or transport state returns 5; other local failures return 1.
 .SH SEE ALSO
-.BR machctl (1),
-.BR docker (1),
-.BR kubectl (1)
-
+.BR machctl (1)
 .SH AUTHORS
 Written and maintained by Douglas Lobo and the Mach contributors.
 .SH REPORTING BUGS

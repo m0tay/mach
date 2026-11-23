@@ -1,204 +1,163 @@
 .TH MACHCTL 1 "November 2, 2026" "Mach 0.15.0" "Machctl Manual"
 .SH NAME
-machctl \- administrative control plane for Mach Linux machines, containers,
-and Kubernetes
+machctl \- administer Mach virtual machines and host services
 .SH SYNOPSIS
 .B machctl
-[\fIcommand\fR] [\fIflags\fR]
+.I group command
+[
+.IR options ]
+.br
+.B machctl completion
+.BR bash | fish | zsh
+.br
+.B machctl version
 .SH DESCRIPTION
 .B machctl
-is the management CLI for \fBMach\fR, providing controls for Linux virtual
-machines, OCI container integration, Kubernetes clusters, Apple Silicon
-Rosetta 2 translation, networking, and system diagnostics.
-
-.SH LINUX MACHINE COMMANDS
+is Mach's administrative CLI. It manages the per-user controller, virtual
+machines, Apple container integration, legacy engine status, networking, and
+configuration. To open a guest shell or run a guest command, use
+.BR mach (1).
+.PP
+Read commands accept
+.B --json
+unless noted otherwise. The default output is intended for people; JSON output
+uses the controller's structured response fields.
+.SH SYSTEM COMMANDS
 .TP
-.BI create " [" distro "] [" name "] [" options "]"
-Create a new Linux virtual machine.
-Options:
-.RS
+.B system status
+Show controller state and version.
 .TP
-.BI distro
-Linux distribution (\fIdebian\fR, \fIubuntu\fR, \fIfedora\fR, \fIalpine\fR).
-Defaults to \fIubuntu\fR. The machine name defaults to the distro name, with a
-numeric suffix if needed.
+.B system logs [--follow]
+Print controller logs, optionally continuing to follow them.
 .TP
-.BI \-c " " cpus ", " \-\-cpus " " cpus
-Number of virtual CPUs (defaults to 2).
+.B system doctor
+Report host virtualization capabilities and controller health.
 .TP
-.BI \-m " " memory ", " \-\-memory " " memory
-Memory allocation in MiB (defaults to 2048 MiB).
+.B system start | stop | restart
+Control the installed per-user controller job.
 .TP
-.BI \-d " " disk ", " \-\-disk " " disk
-Virtual disk size in GiB (defaults to 20 GiB). APFS Copy-on-Write ensures only
-written blocks consume actual disk space.
-.RE
-
+.B system install | uninstall
+Register or remove the per-user, socket-activated controller job. These
+commands do not represent VM lifecycle operations.
 .TP
-.BI list ", " ls
-List all configured Linux machines with their distribution, runtime status,
-configured CPU/memory/disk allocations, and IP addresses. Protected system
-machines require \fB--system\fR or \fB--all\fR.
-
+.B system migrate [--rollback]
+Migrate supported legacy state, or request the supported rollback path.
+.SH VM COMMANDS
 .TP
-.BI start " [" name "]"
-Boot a stopped virtual machine into the background.
-
+.BI vm " create " distro " [--name " name "] [--image " URL "] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated]"
+Create a managed VM. Networking options are
+.BI --vmnet " subnet guest-IP",
+.BR --vmnet-shared ,
+and repeatable
+.BI --vmnet-forward " specification".
 .TP
-.BI stop " [" name "] [" \-\-force "]"
-Gracefully shut down a running machine (or immediately terminate with
-\fB\-\-force\fR).
-
+.B vm ls [--system]
+List machines. Protected infrastructure is omitted unless
+.B --system
+is supplied.
 .TP
-.BI restart " [" name "]"
-Restart a running virtual machine.
-
+.B vm inspect [machine]
+Show metadata and network information for a machine, defaulting to the
+configured default.
 .TP
-.BI delete " " name " [" \-\-yes "]"
-Delete a virtual machine and its associated APFS disk image.
-
+.B vm start | stop | restart [machine]
+Change machine state, defaulting to the configured default.
 .TP
-.BI clone " " source " " target
-Clone a stopped machine using APFS Copy-on-Write where supported, with a
-file-copy fallback. Shared disk blocks consume additional space as they are
-modified; metadata and other copied files also require space.
-
+.BI vm " rm " machine " [--force]"
+Delete a machine. Protected infrastructure cannot be removed through this VM
+API.
 .TP
-.BI rename " " old_name " " new_name
-Rename an existing machine.
-
+.BI vm " clone " source " " new-name
+Clone a managed machine.
 .TP
-.BI info " [" name "]"
-Display human-readable metadata for a machine (IP address, MAC
-address, vCPUs, RAM, disk allocation, APFS physical footprint).
-
+.B vm logs [machine]
+Print machine worker logs.
 .TP
-.BI top " [" \-\-interval " " seconds "]"
-Interactive live terminal dashboard displaying host VMM process CPU usage,
-resident memory (RSS), APFS CoW disk savings, and host resource utilization.
-
+.B vm default [machine]
+Print the default machine, or set it when a name is supplied.
 .TP
-.BI ssh " [" name "]"
-Display SSH connection credentials and helper commands for a machine.
-
+.BI vm " run --rm " distro " -- " command " [" args ...]"
+Run a command in a disposable full VM based on the selected distribution.
 .TP
-.BI push " [" \-m " " machine "] " source " " destination
-Copy files or directories from macOS to the Linux guest.
-
+.BI vm " upload " machine " " absolute-guest-path
+Atomically copy standard input to a regular file in the guest.
 .TP
-.BI pull " [" \-m " " machine "] " source " " destination
-Copy files or directories from the Linux guest to macOS.
-
+.BI vm " download " machine " " absolute-guest-path
+Write a guest regular file to standard output.
+.SH CONTAINER AND ENGINE COMMANDS
 .TP
-.BI export " " machine " " output_archive
-Export a stopped machine as a raw disk file and a separate JSON
-\fB.mach-meta\fR sidecar. Keep both files to preserve machine configuration.
-
+.B container setup
+Verify and prepare the supported Apple container dependency.
 .TP
-.BI import " " input_disk " " name
-Import a raw disk file under the required machine name, reading its
-configuration sidecar if present.
-
+.B container start | stop | status | doctor
+Control or inspect Apple container integration. The doctor command includes
+cluster discovery in its checks.
 .TP
-.BI default " [" name "]"
-Get or set the active default machine used by \fBmach\fR.
-
+.B docker status
+Inspect the preserved legacy Docker backend. Use the standard Docker CLI for
+workload operations.
 .TP
-.BI mount " " name " [" path "]"
-Mount a Linux machine's filesystem or open it in macOS Finder
-(\fB~/Mach/machines/<name>\fR).
-
-.SH CONTAINER & KUBERNETES COMMANDS
+.B k8s status
+Inspect the preserved legacy K3s backend. Docker and K3s use separate image
+stores.
+.SH NETWORK AND CONFIGURATION COMMANDS
 .TP
-.BI docker " start [" \-\-system "]"
-Start the Docker engine inside the system infrastructure VM and configure the
-macOS Docker CLI context. With \fB\-\-system\fR, creates a system-wide symlink
-at \fB/var/run/docker.sock\fR.
+.B network status
+List configured VM network reservations.
 .TP
-.BI docker " stop"
-Stop the Docker engine and terminate background socket forwarding.
+.B config list
+List controller configuration.
 .TP
-.BI docker " restart"
-Restart the Docker engine.
+.BI config " get " key
+Print a configuration value.
 .TP
-.BI docker " logs [" \-f "] [" \-n " " N "]"
-View Docker daemon system logs.
+.BI config " set " key " " value
+Set a configuration value.
+.SH OTHER COMMANDS
 .TP
-.BI docker " status"
-Display current Docker daemon status and API responsiveness.
-
+.BR completion " " bash | fish | zsh
+Emit shell completion code for the current public
+.B machctl
+command surface.
 .TP
-.BI k8s " enable"
-Provision and start K3s in the shared infrastructure VM using its own
-containerd. Docker images are not automatically shared with this runtime.
-Automatically configures \fB~/.kube/config\fR.
-.TP
-.BI k8s " disable"
-Disable the local Kubernetes cluster and terminate API forwarding.
-.TP
-.BI k8s " restart"
-Restart the Kubernetes cluster.
-.TP
-.BI k8s " logs [" \-f "] [" \-n " " N "]"
-View Kubernetes (K3s) daemon system logs.
-.TP
-.BI k8s " status"
-Display Kubernetes cluster health and node status.
-
-.TP
-.BI debug " " container_name
-Drop an interactive debugging shell into a Docker container with preloaded
-networking and diagnostic utilities.
-
-.SH NETWORKING & SYSTEM COMMANDS
-.TP
-.BI doctor
-Run comprehensive health checks on virtualization hardware, entitlements, APFS
-CoW support, SSH keys, Docker sockets, and DNS resolvers.
-
-.TP
-.BI dns " enable | disable | status"
-Configure the native macOS resolver for \fB*.mach.local\fR domains via
-\fB/etc/resolver/mach.local\fR.
-
-.TP
-.BI tls " install [" \-\-system "]"
-Generate and trust a local wildcard TLS certificate authority in the macOS
-Keychain for trusted HTTPS across browsers and curl.
-
-.TP
-.BI daemon " start | stop | status"
-Manage the background async port forwarding and DNS routing daemon.
-
-.TP
-.BI uninstall " [" \-\-all "] [" \-\-force "] [" \-\-keep\-data "]"
-Completely uninstall Mach, stop all VMs and daemons, reset Docker and
-Kubernetes contexts, restore ~/.ssh/config, remove TLS certificates, and clean
-up ~/.mach data.
-
-.TP
-.BI version
-Print version, build profile, and target architecture.
-
+.B version
+Print the Machctl version.
+.SH HELP
+.B machctl --help
+prints the public command surface.
+.B machctl help
+.I group
+and
+.B machctl
+.I group command
+.B --help
+print focused usage derived from the same command metadata as completion.
 .SH EXAMPLES
 .TP
-.B Create an Ubuntu machine with 4 vCPUs and 4 GB RAM
-machctl create ubuntu dev-box --cpus 4 --memory 4096
+.B Create and select a Debian VM
+machctl vm create debian --name dev
+.br
+machctl vm default dev
 .TP
-.B Clone a stopped machine
-machctl clone dev-box dev-box-backup
+.B Inspect controller and machine state as JSON
+machctl system status --json
+.br
+machctl vm inspect dev --json
 .TP
-.B Launch Kubernetes cluster
-machctl k8s enable
+.B Run an ephemeral command
+machctl vm run --rm debian -- uname -a
 .TP
-.B Verify system health
-machctl doctor
-
+.B Install Bash completion
+machctl completion bash
+.SH EXIT STATUS
+Exit status 0 indicates success. Usage errors return 2, missing resources 3,
+conflicts 4, unavailable controller or dependency state 5, and other failures
+1. Guest command status from the transparent portal is documented in
+.BR mach (1).
 .SH SEE ALSO
 .BR mach (1),
 .BR docker (1),
 .BR kubectl (1)
-
 .SH AUTHORS
 Written and maintained by Douglas Lobo and the Mach contributors.
 .SH REPORTING BUGS
