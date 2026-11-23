@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/creack/pty"
 	"github.com/m0tay/mach/internal/control"
 	controlapi "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	api "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
@@ -35,6 +37,38 @@ func TestPortalOptions(t *testing.T) {
 	}
 	if _, err := parsePortal([]string{"-e", "MISSING"}, "", lookup); err == nil {
 		t.Fatal("missing inherited environment variable should fail")
+	}
+}
+
+func TestPortalSignalMappingAndTerminalResize(t *testing.T) {
+	for signal, expected := range map[os.Signal]controlapi.ExecSignal{
+		syscall.SIGINT:  controlapi.ExecSignal_EXEC_SIGNAL_INTERRUPT,
+		syscall.SIGTERM: controlapi.ExecSignal_EXEC_SIGNAL_TERMINATE,
+		syscall.SIGHUP:  controlapi.ExecSignal_EXEC_SIGNAL_HANGUP,
+		syscall.SIGQUIT: controlapi.ExecSignal_EXEC_SIGNAL_QUIT,
+	} {
+		request := portalSignal(signal, false, -1)
+		if request.GetSignal() != expected {
+			t.Errorf("signal %v mapped to %v, want %v", signal, request.GetSignal(), expected)
+		}
+	}
+	if request := portalSignal(syscall.SIGWINCH, false, -1); request != nil {
+		t.Fatalf("non-terminal resize produced request: %v", request)
+	}
+
+	terminal, peer, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terminal.Close()
+	defer peer.Close()
+	if err := pty.Setsize(terminal, &pty.Winsize{Rows: 37, Cols: 113}); err != nil {
+		t.Fatal(err)
+	}
+	request := portalSignal(syscall.SIGWINCH, true, int(terminal.Fd()))
+	resize := request.GetResize()
+	if resize.GetRows() != 37 || resize.GetColumns() != 113 {
+		t.Fatalf("terminal resize: %v", resize)
 	}
 }
 
