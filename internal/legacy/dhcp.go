@@ -100,6 +100,9 @@ func parseDHCPLeases(content string) []dhcpLease {
 }
 
 func sameMAC(value string, expected net.HardwareAddr) bool {
+	if _, address, ok := strings.Cut(value, ","); ok {
+		value = address
+	}
 	parts := strings.Split(value, ":")
 	if len(parts) != len(expected) {
 		return false

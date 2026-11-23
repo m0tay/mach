@@ -19,13 +19,13 @@ func TestFindLeasePrefersHardwareMACAndNewNameFallback(t *testing.T) {
 	mac := net.HardwareAddr{0x52, 0x54, 0, 0x12, 0x0a, 0xbf}
 	before := `{
 ip_address=192.168.64.3
-hw_address=52:54:0:12:a:bf
+hw_address=1,52:54:0:12:a:bf
 name=old-name
 lease=0x64
 }
 {
 ip_address=192.168.64.4
-hw_address=52:54:0:12:1:2
+hw_address=1,52:54:0:12:1:2
 name=fixture
 lease=0x70
 }`
@@ -36,7 +36,7 @@ lease=0x70
 	after := before + `
 {
 ip_address=192.168.64.8
-hw_address=52:54:0:12:a:bf
+hw_address=1,52:54:0:12:a:bf
 name=fixture
 lease=0xc8
 }`
