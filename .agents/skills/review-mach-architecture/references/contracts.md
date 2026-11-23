@@ -2,8 +2,8 @@
 
 ## CLI ownership
 
-- `mach` is the daily guest interface: shell, transparent guest commands, basic machine lifecycle, menu, help, and version.
-- `mach docker ...` is a guest command.
+- `mach` is the transparent guest interface: shell, unchanged guest commands, portal selection/environment flags, help, and version.
+- Guest words such as `start`, `stop`, `docker`, and `list` remain guest commands. Host lifecycle and menu operations belong to `machctl`.
 - `machctl` owns administration and infrastructure services. A capability must not be implemented in both binaries.
 
 ## Infrastructure ownership

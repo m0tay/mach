@@ -2,13 +2,22 @@
 
 ## Goal
 
-Replace Mach's Rust host implementation with Go 1.27 on Apple Silicon and macOS 26+, while preserving existing VM disks and user data. The finished product has three workload paths:
+Replace Mach's Rust host implementation with an idiomatic, performance-conscious Go 1.27 implementation on Apple Silicon and macOS 26+. Use the Rust product as a source of proven capabilities and domain knowledge, but implement the redesigned interfaces and runtime architecture described here rather than translating Rust line by line. The finished product has three workload paths:
 
 - Mach owns persistent and ephemeral full Linux VMs through Virtualization.framework.
 - Apple `container` is the default OCI microVM and new Kubernetes engine.
 - Docker Engine remains an opt-in compatibility backend for Docker API, Compose, and existing `mach-system` data.
 
-Do the work as a side-by-side migration. Keep the working Rust release available until the Go implementation passes migration, live VM, engine, and performance gates. Do not ship a mixed Rust/Go runtime.
+Keep the working Rust release available as a fallback until the Go implementation passes live VM, engine, packaging, and performance gates. Do not ship a mixed Rust/Go runtime. Existing disks, images, and other useful assets may be copied or explicitly imported, but automatic in-place Rust-state conversion, dual-runtime ownership, and rollback coordination are not release gates.
+
+## Rewrite strategy
+
+- Port capabilities, not source structure. Choose Go-native concurrency, ownership, error handling, and process boundaries.
+- Preserve the deliberate product identities: `mach` is a transparent Linux portal and `machctl` is the administrative resource CLI.
+- Prefer bounded goroutines, streaming I/O, pooled or reusable buffers where measurements justify them, and native framework data paths over Go copies.
+- Treat Debian as the first complete vertical slice. Expand to Ubuntu and other supported distributions after the Debian VM, portal, lifecycle, and persistence gates pass.
+- Reuse cloud images, raw disks, and assets through explicit copy/import paths. Do not make legacy metadata schemas or a running Rust installation part of normal Go startup.
+- Retain migration helpers only when they are small, isolated import tools. They must not complicate the production controller or delay the Go cutover.
 
 ## User interface
 
@@ -81,7 +90,7 @@ Use protobuf and grpc-go over both transports:
 - `mach.control.v1alpha1` over `~/.mach/run/machd.sock` mode `0600`.
 - `mach.guest.v1alpha1` over VZ Virtio sockets.
 
-The controller API covers system health/events, VMs, engines, configuration, and migration. The guest API covers health, bidirectional exec, terminal resize, file transfer, socket relay, and shutdown.
+The controller API covers system health/events, VMs, engines, configuration, and explicit import tooling. The guest API covers health, bidirectional exec, terminal resize, file transfer, socket relay, and shutdown.
 
 - Verify Unix peer credentials in addition to filesystem permissions.
 - Use bidirectional streams for exec, transfer, and proxy operations.
@@ -93,14 +102,13 @@ The controller API covers system health/events, VMs, engines, configuration, and
 - Use Buf for lint, generation, and breaking-change checks.
 - Keep the API experimental as `v1alpha1`; do not promise compatibility until it graduates.
 
-## State migration
+## State and asset import
 
-- Preserve `~/.mach/config.yaml`, machine directories, raw disks, assets, SSH keys, Docker volumes, and Kubernetes data.
-- Add `schema_version: 2`, create a timestamped metadata backup, and write changes atomically.
-- Make the controller the sole state writer; runtime state is reconciled from workers rather than trusted blindly from disk.
-- Bootstrap the Go guest agent into an existing machine over SSH on its first Go-managed start, verify health, then select Virtio transport.
-- Provide `machctl system migrate --rollback` for metadata. Refuse unsafe rollback after destructive Go-only disk mutations.
-- Preserve existing default-machine selection and protected system-machine rules.
+- The Go controller is the sole writer of Go state and reconciles runtime state from its workers rather than trusting stale files.
+- Fresh Go state is the production default. Preserve default-machine and protected infrastructure rules inside that state.
+- Provide explicit, offline import or copy paths for useful raw disks, cloud-image caches, and user-selected assets.
+- Imported disks must receive a Go seed and guest agent through a task-owned copy or another explicit conversion step; never mutate the source implicitly.
+- The existing experimental metadata migration and SSH bootstrap code may remain as optional tooling while useful, but it is not a production cutover prerequisite and must not shape normal worker ownership.
 
 ## Nix and build policy
 
@@ -126,16 +134,16 @@ Record Rust baselines before replacing it. Targets are acceptance criteria, not 
 
 ## Implementation sequence
 
-1. Capture Rust CLI/state characterization fixtures and performance baselines using the [Rust baseline procedure](GO_PORT_BASELINE.md).
+1. Capture Rust capability characterization and performance baselines using the [Rust baseline procedure](GO_PORT_BASELINE.md); do not preserve obsolete CLI quirks as requirements.
 2. Establish the pinned flake, Go module, Buf configuration, protobuf APIs, and generated bindings.
-3. Implement the multicall CLI, controller, read-only legacy-state loader, versioned API, and event model.
-4. Implement backup, schema migration, rollback, and controller-only state ownership.
+3. Implement the multicall CLI, controller, Go state loader, optional import adapters, versioned API, and event model.
+4. Implement controller-only Go state ownership and explicit asset/disk import boundaries.
 5. Implement direct Go Objective-C runtime bindings and isolated VZ/vmnet workers.
 6. Implement the Linux guest agent and transparent `mach` streaming behavior.
 7. Integrate Apple container 1.7.1, dependency verification, DNS, status, and Kubernetes visibility.
 8. Port Docker/K3s compatibility without enabling it on fresh installations.
 9. Implement ephemeral full VMs, menu integration, crash recovery, and cleanup.
-10. Pass all acceptance gates, cut packaging to Go, remove Rust, and release as Mach v0.16.0.
+10. Pass all acceptance gates, cut packaging to Go, remove Rust from the shipped product, and release as Mach v0.16.0.
 
 ### Parallel execution
 
@@ -146,9 +154,9 @@ The coordinator should delegate up to three non-overlapping workstreams in separ
 | Agent 1 | Native VM workers, vmnet, and SSH bootstrap for cloned legacy guests | Worker and guest packages. Agree on endpoint and identity contracts with the coordinator. |
 | Agent 2 | Apple container DNS and legacy Docker/K3s lifecycle, context handoff, and preservation tests | Apple container and engine-specific code and fixtures. Use the agreed VM and relay contracts. |
 | Agent 3 | AppKit menu worker and CLI acceptance gaps | Menu and CLI code. Use the controller API for VM and engine state. |
-| Coordinator | Shared protobuf and generated bindings, controller integration, migration gates, and benchmarks | Assign shared files before work starts. Integrate interface changes first and publish the updated commit for dependent agents. |
+| Coordinator | Shared protobuf and generated bindings, controller integration, import boundaries, and benchmarks | Assign shared files before work starts. Integrate interface changes first and publish the updated commit for dependent agents. |
 
-Agents can run focused tests and cross-builds in their own worktrees. The coordinator owns signed installs, live suites, final migration, version synchronization, release, and push operations. Keep phase commits separate. Feed Mac failures back to the owning agent while other agents continue work that does not depend on the failure.
+Agents can run focused tests and cross-builds in their own worktrees. The coordinator owns signed installs, live suites, final state/import integration, version synchronization, release, and push operations. Keep phase commits separate. Feed Mac failures back to the owning agent while other agents continue work that does not depend on the failure.
 
 ### First signed run on macOS
 
@@ -160,19 +168,19 @@ just test-go-live-isolated
 
 Use a standard macOS account. To run the recipe through Codex, launch `just agent-codex host` from macOS Terminal in the dedicated checkout. The default `just agent-codex` launches the clone-mode sandbox. The test recipe builds and ad-hoc signs binaries in a fresh private directory under `/tmp`, points those binaries at their own `MACH_HOME`, and runs Debian and Ubuntu as isolated fixtures. It disables Rosetta and skips configured vmnet forwarding checks. This first run can download the cloud images into its private cache. It verifies guest identity, command execution, file transfer, persistence, and crash recovery. The intentional crash targets only the controller started by the script. The script removes its temporary directory after success and prints its location for diagnosis after failure.
 
-For this first pass, the coordinator's host scope is that one recipe, inspection of its checkout and scratch logs, and diagnosis of its own processes. Keep the installed Rust binaries, default `~/.mach`, host services, launchd jobs, Docker/K3s contexts, and resolver settings outside that scope. The recipe needs no `sudo` or `just install`. Review the command and exit status after the run. Run full host sharing, vmnet, engine, and migration checks as separately scoped passes using the fixtures below. Keep the Rust release in place until all acceptance gates pass.
+For this first pass, the coordinator's host scope is that one recipe, inspection of its checkout and scratch logs, and diagnosis of its own processes. Keep the installed Rust binaries, default `~/.mach`, host services, launchd jobs, Docker/K3s contexts, and resolver settings outside that scope. The recipe needs no `sudo` or `just install`. Review the command and exit status after the run. Run full host sharing, vmnet, engine, and optional import checks as separately scoped passes using the fixtures below. Keep the Rust release in place until all acceptance gates pass.
 
-## Staged controller and migration checkpoint
+## Staged controller and optional import checkpoint
 
 The Rust release still owns VM lifecycle and installed CLI entry points. The Go controller can be exercised in a separate state directory with a foreground `machd` and the same Go binary invoked as `machctl`. Build `./cmd/mach`, create the two invocation symlinks in a scratch directory, and set `MACH_HOME` to copied metadata or the synthetic fixture layout described in the baseline procedure.
 
 The staged `system status`, `vm ls [--system]`, and `vm inspect [MACHINE]` commands accept `--json`. The controller checks same-user credentials on the local socket and requires unary deadlines. Its machine API exposes static metadata. Runtime state is unknown until the worker reconciliation path exists. The controller retains up to 128 startup, metadata migration, and engine confirmation events in memory. The cursor is local to that process. `machctl system logs` prints a snapshot of retained events. Add `--follow` to stream new events and `--json` for one JSON object per event. Reconnect using the last received sequence, or reconnect with sequence zero to replay the retained window.
 
-Complete the Rust signed CLI capture and performance baselines on the dedicated Mac before cutover work. The staged controller now provides `machctl system migrate` and `machctl system migrate --rollback`. During development, run them against copied metadata. Stop Rust services and VMs and avoid running the Rust CLI against the same state root during the operation. The controller serializes its own metadata operations and checks recorded Rust PIDs, but the Rust runtime has no shared migration lock.
+Complete the Rust performance baselines on the dedicated Mac before cutover work. The staged controller currently includes experimental `machctl system migrate` and rollback commands; treat them as optional offline tooling against copied metadata, not as production startup or release gates. Never run Rust and Go against the same state root.
 
 Migration writes schema 2 to `config.yaml` and retains a private timestamped copy of the source configuration. A legacy JSON source remains in place. Rollback requires matching configuration and backup digests, restores the original YAML bytes and mode or removes the generated YAML, and retains the backup. Destructive Go-only disk operations must durably create `migration-rollback-blocked` in the state root before changing a disk. Rollback refuses to proceed while that marker exists.
 
-The isolated native worker phase has started. The staged Go `machctl system doctor [--json]` launches a short-lived subprocess that loads the Objective-C runtime and Virtualization.framework, checks host support, and reports CPU and memory limits. The worker can also build and validate an EFI configuration using an aligned raw disk attached read-only and one Virtio socket device. On the dedicated Mac, build the staged binary with `go build -trimpath -o /path/to/scratch/machd ./cmd/mach`, sign it with `codesign --force --entitlements entitlements.plist --sign - /path/to/scratch/machd`, and run `/path/to/scratch/machd worker-validate /path/to/copied/disk.raw 2 2048`. Verify the copied disk hash before and after the command. Run the same signed binary with `worker-boot` in place of `worker-validate` to exercise Virtualization.framework start and forced stop callbacks. This smoke test measures the hypervisor lifecycle and uses a read-only disk attachment. Linux userspace readiness and graceful shutdown require the guest agent and a writable fixture. The staged `worker-network-check DISK CPUS MEMORY_MIB PRIVATE_IPV4_SUBNET RESERVED_GUEST_IP` configures a macOS 26 host-only vmnet attachment with a DHCP reservation. Use a test-owned, unused private /24. Signed execution, DHCP lease validation, and native port forwarding remain pending. Launchd activation, worker reconciliation, guest execution, and the engine integrations remain to be implemented. On the dedicated Mac, run `just test-go-migration STOPPED_RUST_MACHINE_DIRECTORY` before cutover. The directory must contain a real Rust `disk.raw` and descriptor and be on the same APFS volume as `/tmp`. The check uses copied metadata and a synthetic legacy configuration, verifies a distinct APFS clone, and compares inventory, rollback bytes, and disk hashes. Boot and guest-agent upgrade of a migrated disk remain separate checks.
+The isolated native worker phase has started. The staged Go `machctl system doctor [--json]` launches a short-lived subprocess that loads the Objective-C runtime and Virtualization.framework, checks host support, and reports CPU and memory limits. The worker can also build and validate an EFI configuration using an aligned raw disk attached read-only and one Virtio socket device. On the dedicated Mac, build the staged binary with `go build -trimpath -o /path/to/scratch/machd ./cmd/mach`, sign it with `codesign --force --entitlements entitlements.plist --sign - /path/to/scratch/machd`, and run `/path/to/scratch/machd worker-validate /path/to/copied/disk.raw 2 2048`. Verify the copied disk hash before and after the command. Run the same signed binary with `worker-boot` in place of `worker-validate` to exercise Virtualization.framework start and forced stop callbacks. This smoke test measures the hypervisor lifecycle and uses a read-only disk attachment. Linux userspace readiness and graceful shutdown require the guest agent and a writable fixture. The staged `worker-network-check DISK CPUS MEMORY_MIB PRIVATE_IPV4_SUBNET RESERVED_GUEST_IP` configures a macOS 26 host-only vmnet attachment with a DHCP reservation. Use a test-owned, unused private /24. Production controller ownership, default networking, signed vmnet validation, engine integration, and packaging are the active rewrite gates. Run `just test-go-migration STOPPED_RUST_MACHINE_DIRECTORY` only when validating the optional copied-state import tooling.
 
 ## Staged guest agent
 
@@ -219,7 +227,7 @@ VM creation inherits configured CPU, memory, and disk defaults and accepts the l
 - Controller restart, concurrent lifecycle, stale PID, worker crash, and event-resume tests.
 - Native ownership, block callback, delegate, thread, VZ startup, vmnet, and graceful-stop tests.
 - Live VM tests for create/start/exec/TTY/signals/files/VirtioFS/Rosetta/network/clone/ephemeral cleanup.
-- Migration and rollback tests using copied Rust metadata and cloned real disks.
+- Offline asset/disk import tests that never mutate their sources; retain copied-metadata migration tests only for the optional legacy tool.
 - Apple container run/build/volume/port/Rosetta and cluster tests against the pinned release.
 - Docker API/Compose and volume-persistence tests when compatibility mode is enabled.
 - Existing K3s preservation tests with no destructive automatic conversion.

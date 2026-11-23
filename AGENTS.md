@@ -6,16 +6,16 @@ Mach provides Linux VMs and container integration for Apple Silicon through Rust
 
 The current implementation includes VirtioFS host sharing, APFS clone attempts with copy fallbacks, SSH guest execution, a Docker socket tunnel, port forwarding, DNS/proxy services, and optional K3s. Source presence does not prove live correctness; use the applicable validation tier below.
 
-The staged Go 1.27 replacement is specified in `docs/GO_PORT_PLAN.md`. During that migration, keep the Rust release working until the plan's migration, live, engine, and performance gates pass; do not infer that the Go path is production-ready from scaffolding or compilation.
+The Go 1.27 rewrite is specified in `docs/GO_PORT_PLAN.md`. Rust is a behavioral and implementation reference while the Go product is built, not a runtime that the Go release must coordinate with. Keep the Rust release available until the Go live, engine, packaging, and performance gates pass; do not infer that the Go path is production-ready from scaffolding or compilation. Importing useful disks, images, and assets is in scope, but automatic in-place Rust-state migration and rollback are not release gates.
 
 Docker and K3s share the protected `mach-system` infrastructure VM but use separate dockerd and K3s containerd image stores. Docker images are not automatically available to Kubernetes. The host bridge listens on `0.0.0.0:32222` and validates peers. Host `/Users` sharing exposes host files to guest commands.
 
 ## Interface contracts
 
-- `mach` opens a Linux shell or runs a guest command. Reserve only `start`, `stop`, `restart`, `shell`, `create`, `delete`, `list`/`ls`, `menu`, and help/version handling.
-- `mach docker ...` always invokes the selected guest's Docker executable.
+- `mach` is a transparent Linux portal. With no command it opens a shell; otherwise every argument after Mach's own selection/environment flags is passed unchanged to the guest. Words such as `start`, `stop`, `docker`, and `list` are guest commands, not host administration.
+- `mach` owns only portal flags, help, and version handling. It automatically starts the selected VM as an implementation detail of entering the guest.
 - Administration belongs exclusively to `machctl`, including inspection, diagnostics, configuration, daemons, Docker/Kubernetes control, mounts, export/import, clone, and rename.
-- If an administrative command is entered through `mach`, direct the user to `machctl`; never duplicate the host operation.
+- Never add host-administration command routing to `mach`; the corresponding operation belongs under `machctl`.
 - Infrastructure Docker clients use `docker --context mach` with `~/.mach/run/docker.sock`.
 - Domain and published-port availability depends on daemon, resolver, tunnel, and guest service health; configuration alone is not proof of reachability.
 
