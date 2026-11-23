@@ -185,6 +185,20 @@ for distro in $distros; do
     fi
     "$ctl" vm stop "$machine"
     "$ctl" vm logs "$machine" >"$scratch/$machine.log"
+    if [[ $distro == debian ]]; then
+        clone="$machine-clone"
+        "$ctl" vm clone "$machine" "$clone"
+        clone_id=$("$ctl" vm inspect "$clone" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["machine"]["id"])')
+        if [[ -z $clone_id ]]; then
+            echo "Cloned machine has no independent identity" >&2
+            exit 1
+        fi
+        clone_guest=("$portal" -m "$clone" -C "/home/$host_user")
+        expect "$machine" "${clone_guest[@]}" cat mach-live-token
+        expect "$clone_id" "${clone_guest[@]}" -u root cat /var/lib/mach/agent-provisioned
+        "$ctl" vm stop "$clone"
+        "$ctl" vm rm "$clone"
+    fi
     "$ctl" vm rm "$machine"
 done
 
