@@ -320,7 +320,7 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 			_ = os.RemoveAll(staging)
 		}
 	}()
-	if err := atomicWrite(filepath.Join(s.root, "migration-rollback-blocked"), []byte("VM disk clone\n"), 0o600); err != nil {
+	if err := blockMigrationRollback(s.root, "VM disk clone"); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if err := cloneOrCopy(sourceDisk, filepath.Join(staging, "disk.raw")); err != nil {
@@ -407,7 +407,7 @@ func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineReques
 		return nil, err
 	}
 	defer lease.Close()
-	if err := atomicWrite(filepath.Join(s.root, "migration-rollback-blocked"), []byte("VM disk deletion\n"), 0o600); err != nil {
+	if err := blockMigrationRollback(s.root, "VM disk deletion"); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if err := os.RemoveAll(directory); err != nil {

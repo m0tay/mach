@@ -270,7 +270,7 @@ func (s *server) bootstrapLegacyWorker(worker *managedWorker, machine *api.Machi
 		return
 	}
 	for {
-		err = installLegacyAgent(ctx, client, machine.GetId(), agent, identity, sshclient.TrustNew)
+		err = bootstrapLegacyAgent(ctx, s.root, client, machine.GetId(), agent, identity)
 		if err == nil {
 			break
 		}

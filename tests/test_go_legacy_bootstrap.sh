@@ -113,11 +113,18 @@ expect() {
 }
 
 expect "$host_user" "${guest[@]}" id -un
+expect "$(id -u)" "${guest[@]}" id -u
+expect "$(id -g)" "${guest[@]}" id -g
 test ! -e "$machine_dir/mach-agent-instance"
 expect "$machine_id" cat "$machine_dir/mach-legacy-agent"
+expect 'Legacy guest agent bootstrap' cat "$MACH_HOME/migration-rollback-blocked"
+token="legacy-persistence-$machine_id"
+expect "$token" "${guest[@]}" sh -c "printf '%s' '$token' > legacy-token && cat legacy-token"
+"$portal" -m "$machine" -u root systemctl disable --now ssh.service >/dev/null
 "$ctl" vm stop "$machine"
 "$ctl" vm start "$machine"
 expect "$host_user" "${guest[@]}" id -un
+expect "$token" "${guest[@]}" cat legacy-token
 "$ctl" vm stop "$machine"
 "$ctl" system logs --json >"$scratch/controller-events.jsonl"
 python3 - "$scratch/controller-events.jsonl" <<'PY'

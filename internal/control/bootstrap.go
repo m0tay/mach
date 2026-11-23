@@ -31,6 +31,16 @@ type bootstrapSSH interface {
 	RunScript(context.Context, sshclient.TrustMode, []byte) ([]byte, error)
 }
 
+func bootstrapLegacyAgent(ctx context.Context, root string, client bootstrapSSH, id string, agent []byte, identity guestIdentity) error {
+	if _, err := client.RunScript(ctx, sshclient.TrustNew, []byte("true\n")); err != nil {
+		return fmt.Errorf("probe legacy guest SSH: %w", err)
+	}
+	if err := blockMigrationRollback(root, "Legacy guest agent bootstrap"); err != nil {
+		return fmt.Errorf("block rollback before legacy guest mutation: %w", err)
+	}
+	return installLegacyAgent(ctx, client, id, agent, identity, sshclient.TrustPinned)
+}
+
 func installLegacyAgent(ctx context.Context, client bootstrapSSH, id string, agent []byte, identity guestIdentity, trust sshclient.TrustMode) error {
 	if !machineIdentity.MatchString(id) || !guestUserName.MatchString(identity.name) || identity.name == "root" || identity.uid == 0 || identity.gid == 0 {
 		return fmt.Errorf("invalid legacy guest identity")

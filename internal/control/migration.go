@@ -23,6 +23,16 @@ const backupPrefix = "metadata-backup-"
 
 var errMigrationConflict = errors.New("metadata migration conflict")
 
+func blockMigrationRollback(root, reason string) error {
+	if reason == "" || strings.ContainsRune(reason, '\x00') {
+		return errors.New("rollback block reason must be non-empty text")
+	}
+	if !strings.HasSuffix(reason, "\n") {
+		reason += "\n"
+	}
+	return atomicWrite(filepath.Join(root, "migration-rollback-blocked"), []byte(reason), 0o600)
+}
+
 type migrationResult struct {
 	schema  uint32
 	backup  string

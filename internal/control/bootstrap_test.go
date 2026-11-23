@@ -72,6 +72,41 @@ func TestInstallLegacyAgentStopsAtEveryFailedStage(t *testing.T) {
 	}
 }
 
+func TestBootstrapLegacyAgentBlocksRollbackBeforeMutation(t *testing.T) {
+	id := "00112233-4455-4677-8899-aabbccddeeff"
+	identity := guestIdentity{"alice", 501, 20}
+
+	t.Run("guard failure", func(t *testing.T) {
+		fake := &fakeBootstrapSSH{}
+		missingRoot := filepath.Join(t.TempDir(), "missing")
+		err := bootstrapLegacyAgent(t.Context(), missingRoot, fake, id, []byte("agent"), identity)
+		if err == nil || len(fake.calls) != 1 || fake.calls[0].kind != "script" ||
+			fake.calls[0].trust != sshclient.TrustNew || string(fake.calls[0].data) != "true\n" {
+			t.Fatalf("guard failure mutated guest: calls=%+v err=%v", fake.calls, err)
+		}
+	})
+
+	t.Run("pinned mutation", func(t *testing.T) {
+		fake := &fakeBootstrapSSH{}
+		root := t.TempDir()
+		if err := bootstrapLegacyAgent(t.Context(), root, fake, id, []byte("agent"), identity); err != nil {
+			t.Fatal(err)
+		}
+		guard, err := os.ReadFile(filepath.Join(root, "migration-rollback-blocked"))
+		if err != nil || string(guard) != "Legacy guest agent bootstrap\n" {
+			t.Fatalf("rollback guard = %q, %v", guard, err)
+		}
+		if len(fake.calls) != 5 || fake.calls[0].trust != sshclient.TrustNew {
+			t.Fatalf("bootstrap calls = %+v", fake.calls)
+		}
+		for _, call := range fake.calls[1:] {
+			if call.trust != sshclient.TrustPinned {
+				t.Fatalf("mutation did not use pinned host key: %+v", call)
+			}
+		}
+	})
+}
+
 func TestLegacyBootstrapUnitRejectsUnsafeIdentity(t *testing.T) {
 	for _, test := range [][2]string{{"fixture", "alice"}, {"00112233-4455-4677-8899-aabbccddeeff", "root"}, {"00112233-4455-4677-8899-aabbccddeeff", "a b"}} {
 		if _, err := legacyBootstrapUnit(test[0], test[1]); err == nil {
