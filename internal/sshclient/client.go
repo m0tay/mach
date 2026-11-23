@@ -113,7 +113,20 @@ func (client *Client) Args(mode TrustMode) ([]string, error) {
 		if _, err := os.Lstat(knownHosts); err != nil {
 			return nil, errors.New("SSH host key has not been pinned")
 		}
-	} else if mode != TrustNew {
+	} else if mode == TrustNew {
+		file, err := os.OpenFile(knownHosts, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			err = file.Close()
+		} else if errors.Is(err, os.ErrExist) {
+			err = nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("prepare private SSH host-key pins: %w", err)
+		}
+		if err := validateIdentity(client.config.StateRoot); err != nil {
+			return nil, err
+		}
+	} else {
 		return nil, errors.New("invalid SSH trust mode")
 	}
 	strict := "yes"

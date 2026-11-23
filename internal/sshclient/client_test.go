@@ -31,6 +31,9 @@ func fixtureClient(t *testing.T) *Client {
 
 func TestArgsUseOnlyDedicatedMachIdentity(t *testing.T) {
 	client := fixtureClient(t)
+	if _, err := client.Args(TrustPinned); err == nil {
+		t.Fatal("strict mode accepted a missing host-key pin")
+	}
 	args, err := client.Args(TrustNew)
 	if err != nil {
 		t.Fatal(err)
@@ -46,11 +49,10 @@ func TestArgsUseOnlyDedicatedMachIdentity(t *testing.T) {
 			t.Errorf("unsafe SSH option %q in %s", forbidden, joined)
 		}
 	}
-	if _, err := client.Args(TrustPinned); err == nil {
-		t.Fatal("strict mode accepted a missing host-key pin")
-	}
-	if err := os.WriteFile(filepath.Join(client.config.StateRoot, "ssh", "known_hosts"), []byte("pin\n"), 0o600); err != nil {
-		t.Fatal(err)
+	knownHosts := filepath.Join(client.config.StateRoot, "ssh", "known_hosts")
+	info, err := os.Lstat(knownHosts)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("private host-key pin file = %v, %v", info, err)
 	}
 	args, err = client.Args(TrustPinned)
 	if err != nil || !slices.Contains(args, "StrictHostKeyChecking=yes") {
