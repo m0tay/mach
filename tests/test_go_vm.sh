@@ -186,16 +186,33 @@ for distro in $distros; do
     "$ctl" vm stop "$machine"
     "$ctl" vm logs "$machine" >"$scratch/$machine.log"
     if [[ $distro == debian ]]; then
+        source_id=$("$ctl" vm inspect "$machine" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["machine"]["id"])')
+        source_efi=$(shasum -a 256 "$MACH_HOME/machines/$machine/efi_vars.bin" | awk '{print $1}')
         clone="$machine-clone"
         "$ctl" vm clone "$machine" "$clone"
         clone_id=$("$ctl" vm inspect "$clone" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["machine"]["id"])')
-        if [[ -z $clone_id ]]; then
+        if [[ -z $clone_id || $clone_id == "$source_id" ]]; then
             echo "Cloned machine has no independent identity" >&2
             exit 1
         fi
         clone_guest=("$portal" -m "$clone" -C "/home/$host_user")
         expect "$machine" "${clone_guest[@]}" cat mach-live-token
         expect "$clone_id" "${clone_guest[@]}" -u root cat /var/lib/mach/agent-provisioned
+        clone_efi=$(shasum -a 256 "$MACH_HOME/machines/$clone/efi_vars.bin" | awk '{print $1}')
+        if [[ -z $clone_efi || $clone_efi == "$source_efi" ]]; then
+            echo "Cloned machine did not receive independent EFI state" >&2
+            exit 1
+        fi
+        printf '%s\n' "$clone_id" | "${clone_guest[@]}" sh -c 'cat > clone-only-token'
+        "$ctl" vm restart "$clone"
+        expect "$clone_id" "${clone_guest[@]}" cat clone-only-token
+        expect "$machine" "${guest[@]}" cat mach-live-token
+        if "${guest[@]}" test -e clone-only-token; then
+            echo "Clone-only guest data leaked into the source disk" >&2
+            exit 1
+        fi
+        expect "$source_id" "${guest[@]}" -u root cat /var/lib/mach/agent-provisioned
+        "$ctl" vm stop "$machine"
         "$ctl" vm stop "$clone"
         "$ctl" vm rm "$clone"
     fi
