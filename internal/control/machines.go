@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -208,6 +209,149 @@ func machineResources(req *api.CreateMachineRequest, config legacy.Config) (uint
 		disk = 20
 	}
 	return cpus, memory, disk
+}
+
+func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest) (*api.CloneMachineResponse, error) {
+	s.metadataMu.Lock()
+	defer s.metadataMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	state, err := legacy.Load(s.root)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	name := strings.ToLower(req.GetName())
+	if !machineName.MatchString(name) {
+		return nil, status.Error(codes.InvalidArgument, "machine name must contain only lowercase letters, digits, and internal hyphens")
+	}
+	if isProtectedName(name) {
+		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure cannot be cloned through the VM API")
+	}
+	var source *legacy.Machine
+	for index := range state.Machines {
+		machine := &state.Machines[index]
+		if strings.EqualFold(machine.Config.Name, req.GetSource()) || machine.ID == req.GetSource() {
+			source = machine
+		}
+		if strings.EqualFold(machine.Config.Name, name) {
+			return nil, status.Error(codes.AlreadyExists, "machine already exists")
+		}
+	}
+	if source == nil {
+		return nil, status.Error(codes.NotFound, "source machine not found")
+	}
+	if source.IsSystem() || isProtectedName(source.Config.Name) {
+		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure cannot be cloned through the VM API")
+	}
+	if err := checkQuiescent(state); err != nil {
+		return nil, status.Error(codes.Aborted, err.Error())
+	}
+	if s.workers.state(source.ID) != "unknown" {
+		return nil, status.Error(codes.FailedPrecondition, "stop the controller-owned worker before cloning the machine")
+	}
+	machinesRoot, err := filepath.EvalSymlinks(state.Config.MachinesDir)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	sourceInfo, err := os.Lstat(source.Directory)
+	if err != nil || !sourceInfo.IsDir() {
+		return nil, status.Error(codes.FailedPrecondition, "source machine directory must be a real directory")
+	}
+	sourceDirectory, err := filepath.EvalSymlinks(source.Directory)
+	if err != nil || filepath.Dir(sourceDirectory) != machinesRoot || filepath.Base(sourceDirectory) != source.Config.Name {
+		return nil, status.Error(codes.FailedPrecondition, "source machine directory is outside the managed state root")
+	}
+	marker, markerInfo, err := readRegular(filepath.Join(sourceDirectory, managedDiskMarker))
+	if err != nil || string(marker) != source.ID || !markerInfo.IsRegular() {
+		return nil, status.Error(codes.FailedPrecondition, "only Go-managed machines can be cloned until legacy guest bootstrap is available")
+	}
+	sourceDisk := filepath.Join(sourceDirectory, "disk.raw")
+	diskInfo, err := os.Lstat(sourceDisk)
+	if err != nil || !diskInfo.Mode().IsRegular() || diskInfo.Size() == 0 || diskInfo.Size()%512 != 0 {
+		return nil, status.Error(codes.FailedPrecondition, "source disk must be a nonempty aligned regular file")
+	}
+	shareUsers := false
+	shareInfo, err := os.Lstat(filepath.Join(sourceDirectory, hostShareMarker))
+	if err == nil {
+		if !shareInfo.Mode().IsRegular() || source.Config.Isolated {
+			return nil, status.Error(codes.FailedPrecondition, "source host-sharing marker is inconsistent")
+		}
+		shareUsers = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, status.Error(codes.FailedPrecondition, "cannot inspect source host-sharing marker")
+	}
+	lease, err := lockPersistentWorker(s.root, source.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer lease.Close()
+	if err := os.MkdirAll(machinesRoot, 0o700); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	target := filepath.Join(machinesRoot, name)
+	if _, err := os.Lstat(target); err == nil {
+		return nil, status.Error(codes.AlreadyExists, "machine directory already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	id, err := randomID()
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	agent := s.guestAgent
+	if agent == nil {
+		agent, err = bundledGuestAgent()
+		if err != nil {
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
+	}
+	staging, err := os.MkdirTemp(machinesRoot, ".clone-"+name+"-")
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.RemoveAll(staging)
+		}
+	}()
+	if err := atomicWrite(filepath.Join(s.root, "migration-rollback-blocked"), []byte("VM disk clone\n"), 0o600); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := cloneOrCopy(sourceDisk, filepath.Join(staging, "disk.raw")); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := createAgentSeed(ctx, staging, id, name, agent, shareUsers, ""); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	clone := *source
+	clone.ID = id
+	clone.Directory = target
+	clone.CreatedAt = time.Now().UTC()
+	clone.Config.Name = name
+	clone.Config.System = false
+	clone.State = legacy.RecordedState{Name: "stopped"}
+	clone.IPAddress = netip.Addr{}
+	clone.PID = 0
+	data, err := yaml.Marshal(clone)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := writeAtomic(filepath.Join(staging, "machine.yaml"), data, 0o600); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := syncDir(staging); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := os.Rename(staging, target); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := syncDir(machinesRoot); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	committed = true
+	return &api.CloneMachineResponse{Operation: &api.Operation{Resource: name, State: "stopped"}}, nil
 }
 
 func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineRequest) (*api.DeleteMachineResponse, error) {

@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -92,6 +93,109 @@ func TestMachineMetadataGuards(t *testing.T) {
 		if _, err := s.CreateMachine(context.Background(), request); status.Code(err) != codes.InvalidArgument && status.Code(err) != codes.FailedPrecondition {
 			t.Errorf("request %+v was not rejected safely: %v", request, err)
 		}
+	}
+}
+
+func TestCloneManagedMachineCreatesIndependentStoppedIdentity(t *testing.T) {
+	root := t.TempDir()
+	image := filepath.Join(root, "prepared.raw")
+	payload := make([]byte, 4096)
+	copy(payload, "managed-clone-source")
+	if err := os.WriteFile(image, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{root: root, guestAgent: []byte("test-agent")}
+	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{
+		Name: "source", Distro: "debian", Image: image, Cpus: 3, MemoryMib: 1536, Isolated: false,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := legacy.Load(root)
+	if err != nil || len(before.Machines) != 1 {
+		t.Fatalf("load source: %+v, %v", before, err)
+	}
+	source := before.Machines[0]
+	if err := os.WriteFile(filepath.Join(source.Directory, managedDiskMarker), []byte(source.ID), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source.Directory, hostShareMarker), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.CloneMachine(t.Context(), &api.CloneMachineRequest{Source: source.ID, Name: "copy"})
+	if err != nil || result.GetOperation().GetResource() != "copy" || result.GetOperation().GetState() != "stopped" {
+		t.Fatalf("clone: %+v, %v", result, err)
+	}
+	after, err := legacy.Load(root)
+	if err != nil || len(after.Machines) != 2 || after.Config.DefaultMachine != "source" {
+		t.Fatalf("load clone: %+v, %v", after, err)
+	}
+	var clone legacy.Machine
+	for _, machine := range after.Machines {
+		if machine.Config.Name == "copy" {
+			clone = machine
+		}
+	}
+	if clone.ID == "" || clone.ID == source.ID || clone.State.Name != "stopped" || clone.PID != 0 || clone.IPAddress.IsValid() ||
+		clone.Config.CPUs != 3 || clone.Config.MemoryMiB != 1536 || clone.Config.Distro != "debian" {
+		t.Fatalf("clone identity or metadata: %+v", clone)
+	}
+	marker, err := os.ReadFile(filepath.Join(clone.Directory, managedDiskMarker))
+	if err != nil || string(marker) != clone.ID {
+		t.Fatalf("clone marker: %q, %v", marker, err)
+	}
+	for _, path := range []string{"cidata.iso", hostShareMarker, "machine.yaml", "disk.raw"} {
+		if _, err := os.Stat(filepath.Join(clone.Directory, path)); err != nil {
+			t.Fatalf("missing clone artifact %s: %v", path, err)
+		}
+	}
+	for _, path := range []string{"efi_vars.bin", managedNetworkFile} {
+		if _, err := os.Lstat(filepath.Join(clone.Directory, path)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("clone inherited %s: %v", path, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(clone.Directory, "disk.raw"), []byte("changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(source.Directory, "disk.raw"))
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("clone changed source disk: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "migration-rollback-blocked")); err != nil {
+		t.Fatalf("clone must block unsafe migration rollback: %v", err)
+	}
+}
+
+func TestCloneMachineRejectsLegacyCollisionAndActiveLease(t *testing.T) {
+	root := t.TempDir()
+	image := filepath.Join(root, "prepared.raw")
+	if err := os.WriteFile(image, make([]byte, 512), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{root: root, guestAgent: []byte("test-agent")}
+	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Name: "source", Image: image}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := legacy.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := state.Machines[0]
+	if _, err := s.CloneMachine(t.Context(), &api.CloneMachineRequest{Source: "source", Name: "legacy-copy"}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("unmanaged source clone: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(source.Directory, managedDiskMarker), []byte(source.ID), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CloneMachine(t.Context(), &api.CloneMachineRequest{Source: "source", Name: "source"}); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("colliding clone: %v", err)
+	}
+	lease, err := lockPersistentWorker(root, source.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	if _, err := s.CloneMachine(t.Context(), &api.CloneMachineRequest{Source: "source", Name: "leased-copy"}); status.Code(err) != codes.Aborted {
+		t.Fatalf("leased source clone: %v", err)
 	}
 }
 

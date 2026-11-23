@@ -35,6 +35,7 @@ type server struct {
 	startedAt      *timestamppb.Timestamp
 	events         eventHistory
 	fixtureWorkers bool
+	guestAgent     []byte
 	workers        workerRegistry
 	ephemeral      chan struct{}
 	ephemeralDone  sync.WaitGroup
