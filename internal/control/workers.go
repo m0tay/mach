@@ -125,15 +125,16 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	var bootstrapBaseline legacy.LeaseBaseline
 	var bootstrapAgent []byte
 	var bootstrapIdentity guestIdentity
-	marker, err := os.ReadFile(filepath.Join(directory, managedDiskMarker))
-	if err == nil {
+	managed, err := isManagedDisk(directory, id)
+	if err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "inspect managed disk: %v", err)
+	}
+	if managed {
 		machinesRoot, err := filepath.EvalSymlinks(state.Config.MachinesDir)
-		if err != nil || string(marker) != id || disk != filepath.Join(machinesRoot, machine.GetName(), "disk.raw") {
+		if err != nil || disk != filepath.Join(machinesRoot, machine.GetName(), "disk.raw") {
 			return nil, status.Error(codes.FailedPrecondition, "managed disk must match its machine directory and agent identity")
 		}
 		workerCommand = "worker-agent-serve-managed"
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, status.Errorf(codes.FailedPrecondition, "inspect managed disk: %v", err)
 	}
 	if workerCommand == "worker-agent-bootstrap" {
 		legacyMarker, markerInfo, markerErr := readRegular(filepath.Join(directory, legacyAgentMarker))
@@ -382,18 +383,34 @@ func (s *server) workerReady(id, name string, worker *managedWorker) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if current := r.byID[id]; current == worker && !worker.stopping && !worker.ready {
-		if _, err := os.Lstat(filepath.Join(worker.directory, managedDiskMarker)); errors.Is(err, os.ErrNotExist) {
+		managed, err := isManagedDisk(worker.directory, id)
+		if err != nil {
+			s.events.publish("worker.bootstrap_failed", name, err.Error(), timestamppb.Now())
+			return
+		}
+		if !managed {
 			if markerErr := atomicWrite(filepath.Join(worker.directory, legacyAgentMarker), []byte(id), 0o600); markerErr != nil {
 				s.events.publish("worker.bootstrap_failed", name, markerErr.Error(), timestamppb.Now())
 				return
 			}
-		} else if err != nil {
-			s.events.publish("worker.bootstrap_failed", name, err.Error(), timestamppb.Now())
-			return
 		}
 		worker.ready = true
 		s.events.publish("worker.ready", name, "", timestamppb.Now())
 	}
+}
+
+func isManagedDisk(directory, id string) (bool, error) {
+	marker, _, err := readRegular(filepath.Join(directory, managedDiskMarker))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if string(marker) != id {
+		return false, errors.New("managed disk marker does not match the machine identity")
+	}
+	return true, nil
 }
 
 func (s *server) monitorWorker(worker *managedWorker, machine *api.Machine) {

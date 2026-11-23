@@ -146,3 +146,36 @@ func TestWorkerReadyAttestsOnlyLegacyAgent(t *testing.T) {
 		})
 	}
 }
+
+func TestManagedDiskMarkerMustBeRegularAndExact(t *testing.T) {
+	directory := t.TempDir()
+	id := "00112233-4455-4677-8899-aabbccddeeff"
+	marker := filepath.Join(directory, managedDiskMarker)
+	if managed, err := isManagedDisk(directory, id); err != nil || managed {
+		t.Fatalf("missing marker = %t, %v", managed, err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "target"), []byte(id), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("target", marker); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := isManagedDisk(directory, id); err == nil {
+		t.Fatal("accepted symlinked managed marker")
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, []byte("wrong"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := isManagedDisk(directory, id); err == nil {
+		t.Fatal("accepted mismatched managed marker")
+	}
+	if err := os.WriteFile(marker, []byte(id), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if managed, err := isManagedDisk(directory, id); err != nil || !managed {
+		t.Fatalf("exact marker = %t, %v", managed, err)
+	}
+}

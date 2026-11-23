@@ -135,5 +135,8 @@ events = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if li
 bootstraps = [event for event in events if event.get("kind") == "worker.bootstrap"]
 if len(bootstraps) != 1:
     raise RuntimeError(f"expected exactly one SSH bootstrap event, got {len(bootstraps)}")
+failures = [event for event in events if event.get("kind") == "worker.bootstrap_failed"]
+if failures:
+    raise RuntimeError(f"unexpected bootstrap failure events: {failures}")
 PY
 "$ctl" vm rm "$machine"
