@@ -51,6 +51,10 @@ test-go-live:
 test-go-live-isolated:
     MACH_GO_ISOLATED_ONLY=1 ./tests/test_go_vm.sh
 
+# Exercise SSH-to-Virtio bootstrap with a task-owned Rust-like Debian fixture.
+test-go-legacy-bootstrap:
+    ./tests/test_go_legacy_bootstrap.sh
+
 # Verify Go migration and rollback on a cloned Rust VM disk.
 test-go-migration machine-directory:
     ./tests/test_go_migration.sh "$1"
