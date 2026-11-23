@@ -144,6 +144,8 @@ for distro in $distros; do
     expect "$host_uid" "${guest[@]}" id -u
     expect "$host_gid" "${guest[@]}" id -g
     if [[ $isolated_only != 1 && $distro == debian ]]; then
+		"${guest[@]}" sh -c 'ip -4 route show default | grep -q "^default "'
+		"${guest[@]}" sh -c 'ip -o -4 addr show scope global | grep -q " inet "'
         "${guest[@]}" mountpoint -q /Users
         host_share_fixture=$(mktemp -d "$PWD/.mach-go-virtiofs.XXXXXX")
         host_share_token="virtiofs-$machine-$$"

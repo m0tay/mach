@@ -19,6 +19,7 @@ import (
 	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
 	"github.com/m0tay/mach/internal/sshclient"
+	"github.com/m0tay/mach/internal/worker"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -195,6 +196,12 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 				args = append(args, "--vmnet-shared")
 				args = append(args, reservation.GetForwards()...)
 			}
+		} else {
+			mac, err := worker.GuestNATMAC(id)
+			if err != nil {
+				return nil, status.Error(codes.FailedPrecondition, err.Error())
+			}
+			args = append(args, "--nat", mac)
 		}
 	}
 	cmd := exec.Command(executable, args...)

@@ -166,6 +166,11 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 			if err := os.WriteFile(filepath.Join(directory, managedNetworkFile), []byte(config), 0o600); err != nil {
 				return nil, status.Error(codes.Internal, err.Error())
 			}
+		} else if !req.GetIsolated() {
+			mac, err = worker.GuestNATMAC(id)
+			if err != nil {
+				return nil, status.Error(codes.Internal, err.Error())
+			}
 		}
 		if err := createAgentSeed(ctx, directory, id, name, agent, !req.GetIsolated(), mac); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
@@ -326,7 +331,14 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 	if err := cloneOrCopy(sourceDisk, filepath.Join(staging, "disk.raw")); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	if err := createAgentSeed(ctx, staging, id, name, agent, shareUsers, ""); err != nil {
+	networkMAC := ""
+	if !source.Config.Isolated {
+		networkMAC, err = worker.GuestNATMAC(id)
+		if err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+	}
+	if err := createAgentSeed(ctx, staging, id, name, agent, shareUsers, networkMAC); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if err := atomicWrite(filepath.Join(staging, cloneCapabilityFile), []byte(cloneCapability), 0o600); err != nil {

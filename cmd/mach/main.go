@@ -125,7 +125,10 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 				shareUsers = true
 				extra = extra[1:]
 			}
-			if len(extra) >= 3 && extra[0] == "--vmnet" {
+			if len(extra) >= 2 && extra[0] == "--nat" {
+				natMAC = extra[1]
+				extra = extra[2:]
+			} else if len(extra) >= 3 && extra[0] == "--vmnet" {
 				subnet, guestIP = extra[1], extra[2]
 				extra = extra[3:]
 				if len(extra) > 0 && extra[0] == "--vmnet-shared" {

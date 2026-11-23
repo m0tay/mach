@@ -1,6 +1,9 @@
 package worker
 
-import "testing"
+import (
+	"net"
+	"testing"
+)
 
 func TestNetworkSmokeReservation(t *testing.T) {
 	config, err := parseNetwork("192.168.75.0/24", "192.168.75.28")
@@ -34,6 +37,34 @@ func TestManagedGuestMACStableAndLocal(t *testing.T) {
 	second, err := managedNetwork("192.168.76.0/24", "192.168.76.28", "fixture-b")
 	if err != nil || second.mac == first.mac || first.mac[0]&3 != 2 {
 		t.Fatalf("expected distinct locally administered unicast MACs: %x %x, %v", first.mac, second.mac, err)
+	}
+}
+
+func TestGuestNATMACIsStableLocalAndDistinct(t *testing.T) {
+	first, err := GuestNATMAC("fixture-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restart, err := GuestNATMAC("fixture-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := GuestNATMAC("fixture-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != restart || first == second {
+		t.Fatalf("NAT MAC identities first=%q restart=%q second=%q", first, restart, second)
+	}
+	parsed, err := net.ParseMAC(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed[0]&0x03 != 0x02 {
+		t.Fatalf("NAT MAC %q is not locally administered unicast", first)
+	}
+	if _, err := GuestNATMAC(""); err == nil {
+		t.Fatal("empty identity accepted")
 	}
 }
 

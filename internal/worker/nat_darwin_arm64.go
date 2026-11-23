@@ -10,7 +10,7 @@ import (
 func attachNATNetwork(native objcRuntime, config objcID, address string) error {
 	macAddress, err := net.ParseMAC(address)
 	if err != nil || len(macAddress) != 6 {
-		return errors.New("legacy NAT requires a valid 48-bit MAC address")
+		return errors.New("NAT requires a valid 48-bit MAC address")
 	}
 	var send func(objcID, objcSelector) objcID
 	var release func(objcID, objcSelector)
@@ -26,18 +26,18 @@ func attachNATNetwork(native objcRuntime, config objcID, address string) error {
 
 	attachment := send(objcID(native.getClass("VZNATNetworkDeviceAttachment")), sel("new"))
 	if attachment == 0 {
-		return errors.New("create legacy NAT attachment")
+		return errors.New("create NAT attachment")
 	}
 	defer release(attachment, sel("release"))
 	device := send(objcID(native.getClass("VZVirtioNetworkDeviceConfiguration")), sel("new"))
 	if device == 0 {
-		return errors.New("create legacy Virtio network device")
+		return errors.New("create NAT Virtio network device")
 	}
 	defer release(device, sel("release"))
 	text := fromCString(objcID(native.getClass("NSString")), sel("stringWithUTF8String:"), macAddress.String())
 	mac := fromObject(send(objcID(native.getClass("VZMACAddress")), sel("alloc")), sel("initWithString:"), text)
 	if mac == 0 {
-		return errors.New("create legacy network MAC address")
+		return errors.New("create NAT network MAC address")
 	}
 	defer release(mac, sel("release"))
 	setObject(device, sel("setAttachment:"), attachment)

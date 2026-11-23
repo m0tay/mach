@@ -84,6 +84,18 @@ func GuestNetworkMAC(subnet, guestIP, id string) (string, error) {
 	return net.HardwareAddr(options.mac[:]).String(), nil
 }
 
+// GuestNATMAC returns a stable, locally administered unicast MAC for a
+// managed VM attached to Virtualization.framework's default NAT network.
+func GuestNATMAC(id string) (string, error) {
+	if strings.TrimSpace(id) == "" || len(id) > 128 {
+		return "", fmt.Errorf("managed VM identity must contain between 1 and 128 characters")
+	}
+	digest := sha256.Sum256([]byte("mach-nat\x00" + id))
+	mac := [6]byte(digest[:6])
+	mac[0] = mac[0]&0xfe | 0x02
+	return net.HardwareAddr(mac[:]).String(), nil
+}
+
 func managedNetwork(subnet, guestIP, id string) (networkOptions, error) {
 	options, err := parseNetwork(subnet, guestIP)
 	digest := sha256.Sum256([]byte(id))
