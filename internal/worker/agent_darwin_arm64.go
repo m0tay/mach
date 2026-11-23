@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -21,6 +22,12 @@ import (
 type virtioDial func(context.Context) (*os.File, func(), error)
 
 var errUnexpectedAgentIdentity = errors.New("unexpected guest agent identity")
+
+const (
+	seedIdentityCapability = "seed-identity-v1"
+	cloneCapabilityFile    = "mach-clone-capability"
+	cloneCapability        = seedIdentityCapability + "\n"
+)
 
 func newVirtioDialer(native objcRuntime, vm objcID, describe func(string, objcID) error, pump func()) (virtioDial, error) {
 	var send func(objcID, objcSelector) objcID
@@ -108,7 +115,7 @@ func duplicateVirtio(nativeFD int) (*os.File, error) {
 	return os.NewFile(uintptr(fd), "virtio-guest"), nil
 }
 
-func waitForAgent(ctx context.Context, dial virtioDial, expected string, retryIdentityMismatch bool, pump func()) error {
+func waitForAgent(ctx context.Context, dial virtioDial, expected string, retryIdentityMismatch bool, pump func()) (bool, error) {
 	var lastErr error
 	attempts := 0
 	started := time.Now()
@@ -117,12 +124,13 @@ func waitForAgent(ctx context.Context, dial virtioDial, expected string, retryId
 		if err == nil {
 			attempts++
 			attemptCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			err = healthRPC(attemptCtx, file, expected, pump)
+			var capable bool
+			capable, err = healthRPC(attemptCtx, file, expected, pump)
 			cancel()
 			_ = file.Close()
 			release()
 			if finishAgentWait(err, retryIdentityMismatch) {
-				return err
+				return capable, err
 			}
 		}
 		lastErr = err
@@ -130,7 +138,7 @@ func waitForAgent(ctx context.Context, dial virtioDial, expected string, retryId
 			pump()
 		}
 	}
-	return fmt.Errorf("guest agent did not become reachable after %s (%d health attempts): %w",
+	return false, fmt.Errorf("guest agent did not become reachable after %s (%d health attempts): %w",
 		time.Since(started).Round(time.Millisecond), attempts, errors.Join(ctx.Err(), lastErr))
 }
 
@@ -222,14 +230,43 @@ func relayBytes(local net.Conn, guest *os.File) {
 	<-done
 }
 
-func healthRPC(ctx context.Context, file *os.File, expected string, pump func()) error {
-	return callAgent(ctx, file, pump, func(client api.GuestServiceClient) error {
+func healthRPC(ctx context.Context, file *os.File, expected string, pump func()) (bool, error) {
+	capable := false
+	err := callAgent(ctx, file, pump, func(client api.GuestServiceClient) error {
 		response, err := client.Health(ctx, &api.HealthRequest{})
 		if err == nil && response.GetMachineId() != expected {
 			err = fmt.Errorf("%w: guest agent identifies as %q, expected %q", errUnexpectedAgentIdentity, response.GetMachineId(), expected)
 		}
+		if err == nil {
+			for _, capability := range response.GetCapabilities() {
+				capable = capable || capability == seedIdentityCapability
+			}
+		}
 		return err
 	})
+	return capable, err
+}
+
+func recordCloneCapability(directory string) error {
+	temporary, err := os.CreateTemp(directory, ".clone-capability-")
+	if err != nil {
+		return err
+	}
+	name := temporary.Name()
+	defer os.Remove(name)
+	if err := temporary.Chmod(0o600); err == nil {
+		_, err = temporary.WriteString(cloneCapability)
+	}
+	if err == nil {
+		err = temporary.Sync()
+	}
+	if closeErr := temporary.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(name, filepath.Join(directory, cloneCapabilityFile))
 }
 
 func shutdownAgent(ctx context.Context, dial virtioDial, pump func()) error {

@@ -2,6 +2,8 @@ package worker
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -23,5 +25,23 @@ func TestFinishAgentWait(t *testing.T) {
 				t.Fatalf("finishAgentWait() = %v, want %v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestRecordCloneCapability(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, cloneCapabilityFile)
+	if err := os.Symlink("missing", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordCloneCapability(directory); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != cloneCapability {
+		t.Fatalf("capability = %q, %v", data, err)
+	}
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		t.Fatalf("capability mode: %v, %v", info, err)
 	}
 }

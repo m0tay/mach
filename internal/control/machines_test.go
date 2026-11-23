@@ -118,6 +118,9 @@ func TestCloneManagedMachineCreatesIndependentStoppedIdentity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(source.Directory, managedDiskMarker), []byte(source.ID), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(source.Directory, cloneCapabilityFile), []byte(cloneCapability), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(source.Directory, hostShareMarker), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +146,7 @@ func TestCloneManagedMachineCreatesIndependentStoppedIdentity(t *testing.T) {
 	if err != nil || string(marker) != clone.ID {
 		t.Fatalf("clone marker: %q, %v", marker, err)
 	}
-	for _, path := range []string{"cidata.iso", hostShareMarker, "machine.yaml", "disk.raw"} {
+	for _, path := range []string{"cidata.iso", cloneCapabilityFile, hostShareMarker, "machine.yaml", "disk.raw"} {
 		if _, err := os.Stat(filepath.Join(clone.Directory, path)); err != nil {
 			t.Fatalf("missing clone artifact %s: %v", path, err)
 		}
@@ -184,6 +187,9 @@ func TestCloneMachineRejectsLegacyCollisionAndActiveLease(t *testing.T) {
 		t.Fatalf("unmanaged source clone: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(source.Directory, managedDiskMarker), []byte(source.ID), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source.Directory, cloneCapabilityFile), []byte(cloneCapability), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CloneMachine(t.Context(), &api.CloneMachineRequest{Source: "source", Name: "source"}); status.Code(err) != codes.AlreadyExists {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"structs"
 	"time"
 	"unsafe"
@@ -143,7 +144,11 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, options bo
 			if err != nil {
 				healthErr = err
 			} else {
-				healthErr = waitForAgent(healthCtx, dial, options.expectedAgent, options.writable, pump)
+				var cloneCapable bool
+				cloneCapable, healthErr = waitForAgent(healthCtx, dial, options.expectedAgent, options.writable, pump)
+				if healthErr == nil && options.writable && cloneCapable {
+					healthErr = recordCloneCapability(filepath.Dir(path))
+				}
 			}
 			cancelHealth()
 			if healthErr == nil && options.listener != nil {

@@ -27,11 +27,18 @@ func TestAgentUserData(t *testing.T) {
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		t.Fatal(err)
 	}
-	if config.Users == nil || len(config.Users) != 0 || len(config.Files) != 3 || len(config.Boot) != 1 ||
+	if config.Users == nil || len(config.Users) != 0 || len(config.Files) != 4 || len(config.Boot) != 1 ||
 		len(config.Init) == 0 || config.Init[len(config.Init)-1] != "bootcmd" {
 		t.Fatalf("unexpected provisioning config: %+v", config)
 	}
-	binary, rosettaScript, service := config.Files[0], config.Files[1], config.Files[2]
+	files := make(map[string]cloudFile, len(config.Files))
+	for _, file := range config.Files {
+		files[file.Path] = file
+	}
+	binary := files["/usr/local/libexec/mach-agent.next"]
+	rosettaScript := files["/usr/local/libexec/mach-enable-rosetta"]
+	launcher := files["/usr/local/libexec/mach-agent-launch"]
+	service := files["/etc/systemd/system/mach-agent.service"]
 	if rosettaScript.Path != "/usr/local/libexec/mach-enable-rosetta" || rosettaScript.Permissions != "0755" ||
 		!strings.Contains(rosettaScript.Content, "/media/rosetta/rosetta:CF") ||
 		!strings.Contains(rosettaScript.Content, "/usr/bin/timeout --kill-after=1s 5s mount -t virtiofs rosetta") ||
@@ -40,15 +47,21 @@ func TestAgentUserData(t *testing.T) {
 	}
 	decoded, err := base64.StdEncoding.DecodeString(binary.Content)
 	if err != nil || !bytes.Equal(decoded, agent) || binary.Encoding != "b64" ||
-		binary.Path != "/usr/local/bin/mach-agent" || binary.Permissions != "0755" {
+		binary.Path != "/usr/local/libexec/mach-agent.next" || binary.Permissions != "0755" {
 		t.Fatalf("invalid agent payload: %+v, %v", binary, err)
 	}
-	if !strings.Contains(service.Content, "ExecStart=/usr/local/bin/mach-agent --machine-id fixture-123 --user alice") ||
+	if launcher.Permissions != "0755" ||
+		!strings.Contains(launcher.Content, "blkid -L cidata") ||
+		!strings.Contains(launcher.Content, "mach-instance-id") ||
+		!strings.Contains(launcher.Content, "grep -Eq '^[0-9a-f]{8}-") ||
+		!strings.Contains(launcher.Content, `exec /usr/local/bin/mach-agent --machine-id "$machine_id" --user "$user"`) ||
+		!strings.Contains(service.Content, "ExecStart=/usr/local/libexec/mach-agent-launch alice") ||
 		!strings.Contains(service.Content, "DefaultDependencies=no") ||
 		!strings.Contains(service.Content, "Conflicts=shutdown.target") ||
 		!strings.Contains(service.Content, "Before=shutdown.target") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "systemctl enable --now mach-agent.service") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "systemctl stop mach-agent.service") ||
+		!strings.Contains(strings.Join(config.Boot[0], " "), "mv -f /usr/local/libexec/mach-agent.next /usr/local/bin/mach-agent") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "marker=/var/lib/mach/agent-provisioned") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), `printf '%s\n' "$machine_id" > "$marker"`) ||
 		!strings.HasSuffix(strings.Join(config.Boot[0], " "), "mach-user fixture-123 alice 501 20") {

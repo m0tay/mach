@@ -266,6 +266,10 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 	if err != nil || string(marker) != source.ID || !markerInfo.IsRegular() {
 		return nil, status.Error(codes.FailedPrecondition, "only Go-managed machines can be cloned until legacy guest bootstrap is available")
 	}
+	capability, capabilityInfo, err := readRegular(filepath.Join(sourceDirectory, cloneCapabilityFile))
+	if err != nil || string(capability) != cloneCapability || !capabilityInfo.IsRegular() {
+		return nil, status.Error(codes.FailedPrecondition, "source disk has not successfully booted with clone-safe guest identity support")
+	}
 	sourceDisk := filepath.Join(sourceDirectory, "disk.raw")
 	diskInfo, err := os.Lstat(sourceDisk)
 	if err != nil || !diskInfo.Mode().IsRegular() || diskInfo.Size() == 0 || diskInfo.Size()%512 != 0 {
@@ -323,6 +327,9 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if err := createAgentSeed(ctx, staging, id, name, agent, shareUsers, ""); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := atomicWrite(filepath.Join(staging, cloneCapabilityFile), []byte(cloneCapability), 0o600); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	clone := *source

@@ -18,9 +18,11 @@ import (
 )
 
 const (
-	managedDiskMarker  = "mach-agent-instance"
-	hostShareMarker    = "mach-share-users"
-	managedNetworkFile = "mach-vmnet"
+	managedDiskMarker   = "mach-agent-instance"
+	cloneCapabilityFile = "mach-clone-capability"
+	cloneCapability     = "seed-identity-v1\n"
+	hostShareMarker     = "mach-share-users"
+	managedNetworkFile  = "mach-vmnet"
 )
 
 const hostUsersMount = `[Unit]
@@ -41,11 +43,52 @@ Before=shutdown.target
 %s
 [Service]
 ExecStartPre=-/usr/local/libexec/mach-enable-rosetta
-ExecStart=/usr/local/bin/mach-agent --machine-id %s --user %s
+ExecStart=/usr/local/libexec/mach-agent-launch %s
 Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
+`
+
+const launchGuestAgent = `#!/bin/sh
+set -eu
+user=$1
+mountpoint=/run/mach-cidata
+device=
+for _ in $(seq 1 30); do
+    device=$(blkid -L cidata 2>/dev/null || true)
+    if [ -n "$device" ]; then
+        break
+    fi
+    sleep 1
+done
+if [ -z "$device" ]; then
+    echo "Mach cidata device was not found" >&2
+    exit 1
+fi
+mkdir -p "$mountpoint"
+if ! timeout --kill-after=1s 5s mount -o ro,nosuid,nodev,noexec "$device" "$mountpoint"; then
+    echo "Mach cidata device could not be mounted" >&2
+    exit 1
+fi
+identity=$mountpoint/mach-instance-id
+machine_id=$(cat "$identity" 2>/dev/null || true)
+if ! printf '%s\n' "$machine_id" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'; then
+    timeout --kill-after=1s 5s umount "$mountpoint" || true
+    echo "Mach cidata identity is invalid" >&2
+    exit 1
+fi
+marker=/var/lib/mach/agent-provisioned
+mkdir -p "${marker%/*}"
+temporary=$marker.tmp.$$
+printf '%s\n' "$machine_id" > "$temporary"
+chmod 0600 "$temporary"
+mv -f "$temporary" "$marker"
+if ! timeout --kill-after=1s 5s umount "$mountpoint"; then
+    echo "Mach cidata device could not be unmounted" >&2
+    exit 1
+fi
+exec /usr/local/bin/mach-agent --machine-id "$machine_id" --user "$user"
 `
 
 const enableRosetta = `#!/bin/sh
@@ -126,13 +169,6 @@ func hostGuestIdentity() (guestIdentity, error) {
 const provisionGuestUser = `set -eu
 marker=/var/lib/mach/agent-provisioned
 machine_id=$1 name=$2 uid=$3 gid=$4
-rekey=false
-if [ -e "$marker" ]; then
-    if [ "$(cat "$marker")" = "$machine_id" ]; then
-        exit 0
-    fi
-    rekey=true
-fi
 if ! getent group "$gid" >/dev/null; then
     groupadd --gid "$gid" "mach-host-$gid"
 fi
@@ -141,9 +177,8 @@ if ! id "$name" >/dev/null 2>&1; then
 fi
 test "$(id -u "$name")" = "$uid"
 test "$(id -g "$name")" = "$gid"
-if [ "$rekey" = true ]; then
-    systemctl stop mach-agent.service 2>/dev/null || true
-fi
+systemctl stop mach-agent.service 2>/dev/null || true
+mv -f /usr/local/libexec/mach-agent.next /usr/local/bin/mach-agent
 systemctl daemon-reload
 systemctl enable --now mach-agent.service
 mkdir -p "${marker%/*}"
@@ -163,8 +198,9 @@ func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers b
 		Init:  localCloudInitModules,
 		Users: []any{},
 		Files: []cloudFile{
-			{Path: "/usr/local/bin/mach-agent", Permissions: "0755", Content: base64.StdEncoding.EncodeToString(agent), Encoding: "b64"},
+			{Path: "/usr/local/libexec/mach-agent.next", Permissions: "0755", Content: base64.StdEncoding.EncodeToString(agent), Encoding: "b64"},
 			{Path: "/usr/local/libexec/mach-enable-rosetta", Permissions: "0755", Content: enableRosetta},
+			{Path: "/usr/local/libexec/mach-agent-launch", Permissions: "0755", Content: launchGuestAgent},
 		},
 		Boot: [][]string{
 			{"/bin/sh", "-c", provisionGuestUser, "mach-user", id, identity.name,
@@ -180,7 +216,7 @@ func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers b
 	}
 	config.Files = append(config.Files, cloudFile{
 		Path: "/etc/systemd/system/mach-agent.service", Permissions: "0644",
-		Content: fmt.Sprintf(guestAgentService, mountDependency, id, identity.name),
+		Content: fmt.Sprintf(guestAgentService, mountDependency, identity.name),
 	})
 	data, err := yaml.Marshal(config)
 	if err != nil {
@@ -216,6 +252,9 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(source, "meta-data"), metadata, 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(source, "mach-instance-id"), []byte(id+"\n"), 0o600); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(source, "user-data"), userData, 0o600); err != nil {
