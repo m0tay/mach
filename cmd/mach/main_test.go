@@ -92,7 +92,7 @@ func TestReadOnlyController(t *testing.T) {
 
 	startCode, startMessage := exitUnavailable, "native VM workers require"
 	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
-		startCode, startMessage = exitFailure, "disk is not Go-managed"
+		startCode, startMessage = exitFailure, "resolve VM disk"
 	}
 	for _, tc := range []struct {
 		args   string
@@ -109,8 +109,8 @@ func TestReadOnlyController(t *testing.T) {
 		{"system logs", 0, "controller.started", ""},
 		{"system logs --json", 0, `"kind":"controller.started"`, ""},
 		{"system status --json", 0, `"state":"ready"`, ""},
-		{"vm ls", 0, "baseline-user\tubuntu\tunknown", "mach-system"},
-		{"vm ls --system", 0, "mach-system\tubuntu\tunknown", ""},
+		{"vm ls", 0, "baseline-user\tubuntu\tstopped", "mach-system"},
+		{"vm ls --system", 0, "mach-system\tubuntu\tstopped", ""},
 		{"k8s status --json", 0, `"name":"k3s"`, ""},
 		{"k8s status", 0, "K3s compatibility (", "Apple container"},
 		{"docker status --json", 0, `"state":"unavailable"`, ""},
