@@ -14,7 +14,7 @@ import (
 )
 
 func (s *server) fixtureVMNetReservation(m legacy.Machine) (*api.VmnetReservation, error) {
-	if !s.fixtureWorkers || m.Config.Isolated || m.IsSystem() {
+	if !s.nativeWorkers || m.Config.Isolated || m.IsSystem() {
 		return nil, nil
 	}
 	return readVMNetReservation(m.Directory, m.ID)

@@ -34,6 +34,7 @@ type server struct {
 	root           string
 	startedAt      *timestamppb.Timestamp
 	events         eventHistory
+	nativeWorkers  bool
 	fixtureWorkers bool
 	guestAgent     []byte
 	workers        workerRegistry
@@ -59,7 +60,8 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 		return err
 	}
 	defer listener.Close()
-	if fixtureWorkers {
+	nativeWorkers := runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
+	if nativeWorkers {
 		if err := recoverEphemeralScratch(root); err != nil {
 			return err
 		}
@@ -67,7 +69,10 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 
 	rpc := grpc.NewServer(grpc.MaxRecvMsgSize(maxMessageSize), grpc.MaxSendMsgSize(maxMessageSize),
 		grpc.UnaryInterceptor(requireDeadline))
-	s := &server{root: root, startedAt: timestamppb.Now(), fixtureWorkers: fixtureWorkers, ephemeral: make(chan struct{}, 8)}
+	s := &server{
+		root: root, startedAt: timestamppb.Now(), nativeWorkers: nativeWorkers,
+		fixtureWorkers: fixtureWorkers, ephemeral: make(chan struct{}, 8),
+	}
 	defer func() {
 		s.workers.close()
 		s.ephemeralDone.Wait()
@@ -237,5 +242,5 @@ const RequestTimeout = 5 * time.Second
 const NoDefaultMachineMessage = "no default machine configured"
 
 func (s *server) managedVMCreation() bool {
-	return s.fixtureWorkers && runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
+	return s.nativeWorkers
 }

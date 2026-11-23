@@ -16,7 +16,7 @@ func TestInspectOptionalVMNetReservation(t *testing.T) {
 	if err := os.WriteFile(image, make([]byte, 512), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := &server{root: root, fixtureWorkers: true}
+	s := &server{root: root, nativeWorkers: true, fixtureWorkers: true}
 	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Name: "network-fixture", Image: image}); err != nil {
 		t.Fatal(err)
 	}

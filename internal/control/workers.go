@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -55,11 +54,11 @@ func (s *server) StartMachine(ctx context.Context, req *api.StartMachineRequest)
 }
 
 func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*managedWorker, error) {
-	if !s.fixtureWorkers || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
-		return nil, status.Error(codes.Unavailable, "managed fixture workers require an opted-in controller on Apple Silicon macOS")
+	if !s.nativeWorkers {
+		return nil, status.Error(codes.Unavailable, "native VM workers require Apple Silicon macOS")
 	}
 	if machine.GetSystem() {
-		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure is excluded from fixture workers")
+		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure requires its engine lifecycle")
 	}
 	s.metadataMu.RLock()
 	defer s.metadataMu.RUnlock()
@@ -77,7 +76,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		return existing, nil
 	}
 	if len(registry.byID) >= 32 {
-		return nil, status.Error(codes.ResourceExhausted, "fixture worker limit reached")
+		return nil, status.Error(codes.ResourceExhausted, "native VM worker limit reached")
 	}
 	state, err := legacy.Load(s.root)
 	if err != nil {
@@ -99,11 +98,11 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	root, rootErr := filepath.EvalSymlinks(s.root)
 	disk, diskErr := filepath.EvalSymlinks(filepath.Join(directory, "disk.raw"))
 	if rootErr != nil || diskErr != nil {
-		return nil, status.Errorf(codes.FailedPrecondition, "resolve fixture disk: %v", errors.Join(rootErr, diskErr))
+		return nil, status.Errorf(codes.FailedPrecondition, "resolve VM disk: %v", errors.Join(rootErr, diskErr))
 	}
 	relative, err := filepath.Rel(root, disk)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
-		return nil, status.Error(codes.FailedPrecondition, "fixture disk must be inside the fixture state directory")
+		return nil, status.Error(codes.FailedPrecondition, "VM disk must be inside the controller state directory")
 	}
 	lease, err := lockPersistentWorker(s.root, id)
 	if err != nil {
@@ -135,6 +134,9 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 			return nil, status.Error(codes.FailedPrecondition, "managed disk must match its machine directory and agent identity")
 		}
 		workerCommand = "worker-agent-serve-managed"
+	}
+	if !managed && !s.fixtureWorkers {
+		return nil, status.Error(codes.FailedPrecondition, "disk is not Go-managed; import a copied disk explicitly")
 	}
 	if workerCommand == "worker-agent-bootstrap" {
 		legacyMarker, markerInfo, markerErr := readRegular(filepath.Join(directory, legacyAgentMarker))

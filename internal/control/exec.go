@@ -110,7 +110,7 @@ func (s *server) machineGuestClient(ctx context.Context, name string) (guest.Gue
 	// forwarding the selected VM before sending the guest command.
 	client := guest.NewGuestServiceClient(connection)
 	err = probeGuest(ctx, client, id)
-	if err != nil && s.fixtureWorkers && status.Code(err) != codes.FailedPrecondition {
+	if err != nil && s.nativeWorkers && status.Code(err) != codes.FailedPrecondition {
 		if worker, started := s.startWorker(ctx, result.GetMachine()); started == nil {
 			err = s.waitForWorker(ctx, client, worker, result.GetMachine())
 		} else {

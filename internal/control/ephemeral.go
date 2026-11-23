@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -40,7 +39,7 @@ func loadEphemeralTemplate(root, distro string) (ephemeralTemplate, string, erro
 		return ephemeralTemplate{}, "", status.Error(codes.NotFound, "no prepared template for this distro")
 	}
 	if err != nil || resolved != dir {
-		return ephemeralTemplate{}, "", status.Error(codes.FailedPrecondition, "template directory must be inside the fixture state directory without symlinks")
+		return ephemeralTemplate{}, "", status.Error(codes.FailedPrecondition, "template directory must be inside the controller state directory without symlinks")
 	}
 	data, _, err := readRegular(filepath.Join(dir, "template.json"))
 	if err != nil {
@@ -55,8 +54,8 @@ func loadEphemeralTemplate(root, distro string) (ephemeralTemplate, string, erro
 }
 
 func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.GuestServiceClient, func() error, error) {
-	if !s.fixtureWorkers || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
-		return nil, nil, status.Error(codes.Unavailable, "ephemeral fixtures require an opted-in controller on Apple Silicon macOS")
+	if !s.nativeWorkers {
+		return nil, nil, status.Error(codes.Unavailable, "ephemeral VMs require Apple Silicon macOS")
 	}
 	select {
 	case s.ephemeral <- struct{}{}:

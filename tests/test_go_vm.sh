@@ -70,7 +70,7 @@ portal="$scratch/mach"
 
 start_controller() {
     local attempt
-    "$scratch/machd" --fixture-workers >>"$scratch/controller.log" 2>&1 &
+    "$scratch/machd" >>"$scratch/controller.log" 2>&1 &
     controller_pid=$!
     for ((attempt = 0; attempt < 100; attempt++)); do
         # A deliberately killed controller can leave its socket pathname
@@ -82,7 +82,7 @@ start_controller() {
         kill -0 "$controller_pid"
         sleep 0.1
     done
-    echo "Timed out waiting for the fixture controller" >&2
+    echo "Timed out waiting for the production-mode controller" >&2
     return 1
 }
 start_controller
