@@ -13,6 +13,7 @@ fi
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo"
+python3 scripts/version.py check
 version=$(tr -d '[:space:]' <VERSION)
 case $version in
     ''|*[!0-9.]*) echo "VERSION must contain a stable numeric SemVer" >&2; exit 1 ;;
@@ -44,6 +45,11 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -buildvcs=false -trimpath \
     -ldflags="-s -w $version_flag" -o "$stage/machd" ./cmd/mach
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -buildvcs=false -trimpath \
     -ldflags="-s -w $version_flag" -o "$stage/mach-agent" ./cmd/mach-agent
+agent_description=$(file -b "$stage/mach-agent")
+if [[ $agent_description != *"ELF 64-bit LSB executable"* || $agent_description != *"ARM aarch64"* || $agent_description != *"statically linked"* ]]; then
+    echo "mach-agent is not a static Linux ARM64 executable: $agent_description" >&2
+    exit 1
+fi
 
 signing_identity=${MACH_GO_SIGNING_IDENTITY:--}
 signing_entitlements=${MACH_GO_ENTITLEMENTS:-$repo/entitlements.plist}
@@ -55,10 +61,13 @@ ln -s machd "$stage/machctl"
 cp entitlements.plist "$stage/"
 cp -R assets/. "$stage/assets/"
 cp man/man1/mach.1 man/man1/machctl.1 "$stage/man/man1/"
-"$stage/machctl" completion bash >"$stage/completions/mach.bash"
-"$stage/machctl" completion zsh >"$stage/completions/_mach"
-"$stage/machctl" completion fish >"$stage/completions/mach.fish"
-cp "$stage/completions/_mach" "$stage/completions/_machctl"
+"$stage/machctl" completion bash >"$stage/completions/machctl.bash"
+"$stage/machctl" completion zsh >"$stage/completions/_machctl"
+"$stage/machctl" completion fish >"$stage/completions/machctl.fish"
+# Retain the historical filenames for package-manager compatibility.
+cp "$stage/completions/machctl.bash" "$stage/completions/mach.bash"
+cp "$stage/completions/_machctl" "$stage/completions/_mach"
+cp "$stage/completions/machctl.fish" "$stage/completions/mach.fish"
 for completion in "$stage/completions/"*; do
     [[ -s $completion ]] || { echo "Empty completion: $completion" >&2; exit 1; }
 done

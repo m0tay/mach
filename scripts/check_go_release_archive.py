@@ -15,6 +15,8 @@ REQUIRED_FILES = {
     "entitlements.plist",
     "man/man1/mach.1",
     "man/man1/machctl.1",
+    "completions/machctl.bash",
+    "completions/machctl.fish",
     "completions/mach.bash",
     "completions/_mach",
     "completions/_machctl",
