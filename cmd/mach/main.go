@@ -399,21 +399,10 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, status.Convert(err).Message())
-		switch status.Code(err) {
-		case codes.InvalidArgument:
-			return exitUsage
-		case codes.NotFound:
-			return exitNotFound
-		case codes.AlreadyExists, codes.Aborted:
-			return exitConflict
-		case codes.Unavailable, codes.DeadlineExceeded, codes.Unimplemented:
-			return exitUnavailable
-		default:
-			return exitFailure
-		}
+		return exitCodeForError(err)
 	}
 	if adminArgs.command == "network status" && !adminArgs.json && len(response.(*api.ListMachinesResponse).GetMachines()) == 0 {
-		fmt.Fprintln(stdout, "No Go fixture vmnet reservations configured")
+		fmt.Fprintln(stdout, "No vmnet reservations configured")
 		return 0
 	}
 	if adminArgs.command == "config get" && !adminArgs.json {
@@ -624,17 +613,15 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 		_, err := fmt.Fprintf(out, "Apple container %s\n", message.GetOperation().GetState())
 		return err
 	case *api.StartMachineResponse:
-		_, err := fmt.Fprintf(out, "%s: %s\n", message.GetOperation().GetResource(), message.GetOperation().GetState())
-		return err
+		return printOperation(out, message.GetOperation())
 	case *api.StopMachineResponse:
-		_, err := fmt.Fprintf(out, "%s: %s\n", message.GetOperation().GetResource(), message.GetOperation().GetState())
-		return err
+		return printOperation(out, message.GetOperation())
 	case *api.CreateMachineResponse:
-		_, err := fmt.Fprintf(out, "%s: %s\n", message.GetOperation().GetResource(), message.GetOperation().GetState())
-		return err
+		return printOperation(out, message.GetOperation())
+	case *api.CloneMachineResponse:
+		return printOperation(out, message.GetOperation())
 	case *api.DeleteMachineResponse:
-		_, err := fmt.Fprintf(out, "%s: %s\n", message.GetOperation().GetResource(), message.GetOperation().GetState())
-		return err
+		return printOperation(out, message.GetOperation())
 	case *api.SetDefaultMachineResponse:
 		_, err := fmt.Fprintf(out, "Default machine: %s\n", message.GetMachine().GetName())
 		return err
@@ -664,8 +651,33 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 				}
 			}
 		}
+	default:
+		return fmt.Errorf("no human output formatter for %T", response)
 	}
 	return nil
+}
+
+func printOperation(out io.Writer, operation *api.Operation) error {
+	if operation == nil || operation.GetResource() == "" || operation.GetState() == "" {
+		return errors.New("controller returned an incomplete operation")
+	}
+	_, err := fmt.Fprintf(out, "%s: %s\n", operation.GetResource(), operation.GetState())
+	return err
+}
+
+func exitCodeForError(err error) int {
+	switch status.Code(err) {
+	case codes.InvalidArgument:
+		return exitUsage
+	case codes.NotFound:
+		return exitNotFound
+	case codes.AlreadyExists, codes.Aborted:
+		return exitConflict
+	case codes.Unavailable, codes.DeadlineExceeded, codes.Unimplemented:
+		return exitUnavailable
+	default:
+		return exitFailure
+	}
 }
 
 func printVMNetReservation(out io.Writer, network *api.VmnetReservation) error {

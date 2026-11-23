@@ -283,14 +283,5 @@ func portalSignal(sig os.Signal, terminal bool, fd int) *api.ExecRequest {
 
 func portalError(stderr io.Writer, err error) int {
 	fmt.Fprintln(stderr, status.Convert(err).Message())
-	switch status.Code(err) {
-	case codes.NotFound:
-		return exitNotFound
-	case codes.InvalidArgument:
-		return exitUsage
-	case codes.Unavailable, codes.Unimplemented, codes.DeadlineExceeded:
-		return exitUnavailable
-	default:
-		return exitFailure
-	}
+	return exitCodeForError(err)
 }

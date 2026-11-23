@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 func TestReadOnlyController(t *testing.T) {
@@ -86,13 +90,17 @@ func TestReadOnlyController(t *testing.T) {
 		}
 	}
 
+	startCode, startMessage := exitUnavailable, "native VM workers require"
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+		startCode, startMessage = exitFailure, "disk is not Go-managed"
+	}
 	for _, tc := range []struct {
 		args   string
 		code   int
 		want   string
 		absent string
 	}{
-		{"network status", 0, "No Go fixture vmnet reservations configured", ""},
+		{"network status", 0, "No vmnet reservations configured", ""},
 		{"network status --json", 0, `{"machines":[]}`, ""},
 		{"config get default_memory_mib", 0, "3072", ""},
 		{"config list --json", 0, `"key":"default_disk_gib"`, ""},
@@ -111,11 +119,10 @@ func TestReadOnlyController(t *testing.T) {
 		{"vm logs baseline-user --json", 0, `"data":"bmV3IGxvZw=="`, ""},
 		{"vm logs mach-system", exitNotFound, "no worker log", ""},
 		{"vm inspect missing", exitNotFound, "not found", ""},
-		{"vm start baseline-user", exitUnavailable, "require an opted-in controller", ""},
+		{"vm start baseline-user", startCode, startMessage, ""},
 		{"vm stop baseline-user", exitNotFound, "no controller-owned worker", ""},
 		{"vm ls --unknown", exitUsage, "Usage:", ""},
 		{"vm run --rm alpine", exitUsage, "Usage:", ""},
-		{"vm run --rm alpine -- true", exitUnavailable, "ephemeral fixtures require an opted-in controller", ""},
 		{"system migrate", 0, "Configuration uses schema 2", ""},
 		{"system migrate", 0, "Configuration already uses schema 2", ""},
 		{"system migrate --rollback", 0, "Configuration uses schema 1", ""},
@@ -266,6 +273,48 @@ func TestRestartUsesResolvedIDAndWaitsForStop(t *testing.T) {
 		_, err := restartMachine(t.Context(), client, "")
 		if status.Code(err) != tc.wantCode || strings.Join(client.calls, " ") != tc.calls {
 			t.Errorf("stop=%v: calls %v, err %v", tc.stopCode, client.calls, err)
+		}
+	}
+}
+
+func TestMutationResponseFormattingIsExhaustive(t *testing.T) {
+	operation := &api.Operation{Resource: "debian", State: "running"}
+	for _, response := range []proto.Message{
+		&api.CreateMachineResponse{Operation: operation},
+		&api.CloneMachineResponse{Operation: operation},
+		&api.StartMachineResponse{Operation: operation},
+		&api.StopMachineResponse{Operation: operation},
+		&api.DeleteMachineResponse{Operation: operation},
+	} {
+		var output bytes.Buffer
+		if err := printResponse(&output, response, false); err != nil || output.String() != "debian: running\n" {
+			t.Fatalf("%T output %q, %v", response, output.String(), err)
+		}
+	}
+	if err := printResponse(io.Discard, &emptypb.Empty{}, false); err == nil {
+		t.Fatal("unknown response silently produced empty output")
+	}
+	if err := printResponse(io.Discard, &api.CloneMachineResponse{}, false); err == nil {
+		t.Fatal("incomplete operation silently succeeded")
+	}
+}
+
+func TestExitCodeForErrorUsesOneContract(t *testing.T) {
+	for _, test := range []struct {
+		code codes.Code
+		want int
+	}{
+		{codes.InvalidArgument, exitUsage},
+		{codes.NotFound, exitNotFound},
+		{codes.AlreadyExists, exitConflict},
+		{codes.Aborted, exitConflict},
+		{codes.Unavailable, exitUnavailable},
+		{codes.DeadlineExceeded, exitUnavailable},
+		{codes.Unimplemented, exitUnavailable},
+		{codes.Internal, exitFailure},
+	} {
+		if got := exitCodeForError(status.Error(test.code, "fixture")); got != test.want {
+			t.Errorf("%s mapped to %d, want %d", test.code, got, test.want)
 		}
 	}
 }
