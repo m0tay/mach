@@ -29,6 +29,7 @@ go-check:
     nix develop --command buf lint
     nix develop --command buf generate
     nix develop --command go test ./...
+    python3 -m unittest scripts/test_check_go_release_archive.py
     git diff --exit-code -- internal/gen
 
 # Evaluate and build every Nix flake check.
@@ -65,6 +66,10 @@ install:
 
 # Package a release candidate using the signed install pipeline.
 package: install
+
+# Verify that an archive contains the complete Go product layout.
+verify-go-package archive:
+    python3 scripts/check_go_release_archive.py "$1"
 
 # Check canonical version metadata for drift.
 version-check:
