@@ -73,7 +73,7 @@ if ! timeout --kill-after=1s 5s mount -o ro,nosuid,nodev,noexec "$device" "$moun
 fi
 identity=$mountpoint/mach-instance-id
 machine_id=$(cat "$identity" 2>/dev/null || true)
-if ! printf '%s\n' "$machine_id" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'; then
+if ! printf '%s\n' "$machine_id" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'; then
     timeout --kill-after=1s 5s umount "$mountpoint" || true
     echo "Mach cidata identity is invalid" >&2
     exit 1

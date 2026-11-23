@@ -53,7 +53,7 @@ func TestAgentUserData(t *testing.T) {
 	if launcher.Permissions != "0755" ||
 		!strings.Contains(launcher.Content, "blkid -L cidata") ||
 		!strings.Contains(launcher.Content, "mach-instance-id") ||
-		!strings.Contains(launcher.Content, "grep -Eq '^[0-9a-f]{8}-") ||
+		!strings.Contains(launcher.Content, "grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$'") ||
 		!strings.Contains(launcher.Content, `exec /usr/local/bin/mach-agent --machine-id "$machine_id" --user "$user"`) ||
 		!strings.Contains(service.Content, "ExecStart=/usr/local/libexec/mach-agent-launch alice") ||
 		!strings.Contains(service.Content, "DefaultDependencies=no") ||
