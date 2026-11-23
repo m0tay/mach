@@ -7,11 +7,22 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 )
 
-const executable = "/usr/local/bin/container"
+const (
+	transitionTimeout = 60 * time.Second
+	pollInterval      = 500 * time.Millisecond
+)
+
+var commonExecutablePaths = []string{
+	"/usr/local/bin/container",
+	"/opt/homebrew/bin/container",
+}
 
 type Snapshot struct {
 	Version    string
@@ -32,12 +43,49 @@ func Inspect(ctx context.Context, includeClusters bool) (Snapshot, error) {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		return Snapshot{}, ErrUnavailable
 	}
-	if _, err := os.Stat(executable); errors.Is(err, os.ErrNotExist) {
+	executable, err := findExecutable(os.Getenv, os.Stat, exec.LookPath)
+	if errors.Is(err, os.ErrNotExist) {
 		return Snapshot{State: "not installed"}, nil
 	} else if err != nil {
 		return Snapshot{}, err
 	}
-	return inspectEngine(ctx, runContainer, includeClusters)
+	return inspectEngine(ctx, executableRunner(executable), includeClusters)
+}
+
+func findExecutable(getenv func(string) string, stat func(string) (os.FileInfo, error), lookPath func(string) (string, error)) (string, error) {
+	for _, candidate := range commonExecutablePaths {
+		info, err := stat(candidate)
+		if err == nil {
+			if !info.Mode().IsRegular() || info.Mode()&0o111 == 0 {
+				return "", fmt.Errorf("Apple container executable %s is not an executable regular file", candidate)
+			}
+			return candidate, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("inspect Apple container executable %s: %w", candidate, err)
+		}
+	}
+	if strings.TrimSpace(getenv("PATH")) == "" {
+		return "", os.ErrNotExist
+	}
+	candidate, err := lookPath("container")
+	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return "", os.ErrNotExist
+		}
+		return "", fmt.Errorf("locate Apple container executable on PATH: %w", err)
+	}
+	if !filepath.IsAbs(candidate) {
+		return "", errors.New("Apple container executable resolved to a non-absolute path")
+	}
+	info, err := stat(candidate)
+	if err != nil {
+		return "", fmt.Errorf("inspect Apple container executable on PATH: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Mode()&0o111 == 0 {
+		return "", errors.New("Apple container executable on PATH is not an executable regular file")
+	}
+	return candidate, nil
 }
 
 func inspectEngine(ctx context.Context, run func(context.Context, ...string) ([]byte, error), includeClusters bool) (Snapshot, error) {
@@ -66,9 +114,13 @@ func inspectEngine(ctx context.Context, run func(context.Context, ...string) ([]
 	if snapshot.Version == "" {
 		return Snapshot{}, errors.New("Apple container version response has no CLI version")
 	}
-	if snapshot.Version != pinned.MinimumVersion {
+	compatible, err := compatibleVersion(snapshot.Version, pinned.MinimumVersion)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if !compatible {
 		snapshot.State = "unverified version"
-		snapshot.Diagnostic = fmt.Sprintf("Mach currently validates Apple container %s", pinned.MinimumVersion)
+		snapshot.Diagnostic = fmt.Sprintf("Mach requires Apple container %s or newer within major version 1", pinned.MinimumVersion)
 		return snapshot, nil
 	}
 	snapshot.Compatible = true
@@ -106,8 +158,59 @@ func inspectEngine(ctx context.Context, run func(context.Context, ...string) ([]
 	return snapshot, nil
 }
 
+func compatibleVersion(actual, minimum string) (bool, error) {
+	parse := func(label, value string) ([3]uint64, error) {
+		var result [3]uint64
+		parts := strings.Split(strings.TrimPrefix(value, "v"), ".")
+		if len(parts) != len(result) {
+			return result, fmt.Errorf("%s Apple container version %q is not stable SemVer", label, value)
+		}
+		for index, part := range parts {
+			if part == "" || len(part) > 1 && part[0] == '0' {
+				return result, fmt.Errorf("%s Apple container version %q is not stable SemVer", label, value)
+			}
+			parsed, err := strconv.ParseUint(part, 10, 64)
+			if err != nil {
+				return result, fmt.Errorf("%s Apple container version %q is not stable SemVer", label, value)
+			}
+			result[index] = parsed
+		}
+		return result, nil
+	}
+	want, err := parse("minimum", minimum)
+	if err != nil {
+		return false, err
+	}
+	got, err := parse("reported", actual)
+	if err != nil {
+		return false, err
+	}
+	if got[0] != want[0] {
+		return false, nil
+	}
+	for index := range got {
+		if got[index] != want[index] {
+			return got[index] > want[index], nil
+		}
+	}
+	return true, nil
+}
+
 func SetRunning(ctx context.Context, wantRunning bool) (Snapshot, error) {
-	current, err := Inspect(ctx, false)
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return Snapshot{}, ErrUnavailable
+	}
+	executable, err := findExecutable(os.Getenv, os.Stat, exec.LookPath)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	run := executableRunner(executable)
+	inspect := func(ctx context.Context) (Snapshot, error) { return inspectEngine(ctx, run, false) }
+	return setRunning(ctx, wantRunning, inspect, run, waitContext)
+}
+
+func setRunning(ctx context.Context, wantRunning bool, inspect func(context.Context) (Snapshot, error), run func(context.Context, ...string) ([]byte, error), wait func(context.Context, time.Duration) error) (Snapshot, error) {
+	current, err := inspect(ctx)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -118,13 +221,54 @@ func SetRunning(ctx context.Context, wantRunning bool) (Snapshot, error) {
 	if wantRunning {
 		args = []string{"system", "start", "--enable-kernel-install", "--timeout", "45"}
 	}
-	if _, err := runContainer(ctx, args...); err != nil {
+	if _, err := run(ctx, args...); err != nil {
 		return Snapshot{}, err
 	}
-	return Inspect(ctx, false)
+	poll, cancel := context.WithTimeout(ctx, transitionTimeout)
+	defer cancel()
+	last := current
+	var lastErr error
+	for poll.Err() == nil {
+		last, lastErr = inspect(poll)
+		if lastErr == nil && last.Compatible && (last.State == "running") == wantRunning {
+			return last, nil
+		}
+		if lastErr == nil && !last.Compatible {
+			return last, errors.New("Apple container became incompatible during state transition")
+		}
+		if err := wait(poll, pollInterval); err != nil {
+			break
+		}
+	}
+	desired := "stopped"
+	if wantRunning {
+		desired = "running"
+	}
+	diagnostic := last.Diagnostic
+	if lastErr != nil {
+		diagnostic = lastErr.Error()
+	}
+	return last, fmt.Errorf("Apple container did not become %s before the transition deadline (last state %q: %s): %w", desired, last.State, diagnostic, poll.Err())
 }
 
-func runContainer(ctx context.Context, args ...string) ([]byte, error) {
+func waitContext(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func executableRunner(executable string) func(context.Context, ...string) ([]byte, error) {
+	return func(ctx context.Context, args ...string) ([]byte, error) {
+		return runExecutable(ctx, executable, args...)
+	}
+}
+
+func runExecutable(ctx context.Context, executable string, args ...string) ([]byte, error) {
 	command := exec.CommandContext(ctx, executable, args...)
 	out, err := command.Output()
 	if ctx.Err() != nil {

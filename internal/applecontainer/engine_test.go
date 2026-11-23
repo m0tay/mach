@@ -3,19 +3,24 @@ package applecontainer
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestInspectPinnedEngine(t *testing.T) {
 	for _, tc := range []struct {
 		name, version, status, want string
-		clusters                    bool
+		compatible, clusters        bool
 	}{
-		{"running", "1.7.1", "running", "running", true},
-		{"stopped", "1.7.1", "not running", "stopped", false},
-		{"unregistered", "1.7.1", "unregistered", "stopped", false},
-		{"different release", "1.8.0", "", "unverified version", false},
+		{"running", "1.7.1", "running", "running", true, true},
+		{"stopped", "1.7.1", "not running", "stopped", true, false},
+		{"unregistered", "1.7.1", "unregistered", "stopped", true, false},
+		{"newer compatible", "1.8.0", "running", "running", true, true},
+		{"older release", "1.7.0", "", "unverified version", false, false},
+		{"new major", "2.0.0", "", "unverified version", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls [][]string
@@ -37,7 +42,7 @@ func TestInspectPinnedEngine(t *testing.T) {
 					return nil, nil
 				}
 			}, true)
-			if err != nil || snapshot.State != tc.want || snapshot.Compatible != (tc.version == "1.7.1") {
+			if err != nil || snapshot.State != tc.want || snapshot.Compatible != tc.compatible {
 				t.Fatalf("engine snapshot: %+v, %v", snapshot, err)
 			}
 			if tc.clusters && (len(snapshot.Clusters) != 1 || snapshot.Clusters[0].ID != "dev" || snapshot.Clusters[0].Status.State != "degraded") {
@@ -45,6 +50,76 @@ func TestInspectPinnedEngine(t *testing.T) {
 			}
 			if !snapshot.Compatible && len(calls) != 1 {
 				t.Fatalf("unsupported runtime executed commands after version check: %v", calls)
+			}
+		})
+	}
+}
+
+func TestCompatibleVersionPolicy(t *testing.T) {
+	for _, test := range []struct {
+		actual string
+		want   bool
+		err    bool
+	}{
+		{"1.7.1", true, false},
+		{"v1.7.2", true, false},
+		{"1.8.0", true, false},
+		{"1.7.0", false, false},
+		{"2.0.0", false, false},
+		{"1.07.1", false, true},
+		{"development", false, true},
+	} {
+		got, err := compatibleVersion(test.actual, "1.7.1")
+		if got != test.want || (err != nil) != test.err {
+			t.Errorf("version %q = %t, %v", test.actual, got, err)
+		}
+	}
+}
+
+func TestFindExecutableFallsBackToPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "container")
+	if err := os.WriteFile(path, []byte("fixture"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stat := func(candidate string) (os.FileInfo, error) {
+		if candidate == path {
+			return os.Stat(candidate)
+		}
+		return nil, os.ErrNotExist
+	}
+	got, err := findExecutable(func(string) string { return "/fixture/bin" }, stat, func(string) (string, error) { return path, nil })
+	if err != nil || got != path {
+		t.Fatalf("executable = %q, %v", got, err)
+	}
+	if _, err := findExecutable(func(string) string { return "" }, stat, func(string) (string, error) {
+		t.Fatal("empty PATH should not be searched")
+		return "", nil
+	}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing executable = %v", err)
+	}
+}
+
+func TestSetRunningWaitsForRequestedState(t *testing.T) {
+	for _, wantRunning := range []bool{false, true} {
+		t.Run(map[bool]string{false: "stop", true: "start"}[wantRunning], func(t *testing.T) {
+			inspections := 0
+			inspect := func(context.Context) (Snapshot, error) {
+				inspections++
+				if inspections == 1 {
+					return Snapshot{Compatible: true, State: map[bool]string{false: "running", true: "stopped"}[wantRunning]}, nil
+				}
+				return Snapshot{Compatible: true, State: map[bool]string{false: "stopped", true: "running"}[wantRunning]}, nil
+			}
+			var command []string
+			run := func(_ context.Context, args ...string) ([]byte, error) {
+				command = slices.Clone(args)
+				return nil, nil
+			}
+			wait := func(context.Context, time.Duration) error { return nil }
+			snapshot, err := setRunning(t.Context(), wantRunning, inspect, run, wait)
+			if err != nil || snapshot.State != map[bool]string{false: "stopped", true: "running"}[wantRunning] ||
+				len(command) < 2 || command[0] != "system" || command[1] != map[bool]string{false: "stop", true: "start"}[wantRunning] {
+				t.Fatalf("snapshot=%+v command=%v err=%v", snapshot, command, err)
 			}
 		})
 	}
