@@ -51,3 +51,29 @@ func TestPublicCommandMetadataDrivesUsageAndCompletion(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminCommandHelpUsesPublicMetadata(t *testing.T) {
+	for _, test := range []struct {
+		args   []string
+		want   []string
+		absent string
+	}{
+		{[]string{"help", "vm"}, []string{"machctl vm create", "machctl vm clone", "machctl vm run"}, "system status"},
+		{[]string{"vm", "--help"}, []string{"machctl vm create", "machctl vm upload"}, "docker relay"},
+		{[]string{"vm", "create", "--help"}, []string{"machctl vm create DISTRO [OPTIONS]"}, "machctl vm clone"},
+		{[]string{"help"}, []string{"machctl system status", "completion SHELL"}, "docker relay"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(t.Context(), "machctl", test.args, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+			t.Fatalf("%v: exit=%d stderr=%q", test.args, code, stderr.String())
+		}
+		for _, want := range test.want {
+			if !strings.Contains(stdout.String(), want) {
+				t.Errorf("%v: help omitted %q: %q", test.args, want, stdout.String())
+			}
+		}
+		if test.absent != "" && strings.Contains(stdout.String(), test.absent) {
+			t.Errorf("%v: help unexpectedly included %q: %q", test.args, test.absent, stdout.String())
+		}
+	}
+}

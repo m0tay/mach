@@ -71,3 +71,29 @@ var adminUsage = func() string {
 	}
 	return "Usage: machctl " + strings.Join(usages, " | ") + "\nRead commands accept --json."
 }()
+
+func adminCommandHelp(args []string) (string, bool) {
+	var group, verb string
+	switch {
+	case len(args) == 1 && args[0] == "help":
+		return adminUsage, true
+	case len(args) == 2 && args[0] == "help":
+		group = args[1]
+	case len(args) == 2 && args[1] == "--help":
+		group = args[0]
+	case len(args) == 3 && args[2] == "--help":
+		group, verb = args[0], args[1]
+	default:
+		return "", false
+	}
+	usages := make([]string, 0, 8)
+	for _, command := range publicAdminCommands {
+		if command.group == group && command.usage != "" && (verb == "" || command.verb == verb) {
+			usages = append(usages, "  machctl "+command.usage)
+		}
+	}
+	if len(usages) == 0 {
+		return "", false
+	}
+	return "Usage:\n" + strings.Join(usages, "\n"), true
+}

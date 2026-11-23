@@ -240,6 +240,10 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		fmt.Fprintln(stdout, adminUsage)
 		return 0
 	}
+	if help, ok := adminCommandHelp(args); ok {
+		fmt.Fprintln(stdout, help)
+		return 0
+	}
 
 	if args[0] == "completion" {
 		return runCompletion(args[1:], stdout, stderr)
