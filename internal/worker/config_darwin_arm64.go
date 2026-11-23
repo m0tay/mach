@@ -183,6 +183,11 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 			// and shutdown rather than releasing it after configuration.
 			defer cleanupNetwork()
 		}
+		if options.natMAC != "" {
+			if err := attachNATNetwork(native, config, options.natMAC); err != nil {
+				return err
+			}
+		}
 		failure = 0
 		ok := validate(config, sel("validateWithError:"), &failure)
 		runtime.KeepAlive(&failure)

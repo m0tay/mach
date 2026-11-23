@@ -38,7 +38,7 @@ const (
 
 func init() {
 	// VZVirtualMachine's default dispatch queue is the native main queue.
-	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve", "worker-agent-serve-managed", "worker-network-check", "worker-ephemeral-check", "worker-ephemeral-serve"}, os.Args[1]) {
+	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve", "worker-agent-bootstrap", "worker-agent-serve-managed", "worker-network-check", "worker-ephemeral-check", "worker-ephemeral-serve"}, os.Args[1]) {
 		runtime.LockOSThread()
 	}
 }
@@ -110,7 +110,8 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 			return 0
 		}
 		managed := len(args) > 0 && args[0] == "worker-agent-serve-managed"
-		var subnet, guestIP string
+		bootstrap := len(args) > 0 && args[0] == "worker-agent-bootstrap"
+		var subnet, guestIP, natMAC string
 		var shareUsers, sharedNetwork, rosetta bool
 		var forwards []string
 		if managed && len(args) >= 5 {
@@ -137,14 +138,18 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 				args = args[:5]
 			}
 		}
-		if len(args) == 5 && (managed || args[0] == "worker-agent-serve") {
+		if bootstrap && len(args) == 7 && args[5] == "--legacy-nat" {
+			natMAC = args[6]
+			args = args[:5]
+		}
+		if len(args) == 5 && (managed || bootstrap || args[0] == "worker-agent-serve") {
 			root, err := stateRoot()
 			if err == nil {
 				var listener net.Listener
 				listener, err = control.ListenGuest(root, args[4])
 				if err == nil {
 					defer listener.Close()
-					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed, shareUsers, rosetta, subnet, guestIP, sharedNetwork, forwards)
+					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed || bootstrap, shareUsers, rosetta, subnet, guestIP, sharedNetwork, forwards, natMAC, managed)
 				}
 			}
 			if err != nil {

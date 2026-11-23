@@ -146,7 +146,7 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, options bo
 			} else {
 				var cloneCapable bool
 				cloneCapable, healthErr = waitForAgent(healthCtx, dial, options.expectedAgent, options.writable, pump)
-				if healthErr == nil && options.writable && cloneCapable {
+				if healthErr == nil && options.recordCloneCapability && cloneCapable {
 					healthErr = recordCloneCapability(filepath.Dir(path))
 				}
 			}

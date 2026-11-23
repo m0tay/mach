@@ -115,7 +115,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	defer log.Close()
-	workerCommand := "worker-agent-serve"
+	workerCommand := "worker-agent-bootstrap"
 	marker, err := os.ReadFile(filepath.Join(directory, managedDiskMarker))
 	if err == nil {
 		machinesRoot, err := filepath.EvalSymlinks(state.Config.MachinesDir)
@@ -128,6 +128,13 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	}
 	args := []string{workerCommand, disk, strconv.FormatUint(uint64(machine.GetCpus()), 10),
 		strconv.FormatUint(machine.GetMemoryMib(), 10), id}
+	if workerCommand == "worker-agent-bootstrap" {
+		mac, err := legacy.MachineMAC(id)
+		if err != nil {
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
+		args = append(args, "--legacy-nat", mac.String())
+	}
 	if workerCommand == "worker-agent-serve-managed" && !state.Config.Rosetta {
 		args = append(args, "--no-rosetta")
 	}

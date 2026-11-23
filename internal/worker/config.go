@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net"
@@ -17,15 +18,17 @@ const (
 )
 
 type bootOptions struct {
-	expectedAgent       string
-	listener            net.Listener
-	network             *networkOptions
-	writable            bool
-	persistentEFI       bool
-	shareUsers          bool
-	rosetta             bool
-	seedPath            string
-	agentStartupTimeout time.Duration
+	expectedAgent         string
+	listener              net.Listener
+	network               *networkOptions
+	natMAC                string
+	writable              bool
+	persistentEFI         bool
+	shareUsers            bool
+	rosetta               bool
+	seedPath              string
+	agentStartupTimeout   time.Duration
+	recordCloneCapability bool
 }
 
 func (options bootOptions) startupTimeout() time.Duration {
@@ -58,12 +61,15 @@ func CheckGuestAgent(ctx context.Context, disk, cpuArg, memoryArg, machineID str
 }
 
 // ServeGuestAgent boots a fixture and relays its agent to a local listener.
-func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, machineID string, writable, shareUsers, rosetta bool, subnet, guestIP string, sharedNetwork bool, forwards []string) error {
+func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, machineID string, writable, shareUsers, rosetta bool, subnet, guestIP string, sharedNetwork bool, forwards []string, natMAC string, recordCloneCapability bool) error {
 	if machineID == "" {
 		return fmt.Errorf("expected guest machine ID must not be empty")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		options := bootOptions{expectedAgent: machineID, listener: listener, writable: writable, shareUsers: shareUsers, rosetta: rosetta, persistentEFI: writable}
+		options := bootOptions{expectedAgent: machineID, listener: listener, writable: writable, shareUsers: shareUsers, rosetta: rosetta, persistentEFI: writable, natMAC: natMAC, recordCloneCapability: recordCloneCapability}
+		if natMAC != "" && (subnet != "" || guestIP != "") {
+			return errors.New("NAT and vmnet attachments are mutually exclusive")
+		}
 		if writable {
 			options.agentStartupTimeout = managedAgentStartupTimeout
 		}
