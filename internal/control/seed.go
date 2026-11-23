@@ -19,6 +19,7 @@ import (
 
 const (
 	managedDiskMarker   = "mach-agent-instance"
+	legacyAgentMarker   = "mach-legacy-agent"
 	cloneCapabilityFile = "mach-clone-capability"
 	cloneCapability     = "seed-identity-v1\n"
 	hostShareMarker     = "mach-share-users"

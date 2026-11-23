@@ -26,11 +26,12 @@ import (
 )
 
 type managedWorker struct {
-	process  *os.Process
-	done     chan struct{}
-	logPath  string
-	stopping bool
-	ready    bool
+	process   *os.Process
+	done      chan struct{}
+	logPath   string
+	directory string
+	stopping  bool
+	ready     bool
 }
 
 type workerRegistry struct {
@@ -119,6 +120,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	}
 	defer log.Close()
 	workerCommand := "worker-agent-bootstrap"
+	needsLegacyBootstrap := true
 	var bootstrapMAC net.HardwareAddr
 	var bootstrapBaseline legacy.LeaseBaseline
 	var bootstrapAgent []byte
@@ -134,6 +136,15 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		return nil, status.Errorf(codes.FailedPrecondition, "inspect managed disk: %v", err)
 	}
 	if workerCommand == "worker-agent-bootstrap" {
+		legacyMarker, markerInfo, markerErr := readRegular(filepath.Join(directory, legacyAgentMarker))
+		if markerErr == nil {
+			if string(legacyMarker) != id || !markerInfo.IsRegular() {
+				return nil, status.Error(codes.FailedPrecondition, "legacy guest agent marker does not match the machine identity")
+			}
+			needsLegacyBootstrap = false
+		} else if !errors.Is(markerErr, os.ErrNotExist) {
+			return nil, status.Errorf(codes.FailedPrecondition, "inspect legacy guest agent marker: %v", markerErr)
+		}
 		bootstrapMAC, err = legacy.MachineMAC(id)
 		if err != nil {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
@@ -143,13 +154,15 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 			return nil, status.Errorf(codes.FailedPrecondition, "read previous DHCP leases: %v", readErr)
 		}
 		bootstrapBaseline = legacy.LeaseSnapshot(string(leases), machine.GetName(), bootstrapMAC)
-		bootstrapAgent, err = bundledGuestAgent()
-		if err != nil {
-			return nil, status.Error(codes.FailedPrecondition, err.Error())
-		}
-		bootstrapIdentity, err = hostGuestIdentity()
-		if err != nil {
-			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		if needsLegacyBootstrap {
+			bootstrapAgent, err = bundledGuestAgent()
+			if err != nil {
+				return nil, status.Error(codes.FailedPrecondition, err.Error())
+			}
+			bootstrapIdentity, err = hostGuestIdentity()
+			if err != nil {
+				return nil, status.Error(codes.FailedPrecondition, err.Error())
+			}
 		}
 	}
 	args := []string{workerCommand, disk, strconv.FormatUint(uint64(machine.GetCpus()), 10),
@@ -195,7 +208,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		return nil, status.Error(codes.Unavailable, err.Error())
 	}
 	worker := &managedWorker{
-		process: cmd.Process, done: make(chan struct{}), logPath: log.Name(),
+		process: cmd.Process, done: make(chan struct{}), logPath: log.Name(), directory: directory,
 	}
 	if registry.byID == nil {
 		registry.byID = make(map[string]*managedWorker)
@@ -219,7 +232,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		s.events.publish(kind, machine.GetName(), message, timestamppb.Now())
 	}()
 	go s.monitorWorker(worker, machine)
-	if workerCommand == "worker-agent-bootstrap" {
+	if workerCommand == "worker-agent-bootstrap" && needsLegacyBootstrap {
 		go s.bootstrapLegacyWorker(worker, machine, bootstrapMAC, bootstrapBaseline, bootstrapAgent, bootstrapIdentity)
 	}
 	return worker, nil
@@ -369,6 +382,15 @@ func (s *server) workerReady(id, name string, worker *managedWorker) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if current := r.byID[id]; current == worker && !worker.stopping && !worker.ready {
+		if _, err := os.Lstat(filepath.Join(worker.directory, managedDiskMarker)); errors.Is(err, os.ErrNotExist) {
+			if markerErr := atomicWrite(filepath.Join(worker.directory, legacyAgentMarker), []byte(id), 0o600); markerErr != nil {
+				s.events.publish("worker.bootstrap_failed", name, markerErr.Error(), timestamppb.Now())
+				return
+			}
+		} else if err != nil {
+			s.events.publish("worker.bootstrap_failed", name, err.Error(), timestamppb.Now())
+			return
+		}
 		worker.ready = true
 		s.events.publish("worker.ready", name, "", timestamppb.Now())
 	}

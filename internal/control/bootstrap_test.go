@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -76,5 +77,37 @@ func TestLegacyBootstrapUnitRejectsUnsafeIdentity(t *testing.T) {
 		if _, err := legacyBootstrapUnit(test[0], test[1]); err == nil {
 			t.Fatalf("accepted identity %q %q", test[0], test[1])
 		}
+	}
+}
+
+func TestWorkerReadyAttestsOnlyLegacyAgent(t *testing.T) {
+	for _, managed := range []bool{false, true} {
+		name := "legacy"
+		if managed {
+			name = "managed"
+		}
+		t.Run(name, func(t *testing.T) {
+			directory := t.TempDir()
+			id := "00112233-4455-4677-8899-aabbccddeeff"
+			if managed {
+				if err := os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(id), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			worker := &managedWorker{directory: directory}
+			s := &server{}
+			s.workers.byID = map[string]*managedWorker{id: worker}
+			s.workerReady(id, "fixture", worker)
+			if !worker.ready {
+				t.Fatal("worker was not marked ready")
+			}
+			data, err := os.ReadFile(filepath.Join(directory, legacyAgentMarker))
+			if managed && !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("managed disk received legacy marker: %q, %v", data, err)
+			}
+			if !managed && (err != nil || string(data) != id) {
+				t.Fatalf("legacy attestation: %q, %v", data, err)
+			}
+		})
 	}
 }
