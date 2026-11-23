@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +19,7 @@ import (
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
+	"github.com/m0tay/mach/internal/sshclient"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -116,6 +119,10 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	}
 	defer log.Close()
 	workerCommand := "worker-agent-bootstrap"
+	var bootstrapMAC net.HardwareAddr
+	var bootstrapBaseline legacy.LeaseBaseline
+	var bootstrapAgent []byte
+	var bootstrapIdentity guestIdentity
 	marker, err := os.ReadFile(filepath.Join(directory, managedDiskMarker))
 	if err == nil {
 		machinesRoot, err := filepath.EvalSymlinks(state.Config.MachinesDir)
@@ -126,14 +133,29 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, status.Errorf(codes.FailedPrecondition, "inspect managed disk: %v", err)
 	}
-	args := []string{workerCommand, disk, strconv.FormatUint(uint64(machine.GetCpus()), 10),
-		strconv.FormatUint(machine.GetMemoryMib(), 10), id}
 	if workerCommand == "worker-agent-bootstrap" {
-		mac, err := legacy.MachineMAC(id)
+		bootstrapMAC, err = legacy.MachineMAC(id)
 		if err != nil {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
-		args = append(args, "--legacy-nat", mac.String())
+		leases, readErr := os.ReadFile("/var/db/dhcpd_leases")
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			return nil, status.Errorf(codes.FailedPrecondition, "read previous DHCP leases: %v", readErr)
+		}
+		bootstrapBaseline = legacy.LeaseSnapshot(string(leases), machine.GetName(), bootstrapMAC)
+		bootstrapAgent, err = bundledGuestAgent()
+		if err != nil {
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
+		bootstrapIdentity, err = hostGuestIdentity()
+		if err != nil {
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
+	}
+	args := []string{workerCommand, disk, strconv.FormatUint(uint64(machine.GetCpus()), 10),
+		strconv.FormatUint(machine.GetMemoryMib(), 10), id}
+	if workerCommand == "worker-agent-bootstrap" {
+		args = append(args, "--legacy-nat", bootstrapMAC.String())
 	}
 	if workerCommand == "worker-agent-serve-managed" && !state.Config.Rosetta {
 		args = append(args, "--no-rosetta")
@@ -197,7 +219,70 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		s.events.publish(kind, machine.GetName(), message, timestamppb.Now())
 	}()
 	go s.monitorWorker(worker, machine)
+	if workerCommand == "worker-agent-bootstrap" {
+		go s.bootstrapLegacyWorker(worker, machine, bootstrapMAC, bootstrapBaseline, bootstrapAgent, bootstrapIdentity)
+	}
 	return worker, nil
+}
+
+func (s *server) bootstrapLegacyWorker(worker *managedWorker, machine *api.Machine, mac net.HardwareAddr, baseline legacy.LeaseBaseline, agent []byte, identity guestIdentity) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	var address string
+	for address == "" {
+		select {
+		case <-worker.done:
+			return
+		case <-ctx.Done():
+			s.failLegacyBootstrap(worker, machine, "legacy guest did not acquire a DHCP lease")
+			return
+		case <-ticker.C:
+			leases, err := os.ReadFile("/var/db/dhcpd_leases")
+			if err != nil {
+				continue
+			}
+			found, ok := legacy.FindLeaseAddress(string(leases), machine.GetName(), mac, baseline, uint64(time.Now().Unix()))
+			if ok {
+				address = found.String()
+			}
+		}
+	}
+	client, err := sshclient.New(sshclient.Config{
+		StateRoot: s.root, MachineID: machine.GetId(), Host: netip.MustParseAddr(address), User: "root", ConnectTimeout: 2 * time.Second,
+	})
+	if err != nil {
+		s.failLegacyBootstrap(worker, machine, err.Error())
+		return
+	}
+	for {
+		err = installLegacyAgent(ctx, client, machine.GetId(), agent, identity, sshclient.TrustNew)
+		if err == nil {
+			break
+		}
+		select {
+		case <-worker.done:
+			return
+		case <-ctx.Done():
+			s.failLegacyBootstrap(worker, machine, err.Error())
+			return
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	s.events.publish("worker.bootstrap", machine.GetName(), "legacy guest agent installed over dedicated SSH", timestamppb.Now())
+}
+
+func (s *server) failLegacyBootstrap(worker *managedWorker, machine *api.Machine, message string) {
+	r := &s.workers
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.byID[machine.GetId()] != worker || worker.stopping {
+		return
+	}
+	worker.stopping = true
+	_ = worker.process.Signal(syscall.SIGTERM)
+	s.events.publish("worker.bootstrap_failed", machine.GetName(), message, timestamppb.Now())
 }
 
 func (s *server) StopMachine(ctx context.Context, req *api.StopMachineRequest) (*api.StopMachineResponse, error) {

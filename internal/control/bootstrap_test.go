@@ -1,0 +1,80 @@
+package control
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/m0tay/mach/internal/sshclient"
+)
+
+type bootstrapCall struct {
+	kind  string
+	trust sshclient.TrustMode
+	path  string
+	data  []byte
+	mode  os.FileMode
+}
+
+type fakeBootstrapSSH struct {
+	calls  []bootstrapCall
+	failAt int
+}
+
+func (fake *fakeBootstrapSSH) record(call bootstrapCall) error {
+	fake.calls = append(fake.calls, call)
+	if fake.failAt != 0 && len(fake.calls) == fake.failAt {
+		return errors.New("injected failure")
+	}
+	return nil
+}
+
+func (fake *fakeBootstrapSSH) WriteFile(_ context.Context, trust sshclient.TrustMode, path string, data []byte, mode os.FileMode) error {
+	return fake.record(bootstrapCall{kind: "write", trust: trust, path: path, data: data, mode: mode})
+}
+
+func (fake *fakeBootstrapSSH) RunScript(_ context.Context, trust sshclient.TrustMode, data []byte) ([]byte, error) {
+	err := fake.record(bootstrapCall{kind: "script", trust: trust, data: data})
+	return nil, err
+}
+
+func TestInstallLegacyAgentStagesBeforeStarting(t *testing.T) {
+	fake := &fakeBootstrapSSH{}
+	id := "00112233-4455-4677-8899-aabbccddeeff"
+	if err := installLegacyAgent(t.Context(), fake, id, []byte("agent"), guestIdentity{"alice", 501, 20}, sshclient.TrustNew); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.calls) != 4 {
+		t.Fatalf("calls = %+v", fake.calls)
+	}
+	if fake.calls[0].kind != "script" || fake.calls[0].trust != sshclient.TrustNew ||
+		fake.calls[1].path != "/usr/local/bin/mach-agent" || fake.calls[1].mode != 0o755 ||
+		fake.calls[2].path != "/etc/systemd/system/mach-agent.service" || fake.calls[2].mode != 0o644 ||
+		fake.calls[3].kind != "script" || !strings.Contains(string(fake.calls[3].data), "systemctl is-active") {
+		t.Fatalf("unsafe bootstrap order: %+v", fake.calls)
+	}
+	unit := string(fake.calls[2].data)
+	if !strings.Contains(unit, "--machine-id "+id+" --user alice") || !strings.Contains(unit, "Conflicts=shutdown.target") {
+		t.Fatalf("unit = %s", unit)
+	}
+}
+
+func TestInstallLegacyAgentStopsAtEveryFailedStage(t *testing.T) {
+	for stage := 1; stage <= 4; stage++ {
+		fake := &fakeBootstrapSSH{failAt: stage}
+		err := installLegacyAgent(t.Context(), fake, "00112233-4455-4677-8899-aabbccddeeff", []byte("agent"), guestIdentity{"alice", 501, 20}, sshclient.TrustNew)
+		if err == nil || len(fake.calls) != stage {
+			t.Fatalf("stage %d: calls=%d err=%v", stage, len(fake.calls), err)
+		}
+	}
+}
+
+func TestLegacyBootstrapUnitRejectsUnsafeIdentity(t *testing.T) {
+	for _, test := range [][2]string{{"fixture", "alice"}, {"00112233-4455-4677-8899-aabbccddeeff", "root"}, {"00112233-4455-4677-8899-aabbccddeeff", "a b"}} {
+		if _, err := legacyBootstrapUnit(test[0], test[1]); err == nil {
+			t.Fatalf("accepted identity %q %q", test[0], test[1])
+		}
+	}
+}
