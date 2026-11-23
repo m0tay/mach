@@ -9,7 +9,7 @@ import (
 )
 
 func TestCanonicalEntitlementsAuthorizeNativeVMNetworking(t *testing.T) {
-	file, err := os.Open(filepath.Join("..", "..", "entitlements.plist"))
+	file, err := os.Open(filepath.Join("..", "..", "entitlements-vmnet.plist"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestCanonicalEntitlementsAuthorizeNativeVMNetworking(t *testing.T) {
 	}
 	for entitlement, enabled := range required {
 		if !enabled {
-			t.Errorf("entitlements.plist must enable %s", entitlement)
+			t.Errorf("entitlements-vmnet.plist must enable %s", entitlement)
 		}
 	}
 }

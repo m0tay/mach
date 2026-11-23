@@ -53,7 +53,15 @@ export MACH_HOME="$scratch/state"
 mkdir "$MACH_HOME"
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o "$scratch/machd" ./cmd/mach
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$scratch/mach-agent" ./cmd/mach-agent
-codesign --force --entitlements entitlements.plist --sign - "$scratch/machd"
+signing_identity=${MACH_GO_SIGNING_IDENTITY:--}
+signing_entitlements=${MACH_GO_ENTITLEMENTS:-entitlements.plist}
+if [[ $isolated_only != 1 && -n ${MACH_VMNET_SUBNET:-}${MACH_VMNET_GUEST_IP:-}${MACH_VMNET_TCP_PORT:-}${MACH_VMNET_UDP_PORT:-} ]]; then
+    if [[ $signing_identity == - ]] || ! /usr/libexec/PlistBuddy -c 'Print :com.apple.vm.networking' "$signing_entitlements" 2>/dev/null | grep -Fxq true; then
+        echo "vmnet live checks require MACH_GO_SIGNING_IDENTITY and MACH_GO_ENTITLEMENTS with the Apple-approved com.apple.vm.networking entitlement" >&2
+        exit 2
+    fi
+fi
+codesign --force --entitlements "$signing_entitlements" --sign "$signing_identity" "$scratch/machd"
 codesign --verify "$scratch/machd"
 ln -s machd "$scratch/machctl"
 ln -s machd "$scratch/mach"
