@@ -67,6 +67,10 @@ install:
 # Package a release candidate using the signed install pipeline.
 package: install
 
+# Build a signed Go archive without installing or changing release metadata.
+package-go output-directory="dist":
+    ./scripts/package_go.sh "$1"
+
 # Verify that an archive contains the complete Go product layout.
 verify-go-package archive:
     PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_go_release_archive.py "$1"
