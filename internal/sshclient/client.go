@@ -3,6 +3,7 @@ package sshclient
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -158,6 +159,27 @@ func (client *Client) RunScript(ctx context.Context, mode TrustMode, script []by
 		return nil, errors.New("SSH bootstrap script must be between 1 byte and 4 MiB")
 	}
 	return client.runSSH(ctx, mode, bytes.NewReader(script), "exec /bin/sh -seu")
+}
+
+func (client *Client) WriteFile(ctx context.Context, mode TrustMode, path string, data []byte, permissions os.FileMode) error {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || strings.ContainsAny(path, "\r\n\x00") {
+		return errors.New("SSH upload path must be a clean absolute guest path")
+	}
+	if len(data) == 0 || len(data) > 32<<20 {
+		return errors.New("SSH upload must be between 1 byte and 32 MiB")
+	}
+	if permissions != 0o600 && permissions != 0o644 && permissions != 0o755 {
+		return errors.New("SSH upload permissions are not allowed")
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	temporary := path + ".mach-new-" + client.config.MachineID
+	command := "set -eu; umask 077; temporary=" + quote(temporary) + "; " +
+		"trap 'rm -f -- \"$temporary\"' EXIT; cat > \"$temporary\"; " +
+		"printf '%s  %s\\n' " + quote(digest) + " \"$temporary\" | sha256sum -c - >/dev/null; " +
+		"chmod " + strconv.FormatUint(uint64(permissions.Perm()), 8) + " \"$temporary\"; " +
+		"mv -f -- \"$temporary\" " + quote(path) + "; trap - EXIT"
+	_, err := client.runSSH(ctx, mode, bytes.NewReader(data), command)
+	return err
 }
 
 func (client *Client) runSSH(ctx context.Context, mode TrustMode, input io.Reader, command string) ([]byte, error) {

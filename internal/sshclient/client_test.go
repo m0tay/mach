@@ -99,3 +99,30 @@ func TestRejectsSymlinkAndLooseIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteFileStreamsAndVerifiesPayload(t *testing.T) {
+	client := fixtureClient(t)
+	payload := []byte{0, 1, 2, 255}
+	client.run = func(_ context.Context, name string, args []string, input io.Reader) ([]byte, []byte, error) {
+		if name != "/usr/bin/ssh" {
+			t.Fatalf("executable = %s", name)
+		}
+		got, err := io.ReadAll(input)
+		if err != nil || !slices.Equal(got, payload) {
+			t.Fatalf("payload = %v, %v", got, err)
+		}
+		command := args[len(args)-1]
+		for _, expected := range []string{"sha256sum -c", "chmod 755", "'/usr/local/bin/mach-agent'", ".mach-new-fixture-123"} {
+			if !strings.Contains(command, expected) {
+				t.Errorf("missing %q in %s", expected, command)
+			}
+		}
+		return nil, nil, nil
+	}
+	if err := client.WriteFile(t.Context(), TrustNew, "/usr/local/bin/mach-agent", payload, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.WriteFile(t.Context(), TrustNew, "relative", payload, 0o755); err == nil {
+		t.Fatal("accepted relative upload path")
+	}
+}
