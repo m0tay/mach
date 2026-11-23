@@ -177,7 +177,7 @@ func signalCommand(process *os.Process, requested api.ExecSignal) error {
 	default:
 		return status.Error(codes.InvalidArgument, "unsupported guest signal")
 	}
-	if err := process.Signal(signal); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	if err := syscall.Kill(-process.Pid, signal); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return status.Error(codes.Internal, err.Error())
 	}
 	return nil

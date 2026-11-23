@@ -2,11 +2,14 @@ package guest
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
+	"os/exec"
 	"os/user"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -181,5 +184,48 @@ func TestAgentHealthAndExec(t *testing.T) {
 	}
 	if _, err := stream.Recv(); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("malformed exec: %v", err)
+	}
+}
+
+func TestSignalCommandReachesRetainedChild(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", `trap '' TERM
+(trap - TERM; exec sleep 60) &
+child=$!
+printf ready
+wait "$child"
+exit 47`)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	finished := false
+	t.Cleanup(func() {
+		if !finished {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			<-done
+		}
+	})
+	ready := make([]byte, len("ready"))
+	if _, err := io.ReadFull(stdout, ready); err != nil || string(ready) != "ready" {
+		t.Fatalf("command readiness: %q, %v", ready, err)
+	}
+	if err := signalCommand(cmd.Process, api.ExecSignal_EXEC_SIGNAL_TERMINATE); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		finished = true
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 47 {
+			t.Fatalf("shell exit after child signal: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("retained child did not receive the process-group signal")
 	}
 }
