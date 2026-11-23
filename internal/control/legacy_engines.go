@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -32,15 +33,9 @@ func (s *server) legacyEngine(ctx context.Context, name string) (*api.Engine, er
 			engine.State = "disabled"
 			return engine, nil
 		}
-		path := state.Config.Docker.SocketPath
-		if path == "" {
-			path = filepath.Join(state.Config.DataDir, "run", "docker.sock")
-		} else if strings.HasPrefix(path, "~/") {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return nil, err
-			}
-			path = filepath.Join(home, path[2:])
+		path, err := dockerSocketPath(s.root, state.Config.Docker.SocketPath)
+		if err != nil {
+			return nil, err
 		}
 		if dockerResponds(probe, path) {
 			engine.State = "running"
@@ -63,6 +58,32 @@ func (s *server) legacyEngine(ctx context.Context, name string) (*api.Engine, er
 		engine.Diagnostic = "Existing Kubernetes loopback port accepted a TCP connection"
 	}
 	return engine, nil
+}
+
+func dockerSocketPath(root, configured string) (string, error) {
+	if configured == "" {
+		return filepath.Join(root, "run", "docker.sock"), nil
+	}
+	if configured == "~/.mach" || strings.HasPrefix(configured, "~/.mach/") {
+		relative := strings.TrimPrefix(configured, "~/.mach")
+		candidate := filepath.Join(root, relative)
+		within, err := filepath.Rel(root, candidate)
+		if err != nil || within == ".." || strings.HasPrefix(within, ".."+string(os.PathSeparator)) {
+			return "", fmt.Errorf("legacy Docker socket path escapes the controller state root")
+		}
+		return candidate, nil
+	}
+	if strings.HasPrefix(configured, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, configured[2:]), nil
+	}
+	if !filepath.IsAbs(configured) {
+		return "", fmt.Errorf("legacy Docker socket path must be absolute")
+	}
+	return filepath.Clean(configured), nil
 }
 
 func hasLegacyMachine(machines []legacy.Machine, engine string) bool {

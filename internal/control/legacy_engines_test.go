@@ -46,3 +46,22 @@ func TestLegacyEngineDiscoveryAndDockerPing(t *testing.T) {
 		t.Fatal("Docker-only legacy machine made K3s visible")
 	}
 }
+
+func TestDockerSocketPathKeepsLegacyDefaultsInControllerRoot(t *testing.T) {
+	root := t.TempDir()
+	for _, configured := range []string{"", "~/.mach/run/docker.sock"} {
+		path, err := dockerSocketPath(root, configured)
+		if err != nil || path != filepath.Join(root, "run", "docker.sock") {
+			t.Errorf("configured %q resolved to %q, %v", configured, path, err)
+		}
+	}
+	absolute := filepath.Join(t.TempDir(), "custom.sock")
+	if path, err := dockerSocketPath(root, absolute); err != nil || path != absolute {
+		t.Fatalf("absolute socket resolved to %q, %v", path, err)
+	}
+	for _, configured := range []string{"docker.sock", "~/.mach/../installed.sock"} {
+		if path, err := dockerSocketPath(root, configured); err == nil {
+			t.Errorf("unsafe socket %q resolved to %q", configured, path)
+		}
+	}
+}
