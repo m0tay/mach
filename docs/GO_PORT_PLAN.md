@@ -145,6 +145,20 @@ Record Rust baselines before replacing it. Targets are acceptance criteria, not 
 9. Implement ephemeral full VMs, menu integration, crash recovery, and cleanup.
 10. Pass all acceptance gates, cut packaging to Go, remove Rust from the shipped product, and release as Mach v0.16.0.
 
+### Current status
+
+The Debian-first VM core is live, not merely compile-tested. A production-mode Go controller now owns fresh managed VMs and separate native worker processes. The signed task-owned Debian suite passes create, automatic start, transparent command execution, UID/GID mapping, writable `/Users` sharing, binary transfer, exact exit codes, restart persistence, independent cloning, disposable VMs, default NAT DHCP, and live IPv4 reporting. Isolated Debian passed first in its own scoped run. These tests use a private temporary `MACH_HOME` and leave the installed Rust release untouched.
+
+The repository also has the Go protobuf/controller/guest contracts, same-user Unix sockets, cloud-image acquisition and NoCloud provisioning, persistent EFI state, explicit vmnet reservations and forwarding code, Apple container dependency verification and bounded lifecycle polling, legacy Docker/K3s read-only discovery, metadata-driven `machctl` help/completion, and a verifier for the intended Go release archive.
+
+The remaining cutover gates are product integration rather than the Debian VM foundation:
+
+- build and validate the package-only Go archive, then switch the installer without disturbing the Rust fallback during development;
+- complete Apple container DNS/cluster live validation and the opt-in Docker/K3s lifecycle/context path;
+- add the AppKit menu worker and validate launchd installation in an isolated account/state root;
+- run entitled vmnet forwarding, resolver/proxy, Rosetta, Ubuntu, engine, and package-install live suites;
+- capture the Rust baselines, run the paired Go performance gates, and only then perform the v0.16.0 release workflow.
+
 ### Parallel execution
 
 The coordinator should delegate up to three non-overlapping workstreams in separate Git worktrees. Give each agent the same integration commit, its owned paths and interfaces, and the checks it must run. Agents return a commit, test results, and any platform assumptions or unresolved integration points.
