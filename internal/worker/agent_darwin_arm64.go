@@ -108,7 +108,7 @@ func duplicateVirtio(nativeFD int) (*os.File, error) {
 	return os.NewFile(uintptr(fd), "virtio-guest"), nil
 }
 
-func waitForAgent(ctx context.Context, dial virtioDial, expected string, pump func()) error {
+func waitForAgent(ctx context.Context, dial virtioDial, expected string, retryIdentityMismatch bool, pump func()) error {
 	var lastErr error
 	attempts := 0
 	started := time.Now()
@@ -121,7 +121,7 @@ func waitForAgent(ctx context.Context, dial virtioDial, expected string, pump fu
 			cancel()
 			_ = file.Close()
 			release()
-			if err == nil || errors.Is(err, errUnexpectedAgentIdentity) {
+			if finishAgentWait(err, retryIdentityMismatch) {
 				return err
 			}
 		}
@@ -132,6 +132,10 @@ func waitForAgent(ctx context.Context, dial virtioDial, expected string, pump fu
 	}
 	return fmt.Errorf("guest agent did not become reachable after %s (%d health attempts): %w",
 		time.Since(started).Round(time.Millisecond), attempts, errors.Join(ctx.Err(), lastErr))
+}
+
+func finishAgentWait(err error, retryIdentityMismatch bool) bool {
+	return err == nil || (errors.Is(err, errUnexpectedAgentIdentity) && !retryIdentityMismatch)
 }
 
 func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pump func(), running func() bool) error {

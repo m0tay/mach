@@ -143,7 +143,7 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, options bo
 			if err != nil {
 				healthErr = err
 			} else {
-				healthErr = waitForAgent(healthCtx, dial, options.expectedAgent, pump)
+				healthErr = waitForAgent(healthCtx, dial, options.expectedAgent, options.writable, pump)
 			}
 			cancelHealth()
 			if healthErr == nil && options.listener != nil {
