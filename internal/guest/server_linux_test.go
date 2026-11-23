@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"os/user"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func testAgent(t *testing.T) (context.Context, api.GuestServiceClient) {
 func TestAgentHealthAndExec(t *testing.T) {
 	ctx, client := testAgent(t)
 	health, err := client.Health(ctx, &api.HealthRequest{})
-	if err != nil || health.GetMachineId() != "fixture" {
+	if err != nil || health.GetMachineId() != "fixture" || !slices.Contains(health.GetCapabilities(), seedIdentityCapability) {
 		t.Fatalf("health: %v, %v", health, err)
 	}
 	if _, err := client.Health(t.Context(), &api.HealthRequest{}); status.Code(err) != codes.InvalidArgument {

@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	maxMessage = 4 << 20
-	maxChunk   = 64 << 10
-	maxExec    = 32
+	maxMessage             = 4 << 20
+	maxChunk               = 64 << 10
+	maxExec                = 32
+	seedIdentityCapability = "seed-identity-v1"
 )
 
 type Agent struct {
@@ -72,6 +73,7 @@ func requireDeadline(ctx context.Context, request any, _ *grpc.UnaryServerInfo, 
 func (a *Agent) Health(context.Context, *api.HealthRequest) (*api.HealthResponse, error) {
 	return &api.HealthResponse{
 		Version: version.Version, MachineId: a.machineID, UptimeSeconds: uint64(time.Since(a.started) / time.Second),
+		Capabilities: []string{seedIdentityCapability},
 	}, nil
 }
 
