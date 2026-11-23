@@ -48,9 +48,10 @@ func TestAgentUserData(t *testing.T) {
 		!strings.Contains(service.Content, "Conflicts=shutdown.target") ||
 		!strings.Contains(service.Content, "Before=shutdown.target") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "systemctl enable --now mach-agent.service") ||
+		!strings.Contains(strings.Join(config.Boot[0], " "), "systemctl stop mach-agent.service") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "marker=/var/lib/mach/agent-provisioned") ||
-		!strings.Contains(strings.Join(config.Boot[0], " "), `touch "$marker"`) ||
-		!strings.HasSuffix(strings.Join(config.Boot[0], " "), "mach-user alice 501 20") {
+		!strings.Contains(strings.Join(config.Boot[0], " "), `printf '%s\n' "$machine_id" > "$marker"`) ||
+		!strings.HasSuffix(strings.Join(config.Boot[0], " "), "mach-user fixture-123 alice 501 20") {
 		t.Fatalf("invalid service setup: %+v", config)
 	}
 }

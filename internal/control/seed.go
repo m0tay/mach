@@ -125,10 +125,10 @@ func hostGuestIdentity() (guestIdentity, error) {
 
 const provisionGuestUser = `set -eu
 marker=/var/lib/mach/agent-provisioned
-if [ -e "$marker" ]; then
+machine_id=$1 name=$2 uid=$3 gid=$4
+if [ -e "$marker" ] && [ "$(cat "$marker")" = "$machine_id" ]; then
     exit 0
 fi
-name=$1 uid=$2 gid=$3
 if ! getent group "$gid" >/dev/null; then
     groupadd --gid "$gid" "mach-host-$gid"
 fi
@@ -137,10 +137,11 @@ if ! id "$name" >/dev/null 2>&1; then
 fi
 test "$(id -u "$name")" = "$uid"
 test "$(id -g "$name")" = "$gid"
+systemctl stop mach-agent.service 2>/dev/null || true
 systemctl daemon-reload
 systemctl enable --now mach-agent.service
 mkdir -p "${marker%/*}"
-touch "$marker"
+printf '%s\n' "$machine_id" > "$marker"
 `
 
 func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers bool) ([]byte, error) {
@@ -160,7 +161,7 @@ func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers b
 			{Path: "/usr/local/libexec/mach-enable-rosetta", Permissions: "0755", Content: enableRosetta},
 		},
 		Boot: [][]string{
-			{"/bin/sh", "-c", provisionGuestUser, "mach-user", identity.name,
+			{"/bin/sh", "-c", provisionGuestUser, "mach-user", id, identity.name,
 				strconv.FormatUint(uint64(identity.uid), 10), strconv.FormatUint(uint64(identity.gid), 10)},
 		},
 	}
