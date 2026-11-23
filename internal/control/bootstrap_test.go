@@ -132,7 +132,7 @@ func TestWorkerReadyAttestsOnlyLegacyAgent(t *testing.T) {
 			worker := &managedWorker{directory: directory}
 			s := &server{}
 			s.workers.byID = map[string]*managedWorker{id: worker}
-			s.workerReady(id, "fixture", worker)
+			s.workerReady(id, "fixture", worker, "192.0.2.10")
 			if !worker.ready {
 				t.Fatal("worker was not marked ready")
 			}

@@ -22,3 +22,14 @@ func TestSnapshotReportsInactiveMachineStopped(t *testing.T) {
 		t.Fatalf("inactive state = %q", machine.GetState())
 	}
 }
+
+func TestSnapshotReportsRuntimeAddress(t *testing.T) {
+	s := &server{}
+	s.workers.byID = map[string]*managedWorker{
+		"fixture": {ready: true, ipAddress: "192.168.64.8"},
+	}
+	machine := s.snapshot(legacy.Config{}, legacy.Machine{ID: "fixture", Config: legacy.MachineConfig{Name: "debian"}})
+	if machine.GetState() != "running" || machine.GetIpAddress() != "192.168.64.8" {
+		t.Fatalf("runtime snapshot = %+v", machine)
+	}
+}

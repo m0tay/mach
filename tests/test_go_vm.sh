@@ -146,6 +146,7 @@ for distro in $distros; do
     if [[ $isolated_only != 1 && $distro == debian ]]; then
 		"${guest[@]}" sh -c 'ip -4 route show default | grep -q "^default "'
 		"${guest[@]}" sh -c 'ip -o -4 addr show scope global | grep -q " inet "'
+		"$ctl" vm inspect "$machine" --json | python3 -c 'import ipaddress,json,sys; ipaddress.IPv4Address(json.load(sys.stdin)["machine"]["ip_address"])'
         "${guest[@]}" mountpoint -q /Users
         host_share_fixture=$(mktemp -d "$PWD/.mach-go-virtiofs.XXXXXX")
         host_share_token="virtiofs-$machine-$$"

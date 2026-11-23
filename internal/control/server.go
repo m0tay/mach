@@ -230,7 +230,7 @@ func (s *server) load() (legacy.State, error) {
 }
 
 func (s *server) snapshot(config legacy.Config, m legacy.Machine) *api.Machine {
-	state := s.workers.state(m.ID)
+	state, ipAddress := s.workers.snapshot(m.ID)
 	if state == "unknown" {
 		state = "stopped"
 	}
@@ -238,7 +238,7 @@ func (s *server) snapshot(config legacy.Config, m legacy.Machine) *api.Machine {
 		Id: m.ID, Name: m.Config.Name, Distro: m.Config.Distro, Architecture: m.Config.Architecture,
 		Cpus: m.Config.CPUs, MemoryMib: m.Config.MemoryMiB, DiskGib: m.Config.DiskGiB,
 		Isolated: m.Config.Isolated, System: m.IsSystem(), DefaultMachine: m.Config.Name == config.DefaultMachine,
-		State: state,
+		State: state, IpAddress: ipAddress,
 	}
 }
 

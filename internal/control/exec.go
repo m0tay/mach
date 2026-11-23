@@ -109,7 +109,7 @@ func (s *server) machineGuestClient(ctx context.Context, name string) (guest.Gue
 	// The worker's socket is local to the same user. Confirm that it is
 	// forwarding the selected VM before sending the guest command.
 	client := guest.NewGuestServiceClient(connection)
-	err = probeGuest(ctx, client, id)
+	_, err = probeGuest(ctx, client, id)
 	if err != nil && s.nativeWorkers && status.Code(err) != codes.FailedPrecondition {
 		if worker, started := s.startWorker(ctx, result.GetMachine()); started == nil {
 			err = s.waitForWorker(ctx, client, worker, result.GetMachine())
@@ -154,17 +154,17 @@ func relayExecInput(source grpc.BidiStreamingServer[api.ExecRequest, api.ExecRes
 	}
 }
 
-func probeGuest(ctx context.Context, client guest.GuestServiceClient, id string) error {
+func probeGuest(ctx context.Context, client guest.GuestServiceClient, id string) (*guest.HealthResponse, error) {
 	healthCtx, cancel := context.WithTimeout(ctx, RequestTimeout)
 	defer cancel()
 	health, err := client.Health(healthCtx, &guest.HealthRequest{})
 	if err != nil {
-		return status.Errorf(codes.Unavailable, "guest agent is unavailable: %s", status.Convert(err).Message())
+		return nil, status.Errorf(codes.Unavailable, "guest agent is unavailable: %s", status.Convert(err).Message())
 	}
 	if health.GetMachineId() != id {
-		return status.Error(codes.FailedPrecondition, "worker returned an unexpected guest identity")
+		return nil, status.Error(codes.FailedPrecondition, "worker returned an unexpected guest identity")
 	}
-	return nil
+	return health, nil
 }
 
 func (s *server) waitForWorker(ctx context.Context, client guest.GuestServiceClient, worker *managedWorker, machine *api.Machine) error {
@@ -179,9 +179,13 @@ func (s *server) waitForWorker(ctx context.Context, client guest.GuestServiceCli
 		case <-startup.Done():
 			return status.Errorf(codes.Unavailable, "VM worker readiness timed out. See %s", worker.logPath)
 		case <-tick.C:
-			err := probeGuest(startup, client, machine.GetId())
+			health, err := probeGuest(startup, client, machine.GetId())
 			if err == nil {
-				s.workerReady(machine.GetId(), machine.GetName(), worker)
+				ipAddress := ""
+				if len(health.GetIpAddresses()) > 0 {
+					ipAddress = health.GetIpAddresses()[0]
+				}
+				s.workerReady(machine.GetId(), machine.GetName(), worker, ipAddress)
 				return nil
 			}
 			if status.Code(err) == codes.FailedPrecondition {

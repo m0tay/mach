@@ -19,6 +19,7 @@ message HealthResponse {
   string machine_id = 2;
   uint64 uptime_seconds = 3;
   repeated string capabilities = 4;
+  repeated string ip_addresses = 5;
 }
 
 message ExecStart {

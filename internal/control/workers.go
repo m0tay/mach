@@ -32,6 +32,7 @@ type managedWorker struct {
 	directory string
 	stopping  bool
 	ready     bool
+	ipAddress string
 }
 
 type workerRegistry struct {
@@ -372,22 +373,27 @@ func (r *workerRegistry) close() {
 }
 
 func (r *workerRegistry) state(id string) string {
+	state, _ := r.snapshot(id)
+	return state
+}
+
+func (r *workerRegistry) snapshot(id string) (string, string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	w := r.byID[id]
 	switch {
 	case w == nil:
-		return "unknown"
+		return "unknown", ""
 	case w.stopping:
-		return "stopping"
+		return "stopping", w.ipAddress
 	case w.ready:
-		return "running"
+		return "running", w.ipAddress
 	default:
-		return "starting"
+		return "starting", w.ipAddress
 	}
 }
 
-func (s *server) workerReady(id, name string, worker *managedWorker) {
+func (s *server) workerReady(id, name string, worker *managedWorker, ipAddress string) {
 	r := &s.workers
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -403,6 +409,7 @@ func (s *server) workerReady(id, name string, worker *managedWorker) {
 				return
 			}
 		}
+		worker.ipAddress = ipAddress
 		worker.ready = true
 		s.events.publish("worker.ready", name, "", timestamppb.Now())
 	}
