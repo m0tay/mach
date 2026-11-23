@@ -233,9 +233,8 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status|relay | k8s status | network status | config list|get KEY|set KEY VALUE | vm clone SOURCE NEW_NAME | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP [--vmnet-shared [--vmnet-forward HOST:GUEST/PROTOCOL]...]] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | completion SHELL | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
-		fmt.Fprintln(stdout, usage)
+		fmt.Fprintln(stdout, adminUsage)
 		return 0
 	}
 
@@ -299,7 +298,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 	adminArgs, ok := parseAdminCommand(args)
 	if !ok {
-		fmt.Fprintln(stderr, usage)
+		fmt.Fprintln(stderr, adminUsage)
 		return exitUsage
 	}
 
@@ -477,7 +476,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		return adminCommand{}, false
 	}
 	result := adminCommand{command: args[0] + " " + args[1]}
-	if !slices.Contains(controllerCommands, result.command) {
+	if _, ok := controllerCommandSet[result.command]; !ok {
 		return adminCommand{}, false
 	}
 	for index := 2; index < len(args); index++ {

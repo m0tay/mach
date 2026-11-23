@@ -7,22 +7,6 @@ import (
 	"strings"
 )
 
-var controllerCommands = []string{
-	"config get", "config list", "config set",
-	"container doctor", "container start", "container status", "container stop",
-	"docker status", "k8s status", "network status",
-	"system doctor", "system logs", "system migrate", "system status",
-	"vm clone", "vm create", "vm default", "vm inspect", "vm logs", "vm ls",
-	"vm restart", "vm rm", "vm start", "vm stop",
-}
-
-var standaloneAdminCommands = []string{
-	"completion bash", "completion fish", "completion zsh",
-	"container setup", "docker relay",
-	"system install", "system restart", "system start", "system stop", "system uninstall",
-	"vm download", "vm run", "vm upload",
-}
-
 func runCompletion(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 || !slices.Contains([]string{"bash", "fish", "zsh"}, args[0]) {
 		fmt.Fprintln(stderr, "Usage: machctl completion bash|fish|zsh")
@@ -37,16 +21,21 @@ func runCompletion(args []string, stdout, stderr io.Writer) int {
 
 func completionScript(shell string) string {
 	groups := make(map[string][]string)
-	for _, command := range slices.Concat(controllerCommands, standaloneAdminCommands) {
-		group, verb, _ := strings.Cut(command, " ")
-		groups[group] = append(groups[group], verb)
+	for _, command := range publicAdminCommands {
+		if command.verb != "" {
+			groups[command.group] = append(groups[command.group], command.verb)
+		}
 	}
 	headings := make([]string, 0, len(groups)+1)
 	for key := range groups {
 		headings = append(headings, key)
 		slices.Sort(groups[key])
 	}
-	headings = append(headings, "version")
+	for _, command := range publicAdminCommands {
+		if command.verb == "" {
+			headings = append(headings, command.group)
+		}
+	}
 	slices.Sort(headings)
 	var script strings.Builder
 	top := strings.Join(headings, " ")

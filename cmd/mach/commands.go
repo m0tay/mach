@@ -1,0 +1,73 @@
+package main
+
+import "strings"
+
+type adminCommandMetadata struct {
+	group      string
+	verb       string
+	usage      string
+	controller bool
+}
+
+// publicAdminCommands is the single source for machctl's advertised command
+// surface. Internal fixture commands are dispatched separately and stay out of
+// help and shell completion.
+var publicAdminCommands = []adminCommandMetadata{
+	{group: "system", verb: "status", usage: "system status", controller: true},
+	{group: "system", verb: "logs", usage: "system logs [--follow]", controller: true},
+	{group: "system", verb: "doctor", usage: "system doctor", controller: true},
+	{group: "system", verb: "start", usage: "system start"},
+	{group: "system", verb: "stop", usage: "system stop"},
+	{group: "system", verb: "restart", usage: "system restart"},
+	{group: "system", verb: "install", usage: "system install"},
+	{group: "system", verb: "uninstall", usage: "system uninstall"},
+	{group: "system", verb: "migrate", usage: "system migrate [--rollback]", controller: true},
+	{group: "container", verb: "setup", usage: "container setup"},
+	{group: "container", verb: "start", usage: "container start", controller: true},
+	{group: "container", verb: "stop", usage: "container stop", controller: true},
+	{group: "container", verb: "status", usage: "container status", controller: true},
+	{group: "container", verb: "doctor", usage: "container doctor", controller: true},
+	{group: "docker", verb: "status", usage: "docker status", controller: true},
+	{group: "k8s", verb: "status", usage: "k8s status", controller: true},
+	{group: "network", verb: "status", usage: "network status", controller: true},
+	{group: "config", verb: "list", usage: "config list", controller: true},
+	{group: "config", verb: "get", usage: "config get KEY", controller: true},
+	{group: "config", verb: "set", usage: "config set KEY VALUE", controller: true},
+	{group: "vm", verb: "clone", usage: "vm clone SOURCE NEW_NAME", controller: true},
+	{group: "vm", verb: "create", usage: "vm create DISTRO [OPTIONS]", controller: true},
+	{group: "vm", verb: "ls", usage: "vm ls [--system]", controller: true},
+	{group: "vm", verb: "inspect", usage: "vm inspect [MACHINE]", controller: true},
+	{group: "vm", verb: "start", usage: "vm start [MACHINE]", controller: true},
+	{group: "vm", verb: "stop", usage: "vm stop [MACHINE]", controller: true},
+	{group: "vm", verb: "restart", usage: "vm restart [MACHINE]", controller: true},
+	{group: "vm", verb: "rm", usage: "vm rm MACHINE", controller: true},
+	{group: "vm", verb: "logs", usage: "vm logs [MACHINE]", controller: true},
+	{group: "vm", verb: "default", usage: "vm default [MACHINE]", controller: true},
+	{group: "vm", verb: "run", usage: "vm run --rm DISTRO -- COMMAND"},
+	{group: "vm", verb: "upload", usage: "vm upload MACHINE ABSOLUTE_GUEST_PATH"},
+	{group: "vm", verb: "download", usage: "vm download MACHINE ABSOLUTE_GUEST_PATH"},
+	{group: "completion", verb: "bash", usage: "completion SHELL"},
+	{group: "completion", verb: "fish"},
+	{group: "completion", verb: "zsh"},
+	{group: "version", usage: "version"},
+}
+
+var controllerCommandSet = func() map[string]struct{} {
+	commands := make(map[string]struct{})
+	for _, command := range publicAdminCommands {
+		if command.controller {
+			commands[command.group+" "+command.verb] = struct{}{}
+		}
+	}
+	return commands
+}()
+
+var adminUsage = func() string {
+	usages := make([]string, 0, len(publicAdminCommands))
+	for _, command := range publicAdminCommands {
+		if command.usage != "" {
+			usages = append(usages, command.usage)
+		}
+	}
+	return "Usage: machctl " + strings.Join(usages, " | ") + "\nRead commands accept --json."
+}()
