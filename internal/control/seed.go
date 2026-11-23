@@ -126,8 +126,12 @@ func hostGuestIdentity() (guestIdentity, error) {
 const provisionGuestUser = `set -eu
 marker=/var/lib/mach/agent-provisioned
 machine_id=$1 name=$2 uid=$3 gid=$4
-if [ -e "$marker" ] && [ "$(cat "$marker")" = "$machine_id" ]; then
-    exit 0
+rekey=false
+if [ -e "$marker" ]; then
+    if [ "$(cat "$marker")" = "$machine_id" ]; then
+        exit 0
+    fi
+    rekey=true
 fi
 if ! getent group "$gid" >/dev/null; then
     groupadd --gid "$gid" "mach-host-$gid"
@@ -137,7 +141,9 @@ if ! id "$name" >/dev/null 2>&1; then
 fi
 test "$(id -u "$name")" = "$uid"
 test "$(id -g "$name")" = "$gid"
-systemctl stop mach-agent.service 2>/dev/null || true
+if [ "$rekey" = true ]; then
+    systemctl stop mach-agent.service 2>/dev/null || true
+fi
 systemctl daemon-reload
 systemctl enable --now mach-agent.service
 mkdir -p "${marker%/*}"
