@@ -198,6 +198,10 @@ func TestReadOnlyController(t *testing.T) {
 }
 
 func TestParseMachineMutationCommands(t *testing.T) {
+	cloned, ok := parseAdminCommand(strings.Fields("vm clone dev dev-copy"))
+	if !ok || cloned.command != "vm clone" || cloned.source != "dev" || cloned.name != "dev-copy" {
+		t.Fatalf("clone parse: %+v, %v", cloned, ok)
+	}
 	created, ok := parseAdminCommand(strings.Fields("vm create debian --name dev --image /tmp/base.raw --cpus 4 --memory 4096 --disk 30 --isolated"))
 	if !ok || created.command != "vm create" || created.distro != "debian" || created.name != "dev" ||
 		created.image != "/tmp/base.raw" || created.cpus != 4 || created.memory != 4096 || created.disk != 30 || !created.isolated {
@@ -220,7 +224,7 @@ func TestParseMachineMutationCommands(t *testing.T) {
 	if restarted, ok := parseAdminCommand(strings.Fields("vm restart dev")); !ok || restarted.name != "dev" {
 		t.Fatalf("restart parse: %+v, %v", restarted, ok)
 	}
-	for _, invalid := range []string{"vm create", "vm create debian --cpus nope", "vm create debian --vmnet-shared", "vm rm", "vm default one two"} {
+	for _, invalid := range []string{"vm clone", "vm clone dev", "vm clone dev copy extra", "vm create", "vm create debian --cpus nope", "vm create debian --vmnet-shared", "vm rm", "vm default one two"} {
 		if parsed, ok := parseAdminCommand(strings.Fields(invalid)); ok {
 			t.Errorf("invalid command accepted: %q => %+v", invalid, parsed)
 		}

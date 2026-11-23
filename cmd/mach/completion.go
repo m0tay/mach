@@ -12,7 +12,7 @@ var controllerCommands = []string{
 	"container doctor", "container start", "container status", "container stop",
 	"docker status", "k8s status", "network status",
 	"system doctor", "system logs", "system migrate", "system status",
-	"vm create", "vm default", "vm inspect", "vm logs", "vm ls",
+	"vm clone", "vm create", "vm default", "vm inspect", "vm logs", "vm ls",
 	"vm restart", "vm rm", "vm start", "vm stop",
 }
 

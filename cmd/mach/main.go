@@ -228,7 +228,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status|relay | k8s status | network status | config list|get KEY|set KEY VALUE | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP [--vmnet-shared [--vmnet-forward HOST:GUEST/PROTOCOL]...]] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | completion SHELL | version\nRead commands accept --json."
+	const usage = "Usage: machctl system status | system logs [--follow] | system doctor | system start|stop|restart|install|uninstall | system migrate [--rollback] | container setup|start|stop|status|doctor | docker status|relay | k8s status | network status | config list|get KEY|set KEY VALUE | vm clone SOURCE NEW_NAME | vm create DISTRO [--name NAME] [--image RAW] [--vmnet SUBNET GUEST_IP [--vmnet-shared [--vmnet-forward HOST:GUEST/PROTOCOL]...]] | vm ls [--system] | vm inspect|start|stop|restart|rm|logs [MACHINE] | vm default [MACHINE] | vm run --rm DISTRO -- COMMAND | vm upload|download MACHINE ABSOLUTE_GUEST_PATH | completion SHELL | version\nRead commands accept --json."
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -312,7 +312,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 	timeout := control.RequestTimeout
 	switch adminArgs.command {
-	case "vm create":
+	case "vm clone", "vm create":
 		timeout = 15 * time.Minute
 	case "container start", "container stop":
 		timeout = 90 * time.Second
@@ -378,6 +378,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated, VmnetSubnet: adminArgs.vmnetSubnet, VmnetGuestIp: adminArgs.vmnetGuestIP,
 			VmnetShared: adminArgs.vmnetShared, VmnetForwards: adminArgs.vmnetForwards,
 		})
+	case "vm clone":
+		response, err = api.NewMachineServiceClient(conn).CloneMachine(request,
+			&api.CloneMachineRequest{Source: adminArgs.source, Name: adminArgs.name})
 	case "vm rm":
 		response, err = api.NewMachineServiceClient(conn).DeleteMachine(request,
 			&api.DeleteMachineRequest{Name: adminArgs.name, Force: adminArgs.force})
@@ -464,6 +467,7 @@ type adminCommand struct {
 	json          bool
 	system        bool
 	rollback      bool
+	source        string
 	name          string
 	distro        string
 	image         string
@@ -537,6 +541,10 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.isolated = true
 		case arg == "--force" && result.command == "vm rm" && !result.force:
 			result.force = true
+		case len(arg) > 0 && arg[0] != '-' && result.source == "" && result.command == "vm clone":
+			result.source = arg
+		case len(arg) > 0 && arg[0] != '-' && result.name == "" && result.command == "vm clone":
+			result.name = arg
 		case len(arg) > 0 && arg[0] != '-' && result.distro == "" && result.command == "vm create":
 			result.distro = arg
 		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm inspect" || result.command == "vm start" || result.command == "vm stop" || result.command == "vm restart" || result.command == "vm rm" || result.command == "vm logs" || result.command == "vm default"):
@@ -545,7 +553,8 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			return adminCommand{}, false
 		}
 	}
-	if result.command == "vm create" && (result.distro == "" || result.vmnetShared && result.vmnetSubnet == "" || len(result.vmnetForwards) != 0 && !result.vmnetShared) || result.command == "vm rm" && result.name == "" {
+	if result.command == "vm create" && (result.distro == "" || result.vmnetShared && result.vmnetSubnet == "" || len(result.vmnetForwards) != 0 && !result.vmnetShared) ||
+		result.command == "vm clone" && (result.source == "" || result.name == "") || result.command == "vm rm" && result.name == "" {
 		return adminCommand{}, false
 	}
 	if (result.command == "config get" || result.command == "config set") && result.configKey == "" ||

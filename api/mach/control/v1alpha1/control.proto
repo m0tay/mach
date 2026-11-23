@@ -19,6 +19,7 @@ service MachineService {
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
   rpc CreateMachine(CreateMachineRequest) returns (CreateMachineResponse);
+  rpc CloneMachine(CloneMachineRequest) returns (CloneMachineResponse);
   rpc StartMachine(StartMachineRequest) returns (StartMachineResponse);
   rpc StopMachine(StopMachineRequest) returns (StopMachineResponse);
   rpc DeleteMachine(DeleteMachineRequest) returns (DeleteMachineResponse);
@@ -137,6 +138,15 @@ message CreateMachineRequest {
 }
 
 message CreateMachineResponse {
+  Operation operation = 1;
+}
+
+message CloneMachineRequest {
+  string source = 1;
+  string name = 2;
+}
+
+message CloneMachineResponse {
   Operation operation = 1;
 }
 

@@ -11,7 +11,7 @@ func TestAdminCompletion(t *testing.T) {
 	for _, shell := range []string{"bash", "fish", "zsh"} {
 		var out, diagnostics bytes.Buffer
 		code := run(t.Context(), "machctl", []string{"completion", shell}, &out, &diagnostics)
-		if code != 0 || diagnostics.Len() != 0 || !strings.Contains(out.String(), "restart") {
+		if code != 0 || diagnostics.Len() != 0 || !strings.Contains(out.String(), "restart") || !strings.Contains(out.String(), "clone") {
 			t.Fatalf("%s completion: exit=%d out=%q diagnostics=%q", shell, code, out.String(), diagnostics.String())
 		}
 		if shell != "bash" {
