@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,12 @@ import (
 const launchdLabel = "com.machvm.go.controller"
 
 var ErrLaunchdUnavailable = errors.New("launchd controller management requires Apple Silicon macOS")
+
+var (
+	currentExecutable = os.Executable
+	currentUserHome   = os.UserHomeDir
+	launchctlCommand  = runLaunchctl
+)
 
 func launchAgentPlist(executable, root string) ([]byte, error) {
 	var data bytes.Buffer
@@ -48,11 +55,15 @@ func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || os.Geteuid() == 0 {
 		return ErrLaunchdUnavailable
 	}
-	executable, err := os.Executable()
+	executable, err := currentExecutable()
 	if err != nil {
 		return err
 	}
-	home, err := os.UserHomeDir()
+	executable, err = canonicalMachdExecutable(executable)
+	if err != nil {
+		return err
+	}
+	home, err := currentUserHome()
 	if err != nil {
 		return err
 	}
@@ -64,8 +75,12 @@ func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 	domain := "gui/" + strconv.Itoa(os.Geteuid())
 	service := domain + "/" + launchdLabel
 	existing, _, err := readRegular(plistPath)
+	upgrade := false
 	if err == nil && !bytes.Equal(existing, expected) {
-		return errors.New("existing launch agent uses a different executable or state directory")
+		if _, owned := ownedLaunchAgentProgram(existing, root); !owned {
+			return errors.New("existing launch agent uses a different executable or state directory")
+		}
+		upgrade = true
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -79,32 +94,59 @@ func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 		if !present {
 			return fmt.Errorf("Mach controller launch agent is not installed: %w", os.ErrNotExist)
 		}
-		if runLaunchctl(ctx, "print", service) == nil {
+		if upgrade && action != "stop" {
+			return errors.New("Mach controller launch agent uses an older executable; run machctl system install to upgrade it")
+		}
+		if launchctlCommand(ctx, "print", service) == nil {
 			if action == "start" {
 				return nil
 			}
-			if err := runLaunchctl(ctx, "bootout", service); err != nil {
+			if err := launchctlCommand(ctx, "bootout", service); err != nil {
 				return err
 			}
 		}
 		if action == "stop" {
 			return ctx.Err()
 		}
-		return runLaunchctl(ctx, "bootstrap", domain, plistPath)
+		return launchctlCommand(ctx, "bootstrap", domain, plistPath)
 	case "install":
-		if runLaunchctl(ctx, "print", service) == nil {
+		if upgrade {
+			// Complete all fallible directory preparation before stopping the old job.
+			if err := prepareSocketDirectory(SocketPath(root)); err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(plistPath), 0o700); err != nil {
+				return err
+			}
+		}
+		loaded := launchctlCommand(ctx, "print", service) == nil
+		if loaded {
 			if !present {
 				return errors.New("launchd label is already loaded without its Mach plist")
 			}
-			return nil
+			if !upgrade {
+				return nil
+			}
+			if err := launchctlCommand(ctx, "bootout", service); err != nil {
+				return err
+			}
 		}
-		if err := prepareSocketDirectory(SocketPath(root)); err != nil {
-			return err
+		if !upgrade {
+			if err := prepareSocketDirectory(SocketPath(root)); err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(plistPath), 0o700); err != nil {
+				return err
+			}
 		}
-		if err := os.MkdirAll(filepath.Dir(plistPath), 0o700); err != nil {
-			return err
-		}
-		if !present {
+		if upgrade {
+			if err := atomicWrite(plistPath, expected, 0o600); err != nil {
+				if loaded {
+					return fmt.Errorf("controller remains stopped after launch agent upgrade write failed: %w", err)
+				}
+				return err
+			}
+		} else if !present {
 			temporary, err := os.CreateTemp(filepath.Dir(plistPath), ".mach-launchd-*")
 			if err != nil {
 				return err
@@ -118,16 +160,22 @@ func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 				return err
 			}
 		}
-		return runLaunchctl(ctx, "bootstrap", domain, plistPath)
+		if err := launchctlCommand(ctx, "bootstrap", domain, plistPath); err != nil {
+			if upgrade {
+				return fmt.Errorf("controller remains stopped after launch agent upgrade: %w", err)
+			}
+			return err
+		}
+		return nil
 	case "uninstall":
 		if !present {
-			if runLaunchctl(ctx, "print", service) == nil {
+			if launchctlCommand(ctx, "print", service) == nil {
 				return errors.New("launchd label is loaded without its Mach plist")
 			}
 			return ctx.Err()
 		}
-		if runLaunchctl(ctx, "print", service) == nil {
-			if err := runLaunchctl(ctx, "bootout", service); err != nil {
+		if launchctlCommand(ctx, "print", service) == nil {
+			if err := launchctlCommand(ctx, "bootout", service); err != nil {
 				return err
 			}
 		}
@@ -138,13 +186,98 @@ func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 		if err != nil {
 			return err
 		}
-		if !bytes.Equal(current, expected) {
+		if !bytes.Equal(current, existing) {
 			return errors.New("launch agent plist changed during uninstall")
 		}
 		return os.Remove(plistPath)
 	default:
 		return fmt.Errorf("unknown launchd action %q", action)
 	}
+}
+
+// canonicalMachdExecutable returns the stable path launchd should retain across
+// invocations through the mach and machctl aliases. A valid installation keeps
+// the real machd and its guest agent together.
+func canonicalMachdExecutable(invoked string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(invoked)
+	if err != nil {
+		return "", fmt.Errorf("resolve current executable: %w", err)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&0o111 == 0 {
+		return "", errors.New("current executable is not an executable regular file")
+	}
+
+	dir := filepath.Dir(resolved)
+	machd := filepath.Join(dir, "machd")
+	machdInfo, err := os.Lstat(machd)
+	if err != nil || (!machdInfo.Mode().IsRegular() && machdInfo.Mode()&os.ModeSymlink == 0) {
+		return "", errors.New("packaged machd is missing or has an unsupported file type")
+	}
+	canonical, err := filepath.EvalSymlinks(machd)
+	if err != nil || canonical != resolved {
+		return "", errors.New("current executable is not the packaged machd")
+	}
+	if machdInfo.Mode()&os.ModeSymlink != 0 && filepath.Base(resolved) != ".mach-real" {
+		return "", errors.New("packaged machd symlink is supported only for the Nix .mach-real layout")
+	}
+	agentInfo, err := os.Lstat(filepath.Join(dir, "mach-agent"))
+	if err != nil || !agentInfo.Mode().IsRegular() || agentInfo.Mode()&0o111 == 0 {
+		return "", errors.New("packaged mach-agent is missing or not executable")
+	}
+	return machd, nil
+}
+
+func launchAgentProgram(data []byte) (string, error) {
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	pendingProgram := false
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		switch start.Name.Local {
+		case "key":
+			var key string
+			if err := decoder.DecodeElement(&key, &start); err != nil {
+				return "", err
+			}
+			pendingProgram = key == "Program"
+		case "string":
+			var value string
+			if err := decoder.DecodeElement(&value, &start); err != nil {
+				return "", err
+			}
+			if pendingProgram && value != "" {
+				return value, nil
+			}
+			pendingProgram = false
+		default:
+			pendingProgram = false
+		}
+	}
+	return "", errors.New("launch agent plist has no Program")
+}
+
+func ownedLaunchAgentProgram(data []byte, root string) (string, bool) {
+	program, err := launchAgentProgram(data)
+	if err != nil || !filepath.IsAbs(program) {
+		return "", false
+	}
+	switch filepath.Base(program) {
+	case "machd", ".mach-real", "mach", "machctl":
+	default:
+		return "", false
+	}
+	expected, err := launchAgentPlist(program, root)
+	return program, err == nil && bytes.Equal(data, expected)
 }
 
 func runLaunchctl(ctx context.Context, args ...string) error {
