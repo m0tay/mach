@@ -108,6 +108,13 @@ class ArchiveCheckTest(unittest.TestCase):
         with self.assertRaisesRegex(checker.ArchiveError, "unsupported archive entry type"):
             checker.validate_archive(self.archive(extra_members=[(info, None)]))
 
+    def test_rejects_unexpected_symlink(self):
+        info = tarfile.TarInfo("assets/external")
+        info.type = tarfile.SYMTYPE
+        info.linkname = "/tmp/external"
+        with self.assertRaisesRegex(checker.ArchiveError, "unexpected archive symlink"):
+            checker.validate_archive(self.archive(extra_members=[(info, None)]))
+
     def test_rejects_corrupt_archive(self):
         temporary = tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False)
         temporary.write(b"not a gzip archive")

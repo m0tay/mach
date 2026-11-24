@@ -65,6 +65,8 @@ def validate_archive(path: pathlib.Path) -> None:
                 raise ArchiveError(f"duplicate archive path: {name}")
             if member.isdev() or member.isfifo() or member.islnk():
                 raise ArchiveError(f"unsupported archive entry type: {name}")
+            if member.issym() and name not in REQUIRED_LINKS:
+                raise ArchiveError(f"unexpected archive symlink: {name}")
             members[name] = member
 
         missing = sorted((REQUIRED_FILES | REQUIRED_LINKS.keys()) - members.keys())
