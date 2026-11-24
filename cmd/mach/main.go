@@ -19,6 +19,7 @@ import (
 
 	"github.com/m0tay/mach/internal/control"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"github.com/m0tay/mach/internal/menu"
 	"github.com/m0tay/mach/internal/version"
 	"github.com/m0tay/mach/internal/worker"
 	"google.golang.org/grpc"
@@ -38,7 +39,7 @@ const (
 
 func init() {
 	// VZVirtualMachine's default dispatch queue is the native main queue.
-	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve", "worker-agent-bootstrap", "worker-agent-serve-managed", "worker-network-check", "worker-ephemeral-check", "worker-ephemeral-serve"}, os.Args[1]) {
+	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && (os.Args[1] == "menu-worker" || slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve", "worker-agent-bootstrap", "worker-agent-serve-managed", "worker-network-check", "worker-ephemeral-check", "worker-ephemeral-serve"}, os.Args[1])) {
 		runtime.LockOSThread()
 	}
 }
@@ -73,6 +74,22 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 	case "machctl":
 		return runAdmin(ctx, args, stdout, stderr)
 	case "machd":
+		if slices.Equal(args, []string{"menu-worker"}) {
+			root, err := stateRoot()
+			if err == nil {
+				var connection *grpc.ClientConn
+				connection, err = control.Connect(root)
+				if err == nil {
+					defer connection.Close()
+					err = menu.RunAppKit(ctx, menu.NewSource(connection))
+				}
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitUnavailable
+			}
+			return 0
+		}
 		if (len(args) == 7 || len(args) == 8 || len(args) == 9 && args[8] == "--no-rosetta") && args[0] == "worker-ephemeral-serve" {
 			seedPath := ""
 			if len(args) >= 8 {
