@@ -30,6 +30,7 @@ go-check:
     nix develop --command buf generate
     nix develop --command go test ./...
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_go_release_archive.py
+    ./scripts/test_stage_go_install.sh
     git diff --exit-code -- internal/gen
 
 # Evaluate and build every Nix flake check.
@@ -74,6 +75,10 @@ package-go output-directory="dist":
 # Verify that an archive contains the complete Go product layout.
 verify-go-package archive:
     PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_go_release_archive.py "$1"
+
+# Materialize a verified Go archive beneath an absolute temporary DESTDIR.
+install-go-staged archive destination:
+    ./scripts/stage_go_install.sh "$1" "$2"
 
 # Check canonical version metadata for drift.
 version-check:

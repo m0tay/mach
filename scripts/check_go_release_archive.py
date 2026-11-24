@@ -42,7 +42,10 @@ def normalized_name(name: str) -> str:
     parts = tuple(part for part in path.parts if part not in ("", "."))
     if not parts:
         raise ArchiveError(f"empty archive path: {name!r}")
-    return pathlib.PurePosixPath(*parts).as_posix()
+    normalized = pathlib.PurePosixPath(*parts).as_posix()
+    if normalized != name:
+        raise ArchiveError(f"non-canonical archive path: {name!r}")
+    return normalized
 
 
 def file_prefix(archive: tarfile.TarFile, member: tarfile.TarInfo, length: int) -> bytes:

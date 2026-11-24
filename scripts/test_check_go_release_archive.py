@@ -99,8 +99,13 @@ class ArchiveCheckTest(unittest.TestCase):
 
     def test_rejects_duplicate_normalized_path(self):
         info = tarfile.TarInfo("./machd")
-        with self.assertRaisesRegex(checker.ArchiveError, "duplicate archive path: machd"):
+        with self.assertRaisesRegex(checker.ArchiveError, "non-canonical archive path"):
             checker.validate_archive(self.archive(extra_members=[(info, b"duplicate")]))
+
+    def test_rejects_normalized_asset_escape(self):
+        info = tarfile.TarInfo("assets/../unexpected")
+        with self.assertRaisesRegex(checker.ArchiveError, "unsafe archive path"):
+            checker.validate_archive(self.archive(extra_members=[(info, b"escape")]))
 
     def test_rejects_special_archive_entry(self):
         info = tarfile.TarInfo("assets/pipe")
