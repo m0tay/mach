@@ -149,13 +149,13 @@ Record Rust baselines before replacing it. Targets are acceptance criteria, not 
 
 The Debian-first VM core is live, not merely compile-tested. A production-mode Go controller now owns fresh managed VMs and separate native worker processes. The signed task-owned Debian suite passes create, automatic start, transparent command execution, UID/GID mapping, writable `/Users` sharing, binary transfer, exact exit codes, restart persistence, independent cloning, disposable VMs, default NAT DHCP, and live IPv4 reporting. Isolated Debian passed first in its own scoped run. These tests use a private temporary `MACH_HOME` and leave the installed Rust release untouched.
 
-The repository also has the Go protobuf/controller/guest contracts, same-user Unix sockets, cloud-image acquisition and NoCloud provisioning, persistent EFI state, explicit vmnet reservations and forwarding code, Apple container dependency verification and bounded lifecycle polling, legacy Docker/K3s read-only discovery, metadata-driven `machctl` help/completion, and a verifier for the intended Go release archive.
+The repository also has the Go protobuf/controller/guest contracts, same-user Unix sockets, cloud-image acquisition and NoCloud provisioning, persistent EFI state, explicit vmnet reservations and forwarding code, Apple container dependency verification and bounded lifecycle polling, legacy Docker/K3s read-only discovery, metadata-driven `machctl` help/completion, Go manpages, and deterministic construction and verification of the package-only Go release archive. A controller-backed AppKit menu worker can render a sorted status snapshot without reading state files directly; package/launchd wiring, refresh/actions, and live GUI validation remain pending.
 
 The remaining cutover gates are product integration rather than the Debian VM foundation:
 
-- build and validate the package-only Go archive, then switch the installer without disturbing the Rust fallback during development;
+- switch the installer and Homebrew definitions to the validated Go archive layout without disturbing the Rust fallback during development;
 - complete Apple container DNS/cluster live validation and the opt-in Docker/K3s lifecycle/context path;
-- add the AppKit menu worker and validate launchd installation in an isolated account/state root;
+- complete menu refresh/actions, wire the AppKit worker into package/launchd integration, and validate it in an isolated account/state root;
 - run entitled vmnet forwarding, resolver/proxy, Rosetta, Ubuntu, engine, and package-install live suites;
 - capture the Rust baselines, run the paired Go performance gates, and only then perform the v0.16.0 release workflow.
 
@@ -186,7 +186,7 @@ For this first pass, the coordinator's host scope is that one recipe, inspection
 
 ## Staged controller and optional import checkpoint
 
-The Rust release still owns VM lifecycle and installed CLI entry points. The Go controller can be exercised in a separate state directory with a foreground `machd` and the same Go binary invoked as `machctl`. Build `./cmd/mach`, create the two invocation symlinks in a scratch directory, and set `MACH_HOME` to copied metadata or the synthetic fixture layout described in the baseline procedure.
+The installed Rust release still owns its VM lifecycle and CLI entry points. The Go controller can be exercised in a separate state directory with a foreground `machd`, or through the staged per-user launchd management commands after isolated validation, with the same Go binary invoked as `machctl`. Build `./cmd/mach`, keep the adjacent Linux `mach-agent`, create the invocation symlinks in a scratch directory, and set `MACH_HOME` to copied metadata or the synthetic fixture layout described in the baseline procedure.
 
 The staged `system status`, `vm ls [--system]`, and `vm inspect [MACHINE]` commands accept `--json`. The controller checks same-user credentials on the local socket and requires unary deadlines. Its machine API exposes static metadata. Runtime state is unknown until the worker reconciliation path exists. The controller retains up to 128 startup, metadata migration, and engine confirmation events in memory. The cursor is local to that process. `machctl system logs` prints a snapshot of retained events. Add `--follow` to stream new events and `--json` for one JSON object per event. Reconnect using the last received sequence, or reconnect with sequence zero to replay the retained window.
 
