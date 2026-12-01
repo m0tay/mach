@@ -175,7 +175,7 @@ for distro in $distros; do
     test -s "$MACH_HOME/machines/$machine/efi_vars.bin"
     "$ctl" vm restart "$machine"
     expect "$machine" "${guest[@]}" cat mach-live-token
-    if [[ $distro == ubuntu ]]; then
+    if [[ $distro == debian ]]; then
         echo "Testing controller crash recovery"
         old_boot=$("${guest[@]}" cat /proc/sys/kernel/random/boot_id)
         recover_controller "$machine"

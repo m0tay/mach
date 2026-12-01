@@ -824,6 +824,7 @@ const (
 	EngineService_ListEngines_FullMethodName    = "/mach.control.v1alpha1.EngineService/ListEngines"
 	EngineService_GetEngine_FullMethodName      = "/mach.control.v1alpha1.EngineService/GetEngine"
 	EngineService_SetEngineState_FullMethodName = "/mach.control.v1alpha1.EngineService/SetEngineState"
+	EngineService_ImportDocker_FullMethodName   = "/mach.control.v1alpha1.EngineService/ImportDocker"
 )
 
 // EngineServiceClient is the client API for EngineService service.
@@ -833,6 +834,7 @@ type EngineServiceClient interface {
 	ListEngines(ctx context.Context, in *ListEnginesRequest, opts ...grpc.CallOption) (*ListEnginesResponse, error)
 	GetEngine(ctx context.Context, in *GetEngineRequest, opts ...grpc.CallOption) (*GetEngineResponse, error)
 	SetEngineState(ctx context.Context, in *SetEngineStateRequest, opts ...grpc.CallOption) (*SetEngineStateResponse, error)
+	ImportDocker(ctx context.Context, in *ImportDockerRequest, opts ...grpc.CallOption) (*ImportDockerResponse, error)
 }
 
 type engineServiceClient struct {
@@ -873,6 +875,16 @@ func (c *engineServiceClient) SetEngineState(ctx context.Context, in *SetEngineS
 	return out, nil
 }
 
+func (c *engineServiceClient) ImportDocker(ctx context.Context, in *ImportDockerRequest, opts ...grpc.CallOption) (*ImportDockerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ImportDockerResponse)
+	err := c.cc.Invoke(ctx, EngineService_ImportDocker_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EngineServiceServer is the server API for EngineService service.
 // All implementations must embed UnimplementedEngineServiceServer
 // for forward compatibility.
@@ -880,6 +892,7 @@ type EngineServiceServer interface {
 	ListEngines(context.Context, *ListEnginesRequest) (*ListEnginesResponse, error)
 	GetEngine(context.Context, *GetEngineRequest) (*GetEngineResponse, error)
 	SetEngineState(context.Context, *SetEngineStateRequest) (*SetEngineStateResponse, error)
+	ImportDocker(context.Context, *ImportDockerRequest) (*ImportDockerResponse, error)
 	mustEmbedUnimplementedEngineServiceServer()
 }
 
@@ -898,6 +911,9 @@ func (UnimplementedEngineServiceServer) GetEngine(context.Context, *GetEngineReq
 }
 func (UnimplementedEngineServiceServer) SetEngineState(context.Context, *SetEngineStateRequest) (*SetEngineStateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetEngineState not implemented")
+}
+func (UnimplementedEngineServiceServer) ImportDocker(context.Context, *ImportDockerRequest) (*ImportDockerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ImportDocker not implemented")
 }
 func (UnimplementedEngineServiceServer) mustEmbedUnimplementedEngineServiceServer() {}
 func (UnimplementedEngineServiceServer) testEmbeddedByValue()                       {}
@@ -974,6 +990,24 @@ func _EngineService_SetEngineState_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _EngineService_ImportDocker_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ImportDockerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EngineServiceServer).ImportDocker(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EngineService_ImportDocker_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EngineServiceServer).ImportDocker(ctx, req.(*ImportDockerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // EngineService_ServiceDesc is the grpc.ServiceDesc for EngineService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -992,6 +1026,10 @@ var EngineService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetEngineState",
 			Handler:    _EngineService_SetEngineState_Handler,
+		},
+		{
+			MethodName: "ImportDocker",
+			Handler:    _EngineService_ImportDocker_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

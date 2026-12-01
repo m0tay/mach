@@ -154,7 +154,7 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 	// while an orphaned worker is still using it.
 	cmd.ExtraFiles = []*os.File{lease}
 	cmd.Args[0] = "machd"
-	cmd.Env = append(os.Environ(), "MACH_HOME="+s.root)
+	cmd.Env = environmentWith("MACH_HOME", s.root)
 	cmd.Stdout, cmd.Stderr = log, log
 	closeWatchdog, err := attachParentWatchdog(cmd)
 	if err != nil {

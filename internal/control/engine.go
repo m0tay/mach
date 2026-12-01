@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"os"
 
 	"github.com/m0tay/mach/internal/applecontainer"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
@@ -61,6 +62,9 @@ func (s *server) GetEngine(ctx context.Context, req *api.GetEngineRequest) (*api
 }
 
 func (s *server) SetEngineState(ctx context.Context, req *api.SetEngineStateRequest) (*api.SetEngineStateResponse, error) {
+	if req.GetName() == "docker" {
+		return s.setDockerState(ctx, req.GetDesiredState())
+	}
 	if req.GetName() != "container" {
 		return nil, status.Error(codes.NotFound, "engine not found")
 	}
@@ -81,6 +85,91 @@ func (s *server) SetEngineState(ctx context.Context, req *api.SetEngineStateRequ
 	}
 	s.events.publish("engine.state_confirmed", "container", snapshot.State, timestamppb.Now())
 	return &api.SetEngineStateResponse{Operation: &api.Operation{Resource: "container", State: snapshot.State}}, nil
+}
+
+func (s *server) setDockerState(ctx context.Context, desired string) (*api.SetEngineStateResponse, error) {
+	switch desired {
+	case "enabled", "disabled", "running", "stopped", "restarted":
+	default:
+		return nil, status.Error(codes.InvalidArgument, "Docker state must be enabled, disabled, running, stopped, or restarted")
+	}
+	s.engineMu.Lock()
+	defer s.engineMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	state, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	descriptor, selectErr := selectLegacyDockerMachine(s.root, state.Machines)
+	policy, present, policyErr := readDockerPolicy(s.root)
+	if policyErr != nil {
+		return nil, status.Error(codes.FailedPrecondition, policyErr.Error())
+	}
+	if errors.Is(selectErr, os.ErrNotExist) {
+		if desired == "disabled" && !present {
+			return dockerOperation("disabled"), nil
+		}
+		return nil, status.Error(codes.NotFound, "legacy Docker compatibility infrastructure is not configured")
+	}
+	if selectErr != nil {
+		return nil, status.Error(codes.FailedPrecondition, selectErr.Error())
+	}
+	if present && (policy.MachineID != descriptor.ID || policy.Name != descriptor.Config.Name) {
+		return nil, status.Error(codes.Aborted, "Docker compatibility infrastructure changed after opt-in")
+	}
+	if desired == "enabled" || desired == "running" || desired == "restarted" {
+		if err := validateLegacyDockerDisk(descriptor); err != nil {
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
+	}
+	machine := s.snapshot(state.Config, descriptor)
+	backend := s.activeDockerBackend()
+	switch desired {
+	case "enabled":
+		policy = dockerPolicy{Enabled: true, MachineID: descriptor.ID, Name: descriptor.Config.Name}
+		if err := writeDockerPolicy(s.root, policy); err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+		if err := backend.Start(ctx, machine); err != nil {
+			return nil, err
+		}
+		desired = "running"
+	case "disabled":
+		if present && policy.Enabled {
+			if err := backend.Stop(ctx, machine); err != nil {
+				return nil, err
+			}
+		}
+		policy = dockerPolicy{Enabled: false, MachineID: descriptor.ID, Name: descriptor.Config.Name}
+		if err := writeDockerPolicy(s.root, policy); err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+	case "running", "stopped", "restarted":
+		if !present || !policy.Enabled {
+			return nil, status.Error(codes.Aborted, "Docker compatibility is disabled; run machctl docker enable")
+		}
+		var err error
+		switch desired {
+		case "running":
+			err = backend.Start(ctx, machine)
+		case "stopped":
+			err = backend.Stop(ctx, machine)
+		case "restarted":
+			err = backend.Restart(ctx, machine)
+			desired = "running"
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	s.events.publish("engine.state_confirmed", "docker", desired, timestamppb.Now())
+	return dockerOperation(desired), nil
+}
+
+func dockerOperation(state string) *api.SetEngineStateResponse {
+	return &api.SetEngineStateResponse{Operation: &api.Operation{Resource: "docker", State: state}}
 }
 
 func engineError(ctx context.Context, err error) error {

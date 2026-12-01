@@ -29,19 +29,42 @@ func (s *server) legacyEngine(ctx context.Context, name string) (*api.Engine, er
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if name == "docker" {
-		if state.Config.Docker.Enabled != nil && !*state.Config.Docker.Enabled {
-			engine.State = "disabled"
+		descriptor, err := selectLegacyDockerMachine(s.root, state.Machines)
+		if err != nil {
+			engine.Diagnostic = "Legacy Docker state is preserved but not imported into Go ownership; run machctl docker import with a stopped source machine directory"
 			return engine, nil
 		}
-		path, err := dockerSocketPath(s.root, state.Config.Docker.SocketPath)
+		policy, present, err := readDockerPolicy(s.root)
 		if err != nil {
 			return nil, err
 		}
+		if !present {
+			engine.State = "disabled"
+			engine.Diagnostic = "Legacy Docker is preserved but not opted in; run machctl docker enable"
+			return engine, nil
+		}
+		if policy.MachineID != descriptor.ID || policy.Name != descriptor.Config.Name {
+			engine.Diagnostic = "Legacy Docker infrastructure changed after opt-in"
+			return engine, nil
+		}
+		if !policy.Enabled {
+			engine.State = "disabled"
+			return engine, nil
+		}
+		path := filepath.Join(s.root, "run", "docker.sock")
 		if dockerResponds(probe, path) {
 			engine.State = "running"
-			engine.Diagnostic = "Existing Docker socket responded to /_ping"
+			engine.Diagnostic = "Mach-owned Docker relay responded to /_ping"
 		} else {
-			engine.Diagnostic = "Existing Docker socket did not respond to /_ping"
+			switch s.workers.state(descriptor.ID) {
+			case "unknown":
+				engine.State = "stopped"
+			case "starting", "stopping":
+				engine.State = s.workers.state(descriptor.ID)
+			default:
+				engine.State = "unavailable"
+			}
+			engine.Diagnostic = "Mach-owned Docker relay is not reachable"
 		}
 		return engine, nil
 	}

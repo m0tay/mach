@@ -74,6 +74,17 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 	case "machctl":
 		return runAdmin(ctx, args, stdout, stderr)
 	case "machd":
+		if len(args) == 2 && args[0] == "worker-docker-relay" && args[1] != "" {
+			root, err := stateRoot()
+			if err == nil {
+				err = control.ServeManagedDockerRelay(ctx, root, args[1], stderr)
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitFailure
+			}
+			return 0
+		}
 		if slices.Equal(args, []string{"menu-worker"}) {
 			root, err := stateRoot()
 			if err == nil {
@@ -338,17 +349,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	defer conn.Close()
 
-	timeout := control.RequestTimeout
-	switch adminArgs.command {
-	case "vm clone", "vm create":
-		timeout = 15 * time.Minute
-	case "container start", "container stop":
-		timeout = 90 * time.Second
-	case "vm stop", "vm restart":
-		timeout = 30 * time.Second
-	case "container status", "container doctor":
-		timeout = 20 * time.Second
-	}
+	timeout := adminCommandTimeout(adminArgs.command)
 	request, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var response proto.Message
@@ -359,6 +360,13 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			engine = "k3s"
 		}
 		response, err = api.NewEngineServiceClient(conn).GetEngine(request, &api.GetEngineRequest{Name: engine})
+	case "docker enable", "docker disable", "docker start", "docker stop", "docker restart":
+		engine, desired, _ := engineStateRequest(adminArgs.command)
+		response, err = api.NewEngineServiceClient(conn).SetEngineState(request,
+			&api.SetEngineStateRequest{Name: engine, DesiredState: desired})
+	case "docker import":
+		response, err = api.NewEngineServiceClient(conn).ImportDocker(request,
+			&api.ImportDockerRequest{SourceMachineDirectory: adminArgs.sourceDirectory})
 	case "container status", "container doctor":
 		response, err = api.NewEngineServiceClient(conn).GetEngine(request,
 			&api.GetEngineRequest{Name: "container", IncludeClusters: adminArgs.command == "container doctor"})
@@ -420,6 +428,11 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 				&api.SetDefaultMachineRequest{Name: adminArgs.name})
 		}
 	}
+	if err == nil && isDockerMutation(adminArgs.command) {
+		handoff, cancelHandoff := context.WithTimeout(ctx, 30*time.Second)
+		err = updateDockerContext(handoff, adminArgs.command, root)
+		cancelHandoff()
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, status.Convert(err).Message())
 		return exitCodeForError(err)
@@ -441,6 +454,25 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return exitFailure
 	}
 	return 0
+}
+
+func adminCommandTimeout(command string) time.Duration {
+	switch command {
+	case "vm clone", "vm create":
+		return 15 * time.Minute
+	case "docker enable", "docker disable", "docker start", "docker stop", "docker restart":
+		return 5 * time.Minute
+	case "docker import":
+		return 10 * time.Minute
+	case "container start", "container stop":
+		return 90 * time.Second
+	case "vm stop", "vm restart":
+		return 30 * time.Second
+	case "container status", "container doctor":
+		return 20 * time.Second
+	default:
+		return control.RequestTimeout
+	}
 }
 
 func waitForController(ctx context.Context, root string) error {
@@ -473,26 +505,27 @@ func restartMachine(ctx context.Context, client api.MachineServiceClient, name s
 }
 
 type adminCommand struct {
-	configKey     string
-	configValue   string
-	follow        bool
-	vmnetForwards []string
-	vmnetShared   bool
-	vmnetSubnet   string
-	vmnetGuestIP  string
-	command       string
-	json          bool
-	system        bool
-	rollback      bool
-	source        string
-	name          string
-	distro        string
-	image         string
-	cpus          uint32
-	memory        uint64
-	disk          uint64
-	isolated      bool
-	force         bool
+	configKey       string
+	configValue     string
+	follow          bool
+	vmnetForwards   []string
+	vmnetShared     bool
+	vmnetSubnet     string
+	vmnetGuestIP    string
+	command         string
+	json            bool
+	system          bool
+	rollback        bool
+	source          string
+	sourceDirectory string
+	name            string
+	distro          string
+	image           string
+	cpus            uint32
+	memory          uint64
+	disk            uint64
+	isolated        bool
+	force           bool
 }
 
 func parseAdminCommand(args []string) (adminCommand, bool) {
@@ -514,7 +547,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.follow = true
 		case arg == "--rollback" && result.command == "system migrate" && !result.rollback:
 			result.rollback = true
-		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && result.command != "vm start" && result.command != "vm stop" && result.command != "vm restart" && !result.json:
+		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && !isDockerMutation(result.command) && result.command != "docker import" && result.command != "vm start" && result.command != "vm stop" && result.command != "vm restart" && !result.json:
 			result.json = true
 		case arg == "--system" && !result.system && result.command == "vm ls":
 			result.system = true
@@ -560,6 +593,8 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.force = true
 		case len(arg) > 0 && arg[0] != '-' && result.source == "" && result.command == "vm clone":
 			result.source = arg
+		case filepath.IsAbs(arg) && filepath.Clean(arg) == arg && result.sourceDirectory == "" && result.command == "docker import":
+			result.sourceDirectory = arg
 		case len(arg) > 0 && arg[0] != '-' && result.name == "" && result.command == "vm clone":
 			result.name = arg
 		case len(arg) > 0 && arg[0] != '-' && result.distro == "" && result.command == "vm create":
@@ -571,7 +606,8 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		}
 	}
 	if result.command == "vm create" && (result.distro == "" || result.vmnetShared && result.vmnetSubnet == "" || len(result.vmnetForwards) != 0 && !result.vmnetShared) ||
-		result.command == "vm clone" && (result.source == "" || result.name == "") || result.command == "vm rm" && result.name == "" {
+		result.command == "vm clone" && (result.source == "" || result.name == "") || result.command == "vm rm" && result.name == "" ||
+		result.command == "docker import" && result.sourceDirectory == "" {
 		return adminCommand{}, false
 	}
 	if (result.command == "config get" || result.command == "config set") && result.configKey == "" ||
@@ -579,6 +615,23 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		return adminCommand{}, false
 	}
 	return result, true
+}
+
+func isDockerMutation(command string) bool {
+	_, _, ok := engineStateRequest(command)
+	return ok
+}
+
+func engineStateRequest(command string) (engine, desired string, ok bool) {
+	desiredStates := map[string]string{
+		"docker enable":  "enabled",
+		"docker disable": "disabled",
+		"docker start":   "running",
+		"docker stop":    "stopped",
+		"docker restart": "restarted",
+	}
+	desired, ok = desiredStates[command]
+	return "docker", desired, ok
 }
 
 func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
@@ -633,8 +686,19 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 			}
 		}
 	case *api.SetEngineStateResponse:
-		_, err := fmt.Fprintf(out, "Apple container %s\n", message.GetOperation().GetState())
-		return err
+		operation := message.GetOperation()
+		if operation.GetResource() == "container" {
+			if operation.GetState() == "" {
+				return errors.New("controller returned an incomplete operation")
+			}
+			_, err := fmt.Fprintf(out, "Apple container %s\n", operation.GetState())
+			return err
+		}
+		return printOperation(out, operation)
+	case *api.ImportDockerResponse:
+		return printOperation(out, message.GetOperation())
+	case *api.Operation:
+		return printOperation(out, message)
 	case *api.StartMachineResponse:
 		return printOperation(out, message.GetOperation())
 	case *api.StopMachineResponse:

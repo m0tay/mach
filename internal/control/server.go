@@ -37,6 +37,8 @@ type server struct {
 	nativeWorkers  bool
 	fixtureWorkers bool
 	guestAgent     []byte
+	dockerBackend  dockerBackend
+	dockerRelay    *managedDockerRelay
 	workers        workerRegistry
 	ephemeral      chan struct{}
 	ephemeralDone  sync.WaitGroup
@@ -74,6 +76,9 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 		fixtureWorkers: fixtureWorkers, ephemeral: make(chan struct{}, 8),
 	}
 	defer func() {
+		s.engineMu.Lock()
+		_ = s.stopManagedDockerRelay(context.Background())
+		s.engineMu.Unlock()
 		s.workers.close()
 		s.ephemeralDone.Wait()
 	}()

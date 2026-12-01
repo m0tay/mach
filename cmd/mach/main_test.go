@@ -297,6 +297,75 @@ func TestMutationResponseFormattingIsExhaustive(t *testing.T) {
 	if err := printResponse(io.Discard, &api.CloneMachineResponse{}, false); err == nil {
 		t.Fatal("incomplete operation silently succeeded")
 	}
+	var dockerOutput bytes.Buffer
+	if err := printResponse(&dockerOutput, &api.SetEngineStateResponse{Operation: &api.Operation{Resource: "docker", State: "running"}}, false); err != nil || dockerOutput.String() != "docker: running\n" {
+		t.Fatalf("Docker output %q, %v", dockerOutput.String(), err)
+	}
+	var containerOutput bytes.Buffer
+	if err := printResponse(&containerOutput, &api.SetEngineStateResponse{Operation: &api.Operation{Resource: "container", State: "running"}}, false); err != nil || containerOutput.String() != "Apple container running\n" {
+		t.Fatalf("Apple container output %q, %v", containerOutput.String(), err)
+	}
+	if err := printResponse(io.Discard, &api.SetEngineStateResponse{}, false); err == nil {
+		t.Fatal("incomplete engine operation silently succeeded")
+	}
+}
+
+func TestDockerMutationContract(t *testing.T) {
+	for command, desired := range map[string]string{
+		"docker enable": "enabled", "docker disable": "disabled", "docker start": "running",
+		"docker stop": "stopped", "docker restart": "restarted",
+	} {
+		engine, got, ok := engineStateRequest(command)
+		if !ok || engine != "docker" || got != desired {
+			t.Errorf("%s mapped to %q %q, %v", command, engine, got, ok)
+		}
+		if got := adminCommandTimeout(command); got != 5*time.Minute {
+			t.Errorf("%s timeout = %s", command, got)
+		}
+		args := strings.Fields(command)
+		parsed, ok := parseAdminCommand(args)
+		if !ok || parsed.command != command {
+			t.Errorf("%s did not parse: %#v, %v", command, parsed, ok)
+		}
+		for _, suffix := range []string{"--json", "extra"} {
+			if _, ok := parseAdminCommand(append(append([]string(nil), args...), suffix)); ok {
+				t.Errorf("%s accepted %s", command, suffix)
+			}
+		}
+	}
+	if _, _, ok := engineStateRequest("docker status"); ok {
+		t.Fatal("docker status treated as a mutation")
+	}
+}
+
+func TestDockerImportContract(t *testing.T) {
+	directory := filepath.Join(string(filepath.Separator), "tmp", "stopped-mach-system")
+	parsed, ok := parseAdminCommand([]string{"docker", "import", directory})
+	if !ok || parsed.command != "docker import" || parsed.sourceDirectory != directory {
+		t.Fatalf("docker import did not parse: %#v, %v", parsed, ok)
+	}
+	if got := adminCommandTimeout(parsed.command); got != 10*time.Minute {
+		t.Fatalf("docker import timeout = %s", got)
+	}
+	for _, args := range [][]string{
+		{"docker", "import"},
+		{"docker", "import", "relative"},
+		{"docker", "import", directory + string(filepath.Separator) + ".."},
+		{"docker", "import", directory, "extra"},
+		{"docker", "import", directory, "--json"},
+	} {
+		if _, ok := parseAdminCommand(args); ok {
+			t.Errorf("accepted invalid import arguments %q", args)
+		}
+	}
+	if isDockerMutation("docker import") {
+		t.Fatal("docker import would mutate the host Docker context")
+	}
+	var output bytes.Buffer
+	operation := &api.ImportDockerResponse{Operation: &api.Operation{Resource: "mach-system", State: "imported"}}
+	if err := printResponse(&output, operation, false); err != nil || output.String() != "mach-system: imported\n" {
+		t.Fatalf("import output %q, %v", output.String(), err)
+	}
 }
 
 func TestExitCodeForErrorUsesOneContract(t *testing.T) {

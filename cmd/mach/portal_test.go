@@ -38,6 +38,12 @@ func TestPortalOptions(t *testing.T) {
 	if _, err := parsePortal([]string{"-e", "MISSING"}, "", lookup); err == nil {
 		t.Fatal("missing inherited environment variable should fail")
 	}
+	for _, command := range []string{"docker", "list", "start", "stop"} {
+		parsed, err := parsePortal([]string{command, "--help"}, "/Users/test", lookup)
+		if err != nil || !slices.Equal(parsed.GetArguments(), []string{command, "--help"}) {
+			t.Errorf("guest command %q changed: %v, %v", command, parsed, err)
+		}
+	}
 }
 
 func TestPortalSignalMappingAndTerminalResize(t *testing.T) {

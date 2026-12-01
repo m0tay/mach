@@ -28,6 +28,8 @@ import (
 type managedWorker struct {
 	process   *os.Process
 	done      chan struct{}
+	readyDone chan struct{}
+	readyOnce sync.Once
 	logPath   string
 	directory string
 	stopping  bool
@@ -56,11 +58,24 @@ func (s *server) StartMachine(ctx context.Context, req *api.StartMachineRequest)
 }
 
 func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*managedWorker, error) {
+	return s.startWorkerMode(ctx, machine, false)
+}
+
+// startProtectedLegacyWorker is reserved for an explicit engine lifecycle.
+// The public VM API always calls startWorker and cannot enable this exception.
+func (s *server) startProtectedLegacyWorker(ctx context.Context, machine *api.Machine) (*managedWorker, error) {
+	return s.startWorkerMode(ctx, machine, true)
+}
+
+func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, protectedLegacy bool) (*managedWorker, error) {
+	if machine.GetSystem() && !protectedLegacy {
+		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure requires its engine lifecycle")
+	}
+	if protectedLegacy && !machine.GetSystem() {
+		return nil, status.Error(codes.FailedPrecondition, "engine lifecycle requires protected infrastructure")
+	}
 	if !s.nativeWorkers {
 		return nil, status.Error(codes.Unavailable, "native VM workers require Apple Silicon macOS")
-	}
-	if machine.GetSystem() {
-		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure requires its engine lifecycle")
 	}
 	s.metadataMu.RLock()
 	defer s.metadataMu.RUnlock()
@@ -87,16 +102,24 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	if err := checkQuiescent(state); err != nil {
 		return nil, status.Error(codes.Aborted, err.Error())
 	}
-	var directory string
-	for _, descriptor := range state.Machines {
-		if descriptor.ID == id {
-			directory = descriptor.Directory
-			break
+	var selected *legacy.Machine
+	for index := range state.Machines {
+		descriptor := &state.Machines[index]
+		if descriptor.ID != id {
+			continue
 		}
+		if selected != nil {
+			return nil, status.Error(codes.FailedPrecondition, "machine identity is duplicated in controller metadata")
+		}
+		selected = descriptor
 	}
-	if directory == "" {
+	if selected == nil {
 		return nil, status.Error(codes.NotFound, "machine metadata disappeared")
 	}
+	if selected.Config.Name != machine.GetName() || selected.IsSystem() != machine.GetSystem() {
+		return nil, status.Error(codes.Aborted, "machine identity changed after selection")
+	}
+	directory := selected.Directory
 	root, rootErr := filepath.EvalSymlinks(s.root)
 	disk, diskErr := filepath.EvalSymlinks(filepath.Join(directory, "disk.raw"))
 	if rootErr != nil || diskErr != nil {
@@ -137,7 +160,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		}
 		workerCommand = "worker-agent-serve-managed"
 	}
-	if !managed && !s.fixtureWorkers {
+	if !managed && !s.fixtureWorkers && !protectedLegacy {
 		return nil, status.Error(codes.FailedPrecondition, "disk is not Go-managed; import a copied disk explicitly")
 	}
 	if workerCommand == "worker-agent-bootstrap" {
@@ -208,7 +231,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 	cmd := exec.Command(executable, args...)
 	cmd.ExtraFiles = []*os.File{lease}
 	cmd.Args[0] = "machd"
-	cmd.Env = append(os.Environ(), "MACH_HOME="+s.root)
+	cmd.Env = environmentWith("MACH_HOME", s.root)
 	cmd.Stdout, cmd.Stderr = log, log
 	closeWatchdog, err := attachParentWatchdog(cmd)
 	if err != nil {
@@ -219,7 +242,7 @@ func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*manage
 		return nil, status.Error(codes.Unavailable, err.Error())
 	}
 	worker := &managedWorker{
-		process: cmd.Process, done: make(chan struct{}), logPath: log.Name(), directory: directory,
+		process: cmd.Process, done: make(chan struct{}), readyDone: make(chan struct{}), logPath: log.Name(), directory: directory,
 	}
 	if registry.byID == nil {
 		registry.byID = make(map[string]*managedWorker)
@@ -411,7 +434,29 @@ func (s *server) workerReady(id, name string, worker *managedWorker, ipAddress s
 		}
 		worker.ipAddress = ipAddress
 		worker.ready = true
+		if worker.readyDone == nil {
+			worker.readyDone = make(chan struct{})
+		}
+		worker.readyOnce.Do(func() { close(worker.readyDone) })
 		s.events.publish("worker.ready", name, "", timestamppb.Now())
+	}
+}
+
+func waitWorkerReady(ctx context.Context, worker *managedWorker) error {
+	wait, cancel := context.WithTimeout(ctx, 3*time.Minute+15*time.Second)
+	defer cancel()
+	select {
+	case <-wait.Done():
+		return status.FromContextError(wait.Err()).Err()
+	case <-worker.done:
+		select {
+		case <-worker.readyDone:
+			return nil
+		default:
+			return status.Error(codes.Unavailable, "VM worker exited before becoming ready")
+		}
+	case <-worker.readyDone:
+		return nil
 	}
 }
 

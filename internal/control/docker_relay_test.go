@@ -10,6 +10,7 @@ import (
 	"time"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"go.yaml.in/yaml/v3"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -17,6 +18,43 @@ import (
 
 type dockerPingFixture struct {
 	api.UnimplementedMachineServiceServer
+}
+
+func TestManagedDockerRelayRequiresExactEnabledImportedMachine(t *testing.T) {
+	root := t.TempDir()
+	machine := dockerMachine(t, root, "mach-system", "fixture-id")
+	machine.State.Name = "stopped"
+	data, err := yaml.Marshal(machine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(machine.Directory, "machine.yaml"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := authorizeManagedDockerRelay(root, machine.ID); err == nil {
+		t.Fatal("managed relay accepted missing opt-in policy")
+	}
+	if err := writeDockerPolicy(root, dockerPolicy{Enabled: false, MachineID: machine.ID, Name: machine.Config.Name}); err != nil {
+		t.Fatal(err)
+	}
+	if err := authorizeManagedDockerRelay(root, machine.ID); err == nil {
+		t.Fatal("managed relay accepted disabled policy")
+	}
+	if err := writeDockerPolicy(root, dockerPolicy{Enabled: true, MachineID: machine.ID, Name: machine.Config.Name}); err != nil {
+		t.Fatal(err)
+	}
+	if err := authorizeManagedDockerRelay(root, "other-id"); err == nil {
+		t.Fatal("managed relay accepted a different requested machine")
+	}
+	if err := authorizeManagedDockerRelay(root, machine.ID); err != nil {
+		t.Fatalf("managed relay rejected exact imported opt-in: %v", err)
+	}
+	if err := os.Remove(filepath.Join(machine.Directory, dockerImportProvenanceFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := authorizeManagedDockerRelay(root, machine.ID); err == nil {
+		t.Fatal("managed relay accepted machine after provenance removal")
+	}
 }
 
 func (dockerPingFixture) Proxy(stream grpc.BidiStreamingServer[api.ProxyRequest, api.ProxyResponse]) error {

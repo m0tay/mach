@@ -1,0 +1,66 @@
+package control
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func runDockerSystemctl(ctx context.Context, client guest.GuestServiceClient, action string) error {
+	switch action {
+	case "start", "stop", "restart":
+	default:
+		return status.Error(codes.InvalidArgument, "unsupported Docker service action")
+	}
+	stream, err := client.Exec(ctx)
+	if err != nil {
+		return err
+	}
+	request := &guest.ExecRequest{Payload: &guest.ExecRequest_Start{Start: &guest.ExecStart{
+		User: "root", Arguments: []string{"/usr/bin/systemctl", action, "docker.service"},
+	}}}
+	if err := stream.Send(request); err != nil {
+		return err
+	}
+	if err := stream.CloseSend(); err != nil {
+		return err
+	}
+	var diagnostic strings.Builder
+	for {
+		response, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return status.Error(codes.Internal, "Docker service command ended without an exit status")
+		}
+		if err != nil {
+			return err
+		}
+		switch payload := response.GetPayload().(type) {
+		case *guest.ExecResponse_Stderr:
+			remaining := 4096 - diagnostic.Len()
+			if remaining > 0 {
+				chunk := payload.Stderr
+				if len(chunk) > remaining {
+					chunk = chunk[:remaining]
+				}
+				diagnostic.Write(chunk)
+			}
+		case *guest.ExecResponse_Error:
+			return status.Error(codes.FailedPrecondition, payload.Error)
+		case *guest.ExecResponse_ExitCode:
+			if payload.ExitCode == 0 {
+				return nil
+			}
+			message := strings.TrimSpace(diagnostic.String())
+			if message == "" {
+				message = fmt.Sprintf("systemctl exited with status %d", payload.ExitCode)
+			}
+			return status.Error(codes.FailedPrecondition, message)
+		}
+	}
+}

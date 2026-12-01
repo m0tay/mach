@@ -34,6 +34,7 @@ service EngineService {
   rpc ListEngines(ListEnginesRequest) returns (ListEnginesResponse);
   rpc GetEngine(GetEngineRequest) returns (GetEngineResponse);
   rpc SetEngineState(SetEngineStateRequest) returns (SetEngineStateResponse);
+  rpc ImportDocker(ImportDockerRequest) returns (ImportDockerResponse);
 }
 
 message DoctorRequest {}
@@ -272,6 +273,14 @@ message SetEngineStateRequest {
 }
 
 message SetEngineStateResponse {
+  Operation operation = 1;
+}
+
+message ImportDockerRequest {
+  string source_machine_directory = 1;
+}
+
+message ImportDockerResponse {
   Operation operation = 1;
 }
 
