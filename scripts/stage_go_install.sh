@@ -101,7 +101,9 @@ try:
                 target.chmod(0o755 if name in {"machd", "mach-agent"} else 0o644)
                 continue
             if member.issym() and exact_links.get(name) == member.linkname:
-                (staging / "bin" / name).symlink_to("machd")
+                target = staging / "bin" / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to("machd")
                 continue
             raise SystemExit(f"archive entry is not installable: {name}")
     for directory in [staging, *(path for path in staging.rglob("*") if path.is_dir())]:

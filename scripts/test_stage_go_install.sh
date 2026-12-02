@@ -35,14 +35,15 @@ files = {
 for name in ("machctl.bash", "machctl.fish", "mach.bash", "_mach", "_machctl", "mach.fish"):
     files[f"completions/{name}"] = (name.encode(), 0o644)
 with tarfile.open(path, "w:gz") as archive:
-    for name, (data, mode) in files.items():
-        member = tarfile.TarInfo(name)
-        member.size, member.mode = len(data), mode
-        archive.addfile(member, io.BytesIO(data))
+    # Production archives are path-sorted, so aliases precede machd.
     for name in ("mach", "machctl"):
         member = tarfile.TarInfo(name)
         member.type, member.linkname = tarfile.SYMTYPE, "machd"
         archive.addfile(member)
+    for name, (data, mode) in files.items():
+        member = tarfile.TarInfo(name)
+        member.size, member.mode = len(data), mode
+        archive.addfile(member, io.BytesIO(data))
 PY
 
 HOME="$home" "$repo/scripts/stage_go_install.sh" "$archive" "$destination"

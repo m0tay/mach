@@ -14,9 +14,12 @@ import (
 	"strconv"
 )
 
-const launchdLabel = "com.machvm.go.controller"
+const (
+	launchdLabel     = "com.machvm.go.controller"
+	menuLaunchdLabel = "com.machvm.go.menu"
+)
 
-var ErrLaunchdUnavailable = errors.New("launchd controller management requires Apple Silicon macOS")
+var ErrLaunchdUnavailable = errors.New("launchd management requires Apple Silicon macOS")
 
 var (
 	currentExecutable = os.Executable
@@ -51,7 +54,83 @@ func launchAgentPlist(executable, root string) ([]byte, error) {
 	return data.Bytes(), nil
 }
 
-func ChangeLaunchAgent(ctx context.Context, root, action string) error {
+func menuLaunchAgentPlist(executable, root string) ([]byte, error) {
+	var data bytes.Buffer
+	data.WriteString(xml.Header)
+	data.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>` + menuLaunchdLabel + `</string>
+<key>Program</key><string>`)
+	for _, part := range []struct{ value, suffix string }{
+		{executable, `</string>
+<key>ProgramArguments</key><array><string>machd</string><string>menu-worker</string></array>
+<key>EnvironmentVariables</key><dict><key>MACH_HOME</key><string>`},
+		{root, `</string></dict>
+<key>ProcessType</key><string>Interactive</string>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+</dict></plist>
+`},
+	} {
+		if err := xml.EscapeText(&data, []byte(part.value)); err != nil {
+			return nil, err
+		}
+		data.WriteString(part.suffix)
+	}
+	return data.Bytes(), nil
+}
+
+type launchAgentSpec struct {
+	label string
+	role  string
+	plist func(string, string) ([]byte, error)
+}
+
+var changeLaunchAgentJob = changeLaunchAgent
+
+var controllerLaunchAgent = launchAgentSpec{launchdLabel, "controller", launchAgentPlist}
+var menuLaunchAgent = launchAgentSpec{menuLaunchdLabel, "menu", menuLaunchAgentPlist}
+
+// ChangeLaunchAgents applies one system lifecycle action to the controller and
+// menu jobs. Startup is controller-first; shutdown is menu-first.
+func ChangeLaunchAgents(ctx context.Context, root, action string) error {
+	change := func(spec launchAgentSpec, jobAction string, optional bool) error {
+		err := changeLaunchAgentJob(ctx, root, jobAction, spec)
+		if optional && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	switch action {
+	case "install", "start":
+		if err := change(controllerLaunchAgent, action, false); err != nil {
+			return err
+		}
+		return change(menuLaunchAgent, action, false)
+	case "stop":
+		if err := change(menuLaunchAgent, action, true); err != nil {
+			return err
+		}
+		return change(controllerLaunchAgent, action, false)
+	case "restart":
+		if err := change(menuLaunchAgent, "stop", true); err != nil {
+			return err
+		}
+		if err := change(controllerLaunchAgent, action, false); err != nil {
+			return err
+		}
+		return change(menuLaunchAgent, "start", false)
+	case "uninstall":
+		if err := change(menuLaunchAgent, action, true); err != nil {
+			return err
+		}
+		return change(controllerLaunchAgent, action, false)
+	default:
+		return fmt.Errorf("unknown launchd action %q", action)
+	}
+}
+
+func changeLaunchAgent(ctx context.Context, root, action string, spec launchAgentSpec) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || os.Geteuid() == 0 {
 		return ErrLaunchdUnavailable
 	}
@@ -67,17 +146,17 @@ func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 	if err != nil {
 		return err
 	}
-	plistPath := filepath.Join(home, "Library", "LaunchAgents", launchdLabel+".plist")
-	expected, err := launchAgentPlist(executable, root)
+	plistPath := filepath.Join(home, "Library", "LaunchAgents", spec.label+".plist")
+	expected, err := spec.plist(executable, root)
 	if err != nil {
 		return err
 	}
 	domain := "gui/" + strconv.Itoa(os.Geteuid())
-	service := domain + "/" + launchdLabel
+	service := domain + "/" + spec.label
 	existing, _, err := readRegular(plistPath)
 	upgrade := false
 	if err == nil && !bytes.Equal(existing, expected) {
-		if _, owned := ownedLaunchAgentProgram(existing, root); !owned {
+		if _, owned := ownedLaunchAgentProgramFor(existing, root, spec.plist); !owned {
 			return errors.New("existing launch agent uses a different executable or state directory")
 		}
 		upgrade = true
@@ -92,10 +171,10 @@ func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 	switch action {
 	case "start", "stop", "restart":
 		if !present {
-			return fmt.Errorf("Mach controller launch agent is not installed: %w", os.ErrNotExist)
+			return fmt.Errorf("Mach %s launch agent is not installed: %w", spec.role, os.ErrNotExist)
 		}
 		if upgrade && action != "stop" {
-			return errors.New("Mach controller launch agent uses an older executable; run machctl system install to upgrade it")
+			return fmt.Errorf("Mach %s launch agent uses an older executable; run machctl system install to upgrade it", spec.role)
 		}
 		if launchctlCommand(ctx, "print", service) == nil {
 			if action == "start" {
@@ -112,8 +191,10 @@ func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 	case "install":
 		if upgrade {
 			// Complete all fallible directory preparation before stopping the old job.
-			if err := prepareSocketDirectory(SocketPath(root)); err != nil {
-				return err
+			if spec.label == launchdLabel {
+				if err := prepareSocketDirectory(SocketPath(root)); err != nil {
+					return err
+				}
 			}
 			if err := os.MkdirAll(filepath.Dir(plistPath), 0o700); err != nil {
 				return err
@@ -132,8 +213,10 @@ func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 			}
 		}
 		if !upgrade {
-			if err := prepareSocketDirectory(SocketPath(root)); err != nil {
-				return err
+			if spec.label == launchdLabel {
+				if err := prepareSocketDirectory(SocketPath(root)); err != nil {
+					return err
+				}
 			}
 			if err := os.MkdirAll(filepath.Dir(plistPath), 0o700); err != nil {
 				return err
@@ -142,7 +225,7 @@ func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 		if upgrade {
 			if err := atomicWrite(plistPath, expected, 0o600); err != nil {
 				if loaded {
-					return fmt.Errorf("controller remains stopped after launch agent upgrade write failed: %w", err)
+					return fmt.Errorf("%s remains stopped after launch agent upgrade write failed: %w", spec.role, err)
 				}
 				return err
 			}
@@ -162,7 +245,7 @@ func ChangeLaunchAgent(ctx context.Context, root, action string) error {
 		}
 		if err := launchctlCommand(ctx, "bootstrap", domain, plistPath); err != nil {
 			if upgrade {
-				return fmt.Errorf("controller remains stopped after launch agent upgrade: %w", err)
+				return fmt.Errorf("%s remains stopped after launch agent upgrade: %w", spec.role, err)
 			}
 			return err
 		}
@@ -267,6 +350,10 @@ func launchAgentProgram(data []byte) (string, error) {
 }
 
 func ownedLaunchAgentProgram(data []byte, root string) (string, bool) {
+	return ownedLaunchAgentProgramFor(data, root, launchAgentPlist)
+}
+
+func ownedLaunchAgentProgramFor(data []byte, root string, plist func(string, string) ([]byte, error)) (string, bool) {
 	program, err := launchAgentProgram(data)
 	if err != nil || !filepath.IsAbs(program) {
 		return "", false
@@ -276,7 +363,7 @@ func ownedLaunchAgentProgram(data []byte, root string) (string, bool) {
 	default:
 		return "", false
 	}
-	expected, err := launchAgentPlist(program, root)
+	expected, err := plist(program, root)
 	return program, err == nil && bytes.Equal(data, expected)
 }
 

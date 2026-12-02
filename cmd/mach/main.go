@@ -308,7 +308,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		if err == nil {
 			request, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
-			err = control.ChangeLaunchAgent(request, root, args[1])
+			err = control.ChangeLaunchAgents(request, root, args[1])
 			if err == nil && (args[1] == "start" || args[1] == "restart") {
 				err = waitForController(request, root)
 			}

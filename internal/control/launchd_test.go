@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,6 +32,77 @@ func TestLaunchAgentPlist(t *testing.T) {
 		if !strings.Contains(string(data), expected) {
 			t.Errorf("plist missing %q", expected)
 		}
+	}
+}
+
+func TestMenuLaunchAgentPlist(t *testing.T) {
+	data, err := menuLaunchAgentPlist("/Users/test/Mach & tools/.mach-real", "/Users/test/scratch & state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct{ XMLName xml.Name }
+	if err := xml.Unmarshal(data, &document); err != nil || document.XMLName.Local != "plist" {
+		t.Fatalf("invalid launchd plist: %v", err)
+	}
+	for _, expected := range []string{
+		"<key>Label</key><string>" + menuLaunchdLabel + "</string>",
+		"<key>Program</key><string>/Users/test/Mach &amp; tools/.mach-real</string>",
+		"<key>ProgramArguments</key><array><string>machd</string><string>menu-worker</string></array>",
+		"<key>MACH_HOME</key><string>/Users/test/scratch &amp; state</string>",
+		"<key>ProcessType</key><string>Interactive</string>",
+		"<key>RunAtLoad</key><true/>",
+		"<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>",
+	} {
+		if !strings.Contains(string(data), expected) {
+			t.Errorf("plist missing %q", expected)
+		}
+	}
+	if _, ok := ownedLaunchAgentProgramFor(data, "/Users/test/scratch & state", menuLaunchAgentPlist); !ok {
+		t.Fatal("menu launch agent was not recognized as owned")
+	}
+	if _, ok := ownedLaunchAgentProgram(data, "/Users/test/scratch & state"); ok {
+		t.Fatal("menu launch agent matched the controller shape")
+	}
+}
+
+func TestChangeLaunchAgentsOrdersJobsSafely(t *testing.T) {
+	previous := changeLaunchAgentJob
+	t.Cleanup(func() { changeLaunchAgentJob = previous })
+
+	tests := []struct {
+		action string
+		want   string
+	}{
+		{"install", "controller:install,menu:install"},
+		{"start", "controller:start,menu:start"},
+		{"stop", "menu:stop,controller:stop"},
+		{"restart", "menu:stop,controller:restart,menu:start"},
+		{"uninstall", "menu:uninstall,controller:uninstall"},
+	}
+	for _, test := range tests {
+		t.Run(test.action, func(t *testing.T) {
+			var calls []string
+			changeLaunchAgentJob = func(_ context.Context, _ string, action string, spec launchAgentSpec) error {
+				calls = append(calls, spec.role+":"+action)
+				return nil
+			}
+			if err := ChangeLaunchAgents(context.Background(), "/tmp/mach-home", test.action); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(calls, ","); got != test.want {
+				t.Fatalf("launch agent calls = %q, want %q", got, test.want)
+			}
+		})
+	}
+
+	changeLaunchAgentJob = func(_ context.Context, _ string, action string, spec launchAgentSpec) error {
+		if spec.label == menuLaunchdLabel && action == "stop" {
+			return fmt.Errorf("menu is absent: %w", os.ErrNotExist)
+		}
+		return nil
+	}
+	if err := ChangeLaunchAgents(context.Background(), "/tmp/mach-home", "stop"); err != nil {
+		t.Fatalf("stop rejected an installation without the new menu job: %v", err)
 	}
 }
 
@@ -118,7 +190,7 @@ func TestLaunchAgentUpgradeSequence(t *testing.T) {
 		calls = append(calls, args[0])
 		return nil
 	}
-	if err := ChangeLaunchAgent(context.Background(), root, "install"); err != nil {
+	if err := changeLaunchAgent(context.Background(), root, "install", controllerLaunchAgent); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(calls, ","); got != "print,bootout,bootstrap" {
@@ -146,7 +218,7 @@ func TestLaunchAgentUpgradeFailuresAreSafe(t *testing.T) {
 			}
 			return nil
 		}
-		if err := ChangeLaunchAgent(context.Background(), root, "install"); !errors.Is(err, sentinel) {
+		if err := changeLaunchAgent(context.Background(), root, "install", controllerLaunchAgent); !errors.Is(err, sentinel) {
 			t.Fatalf("install error = %v", err)
 		}
 		got, err := os.ReadFile(plistPath)
@@ -166,7 +238,7 @@ func TestLaunchAgentUpgradeFailuresAreSafe(t *testing.T) {
 			}
 			return nil
 		}
-		err := ChangeLaunchAgent(context.Background(), root, "install")
+		err := changeLaunchAgent(context.Background(), root, "install", controllerLaunchAgent)
 		if !errors.Is(err, sentinel) || !strings.Contains(err.Error(), "remains stopped") {
 			t.Fatalf("install error = %v", err)
 		}
