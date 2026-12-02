@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -14,8 +16,12 @@ import (
 
 const appKitFramework = "/System/Library/Frameworks/AppKit.framework/AppKit"
 
-// RunAppKit creates a read-only status menu from a controller snapshot. AppKit
-// owns the process event loop after setup; launchd stops the worker process.
+const menuRefreshInterval = 5 * time.Second
+
+var activeRunner atomic.Pointer[menuRunner]
+
+// RunAppKit creates a controller-backed status menu. AppKit owns the process
+// event loop after setup; launchd stops the worker process.
 func RunAppKit(ctx context.Context, source Source) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -32,7 +38,12 @@ func RunAppKit(ctx context.Context, source Source) error {
 	}
 	pool := app.pushPool()
 	defer app.popPool(pool)
-	app.install(snapshot)
+	runner, err := app.install(source, snapshot)
+	if err != nil {
+		return err
+	}
+	activeRunner.Store(runner)
+	defer activeRunner.Store(nil)
 	app.run(app.send(app.class("NSApplication"), app.sel("sharedApplication")), app.sel("run"))
 	return nil
 }
@@ -49,6 +60,10 @@ type appKit struct {
 	sendText   func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr
 	fromText   func(uintptr, uintptr, string) uintptr
 	run        func(uintptr, uintptr)
+	allocate   func(uintptr, string, uintptr) uintptr
+	register   func(uintptr)
+	addMethod  func(uintptr, uintptr, uintptr, string) bool
+	timer      func(uintptr, uintptr, float64, uintptr, uintptr, uintptr, bool) uintptr
 }
 
 func bindAppKit() (*appKit, error) {
@@ -64,6 +79,9 @@ func bindAppKit() (*appKit, error) {
 	purego.RegisterLibFunc(&result.sel, objc, "sel_registerName")
 	purego.RegisterLibFunc(&result.pushPool, objc, "objc_autoreleasePoolPush")
 	purego.RegisterLibFunc(&result.popPool, objc, "objc_autoreleasePoolPop")
+	purego.RegisterLibFunc(&result.allocate, objc, "objc_allocateClassPair")
+	purego.RegisterLibFunc(&result.register, objc, "objc_registerClassPair")
+	purego.RegisterLibFunc(&result.addMethod, objc, "class_addMethod")
 	address, err := purego.Dlsym(objc, "objc_msgSend")
 	if err != nil {
 		return nil, fmt.Errorf("bind objc_msgSend: %w", err)
@@ -75,6 +93,7 @@ func bindAppKit() (*appKit, error) {
 	purego.RegisterFunc(&result.sendText, address)
 	purego.RegisterFunc(&result.fromText, address)
 	purego.RegisterFunc(&result.run, address)
+	purego.RegisterFunc(&result.timer, address)
 	return result, nil
 }
 
@@ -82,27 +101,148 @@ func (a *appKit) text(value string) uintptr {
 	return a.fromText(a.class("NSString"), a.sel("stringWithUTF8String:"), value)
 }
 
-func (a *appKit) install(snapshot Snapshot) {
+type menuAction struct{ machine, action string }
+
+type menuRunner struct {
+	app      *appKit
+	source   Source
+	item     uintptr
+	target   uintptr
+	actions  map[uintptr]menuAction
+	snapshot Snapshot
+
+	mu      sync.Mutex
+	pending *Snapshot
+	lastErr string
+}
+
+func (a *appKit) install(source Source, snapshot Snapshot) (*menuRunner, error) {
 	application := a.send(a.class("NSApplication"), a.sel("sharedApplication"))
 	a.sendInt(application, a.sel("setActivationPolicy:"), 1)
 	statusBar := a.send(a.class("NSStatusBar"), a.sel("systemStatusBar"))
 	item := a.sendFloat(statusBar, a.sel("statusItemWithLength:"), -1)
 	button := a.send(item, a.sel("button"))
 	a.sendObject(button, a.sel("setTitle:"), a.text("Mach"))
+	target, err := a.newTarget()
+	if err != nil {
+		return nil, err
+	}
+	runner := &menuRunner{app: a, source: source, item: item, target: target}
+	runner.render(snapshot, "")
+	a.timer(a.class("NSTimer"), a.sel("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:"),
+		menuRefreshInterval.Seconds(), target, a.sel("tick:"), 0, true)
+	return runner, nil
+}
+
+func (a *appKit) newTarget() (uintptr, error) {
+	class := a.class("MachGoMenuTarget")
+	if class == 0 {
+		class = a.allocate(a.class("NSObject"), "MachGoMenuTarget", 0)
+		if class == 0 || !a.addMethod(class, a.sel("tick:"), purego.NewCallback(menuTick), "v@:@") ||
+			!a.addMethod(class, a.sel("act:"), purego.NewCallback(menuAct), "v@:@") {
+			return 0, fmt.Errorf("register AppKit menu action target")
+		}
+		a.register(class)
+	}
+	return a.send(a.send(class, a.sel("alloc")), a.sel("init")), nil
+}
+
+func menuTick(_, _, _ uintptr) {
+	if runner := activeRunner.Load(); runner != nil {
+		pool := runner.app.pushPool()
+		defer runner.app.popPool(pool)
+		runner.tick()
+	}
+}
+
+func menuAct(_, _, sender uintptr) {
+	if runner := activeRunner.Load(); runner != nil {
+		runner.act(sender)
+	}
+}
+
+func (r *menuRunner) tick() {
+	r.mu.Lock()
+	pending, message := r.pending, r.lastErr
+	r.pending = nil
+	r.mu.Unlock()
+	go r.fetch("")
+	if pending != nil {
+		r.render(*pending, message)
+	} else if message != "" {
+		r.render(r.snapshot, message)
+	}
+}
+
+func (r *menuRunner) fetch(message string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	snapshot, err := r.source.Snapshot(ctx)
+	cancel()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err != nil {
+		r.lastErr = err.Error()
+		return
+	}
+	r.pending = &snapshot
+	r.lastErr = message
+}
+
+func (r *menuRunner) act(sender uintptr) {
+	action, ok := r.actions[sender]
+	if !ok {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err := r.source.ChangeMachine(ctx, action.machine, action.action)
+		cancel()
+		message := ""
+		if err != nil {
+			message = err.Error()
+		}
+		r.fetch(message)
+	}()
+}
+
+func (r *menuRunner) render(snapshot Snapshot, message string) {
+	a := r.app
+	r.snapshot = snapshot
+	r.actions = make(map[uintptr]menuAction)
 
 	menu := a.send(a.send(a.class("NSMenu"), a.sel("alloc")), a.sel("init"))
 	a.addLine(menu, "Controller: "+valueOrUnknown(snapshot.ControllerState))
+	if message != "" {
+		a.addLine(menu, "Last action: "+message)
+	}
 	for _, machine := range snapshot.Machines {
 		marker := ""
 		if machine.IsDefault {
 			marker = " (default)"
 		}
 		a.addLine(menu, machine.Name+marker+": "+valueOrUnknown(machine.State))
+		if machine.IsSystem {
+			continue
+		}
+		switch machine.State {
+		case "running":
+			r.addAction(menu, "Stop "+machine.Name, machine.Name, "stop")
+			r.addAction(menu, "Restart "+machine.Name, machine.Name, "restart")
+		case "stopped":
+			r.addAction(menu, "Start "+machine.Name, machine.Name, "start")
+		}
 	}
 	for _, engine := range snapshot.Engines {
 		a.addLine(menu, titleCase(engine.Name)+": "+valueOrUnknown(engine.State))
 	}
-	a.sendObject(item, a.sel("setMenu:"), menu)
+	a.sendObject(r.item, a.sel("setMenu:"), menu)
+}
+
+func (r *menuRunner) addAction(menu uintptr, title, machine, action string) {
+	item := r.app.addLine(menu, title)
+	r.app.sendObject(item, r.app.sel("setTarget:"), r.target)
+	r.app.sendObject(item, r.app.sel("setAction:"), r.app.sel("act:"))
+	r.actions[item] = menuAction{machine: machine, action: action}
 }
 
 func titleCase(value string) string {
@@ -114,8 +254,8 @@ func titleCase(value string) string {
 	return string(letters)
 }
 
-func (a *appKit) addLine(menu uintptr, title string) {
-	a.sendText(menu, a.sel("addItemWithTitle:action:keyEquivalent:"), a.text(title), 0, a.text(""))
+func (a *appKit) addLine(menu uintptr, title string) uintptr {
+	return a.sendText(menu, a.sel("addItemWithTitle:action:keyEquivalent:"), a.text(title), 0, a.text(""))
 }
 
 func valueOrUnknown(value string) string {

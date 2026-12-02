@@ -3,11 +3,14 @@ package menu
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // Snapshot is the read-only controller state displayed by the menu worker.
@@ -35,13 +38,55 @@ type systemClient interface {
 
 type machineClient interface {
 	ListMachines(context.Context, *api.ListMachinesRequest, ...grpc.CallOption) (*api.ListMachinesResponse, error)
+	GetMachine(context.Context, *api.GetMachineRequest, ...grpc.CallOption) (*api.GetMachineResponse, error)
+	StartMachine(context.Context, *api.StartMachineRequest, ...grpc.CallOption) (*api.StartMachineResponse, error)
+	StopMachine(context.Context, *api.StopMachineRequest, ...grpc.CallOption) (*api.StopMachineResponse, error)
+}
+
+// ChangeMachine asks the controller to perform a VM lifecycle action. The menu
+// never mutates metadata or starts host processes itself.
+func (s Source) ChangeMachine(ctx context.Context, name, action string) error {
+	if _, ok := ctx.Deadline(); !ok {
+		return fmt.Errorf("menu controller action requires a deadline")
+	}
+	result, err := s.machines.GetMachine(ctx, &api.GetMachineRequest{Name: name})
+	if err != nil {
+		return fmt.Errorf("resolve menu machine: %w", err)
+	}
+	machine := result.GetMachine()
+	if machine.GetId() == "" {
+		return errors.New("controller returned a machine without an ID")
+	}
+	if machine.GetSystem() {
+		return errors.New("protected infrastructure requires its engine lifecycle")
+	}
+	switch action {
+	case "start":
+		_, err = s.machines.StartMachine(ctx, &api.StartMachineRequest{Name: machine.GetId()})
+	case "stop":
+		_, err = s.machines.StopMachine(ctx, &api.StopMachineRequest{Name: machine.GetId()})
+	case "restart":
+		_, err = s.machines.StopMachine(ctx, &api.StopMachineRequest{Name: machine.GetId()})
+		if status.Code(err) == codes.NotFound {
+			err = nil
+		}
+		if err == nil {
+			_, err = s.machines.StartMachine(ctx, &api.StartMachineRequest{Name: machine.GetId()})
+		}
+	default:
+		return fmt.Errorf("unknown menu machine action %q", action)
+	}
+	if err != nil {
+		return fmt.Errorf("%s menu machine: %w", action, err)
+	}
+	return nil
 }
 
 type engineClient interface {
 	ListEngines(context.Context, *api.ListEnginesRequest, ...grpc.CallOption) (*api.ListEnginesResponse, error)
 }
 
-// Source reads menu state exclusively through controller RPCs.
+// Source reads and changes menu state exclusively through controller RPCs.
 type Source struct {
 	system   systemClient
 	machines machineClient
