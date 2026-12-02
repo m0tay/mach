@@ -103,6 +103,13 @@ func (a *appKit) text(value string) uintptr {
 
 type menuAction struct{ machine, action string }
 
+type menuRefresh struct {
+	generation uint64
+	snapshot   *Snapshot
+	message    string
+	action     bool
+}
+
 type menuRunner struct {
 	app      *appKit
 	source   Source
@@ -111,9 +118,11 @@ type menuRunner struct {
 	actions  map[uintptr]menuAction
 	snapshot Snapshot
 
-	mu      sync.Mutex
-	pending *Snapshot
-	lastErr string
+	mu         sync.Mutex
+	generation uint64
+	pending    *menuRefresh
+
+	actionInFlight bool // AppKit main thread only.
 }
 
 func (a *appKit) install(source Source, snapshot Snapshot) (*menuRunner, error) {
@@ -162,34 +171,63 @@ func menuAct(_, _, sender uintptr) {
 }
 
 func (r *menuRunner) tick() {
-	r.mu.Lock()
-	pending, message := r.pending, r.lastErr
-	r.pending = nil
-	r.mu.Unlock()
-	go r.fetch("")
+	pending := r.takeRefresh()
 	if pending != nil {
-		r.render(*pending, message)
-	} else if message != "" {
-		r.render(r.snapshot, message)
+		if pending.action {
+			r.actionInFlight = false
+		}
+		if pending.snapshot != nil {
+			r.render(*pending.snapshot, pending.message)
+		} else if pending.message != "" {
+			r.render(r.snapshot, pending.message)
+		}
+	}
+	if !r.actionInFlight {
+		generation := r.reserveRefresh()
+		go r.fetch(generation, "", false)
 	}
 }
 
-func (r *menuRunner) fetch(message string) {
+func (r *menuRunner) reserveRefresh() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.generation++
+	r.pending = nil
+	return r.generation
+}
+
+func (r *menuRunner) publishRefresh(refresh menuRefresh) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if refresh.generation == r.generation {
+		r.pending = &refresh
+	}
+}
+
+func (r *menuRunner) takeRefresh() *menuRefresh {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	pending := r.pending
+	r.pending = nil
+	return pending
+}
+
+func (r *menuRunner) fetch(generation uint64, message string, action bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	snapshot, err := r.source.Snapshot(ctx)
 	cancel()
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if err != nil {
-		r.lastErr = err.Error()
+		if message == "" {
+			message = err.Error()
+		}
+		r.publishRefresh(menuRefresh{generation: generation, message: message, action: action})
 		return
 	}
-	r.pending = &snapshot
-	r.lastErr = message
+	r.publishRefresh(menuRefresh{generation: generation, snapshot: &snapshot, message: message, action: action})
 }
 
 func (r *menuRunner) act(sender uintptr) {
-	action, ok := r.actions[sender]
+	action, generation, ok := r.claimAction(sender)
 	if !ok {
 		return
 	}
@@ -201,8 +239,17 @@ func (r *menuRunner) act(sender uintptr) {
 		if err != nil {
 			message = err.Error()
 		}
-		r.fetch(message)
+		r.fetch(generation, message, true)
 	}()
+}
+
+func (r *menuRunner) claimAction(sender uintptr) (menuAction, uint64, bool) {
+	action, ok := r.actions[sender]
+	if !ok || r.actionInFlight {
+		return menuAction{}, 0, false
+	}
+	r.actionInFlight = true
+	return action, r.reserveRefresh(), true
 }
 
 func (r *menuRunner) render(snapshot Snapshot, message string) {
@@ -236,6 +283,7 @@ func (r *menuRunner) render(snapshot Snapshot, message string) {
 		a.addLine(menu, titleCase(engine.Name)+": "+valueOrUnknown(engine.State))
 	}
 	a.sendObject(r.item, a.sel("setMenu:"), menu)
+	a.send(menu, a.sel("release"))
 }
 
 func (r *menuRunner) addAction(menu uintptr, title, machine, action string) {
