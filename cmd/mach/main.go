@@ -758,7 +758,7 @@ func exitCodeForError(err error) int {
 		return exitUsage
 	case codes.NotFound:
 		return exitNotFound
-	case codes.AlreadyExists, codes.Aborted:
+	case codes.AlreadyExists, codes.Aborted, codes.FailedPrecondition:
 		return exitConflict
 	case codes.Unavailable, codes.DeadlineExceeded, codes.Unimplemented:
 		return exitUnavailable

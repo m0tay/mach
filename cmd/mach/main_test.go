@@ -92,7 +92,7 @@ func TestReadOnlyController(t *testing.T) {
 
 	startCode, startMessage := exitUnavailable, "native VM workers require"
 	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
-		startCode, startMessage = exitFailure, "resolve VM disk"
+		startCode, startMessage = exitConflict, "resolve VM disk"
 	}
 	for _, tc := range []struct {
 		args   string
@@ -377,6 +377,7 @@ func TestExitCodeForErrorUsesOneContract(t *testing.T) {
 		{codes.NotFound, exitNotFound},
 		{codes.AlreadyExists, exitConflict},
 		{codes.Aborted, exitConflict},
+		{codes.FailedPrecondition, exitConflict},
 		{codes.Unavailable, exitUnavailable},
 		{codes.DeadlineExceeded, exitUnavailable},
 		{codes.Unimplemented, exitUnavailable},
