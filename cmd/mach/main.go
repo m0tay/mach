@@ -309,7 +309,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			request, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
 			err = control.ChangeLaunchAgents(request, root, args[1])
-			if err == nil && (args[1] == "start" || args[1] == "restart") {
+			if err == nil && slices.Contains([]string{"install", "start", "restart"}, args[1]) {
 				err = waitForController(request, root)
 			}
 		}

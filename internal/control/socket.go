@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -23,7 +24,7 @@ func SocketPath(root string) string {
 	return filepath.Join(root, "run", "machd.sock")
 }
 
-func verifyPeer(conn *net.UnixConn) error {
+func verifyPeer(conn *net.UnixConn, controller bool) error {
 	raw, err := conn.SyscallConn()
 	if err != nil {
 		return err
@@ -33,7 +34,7 @@ func verifyPeer(conn *net.UnixConn) error {
 		uid, err := peerUID(int(fd))
 		if err != nil {
 			peerErr = err
-		} else if uid != uint32(os.Geteuid()) {
+		} else if !peerAllowed(uid, uint32(os.Geteuid()), controller) {
 			peerErr = fmt.Errorf("controller peer UID %d differs from local UID", uid)
 		}
 	})
@@ -41,6 +42,10 @@ func verifyPeer(conn *net.UnixConn) error {
 		return err
 	}
 	return peerErr
+}
+
+func peerAllowed(uid, local uint32, controller bool) bool {
+	return uid == local || controller && runtime.GOOS == "darwin" && uid == 0
 }
 
 type localListener struct {
@@ -53,7 +58,7 @@ func (l localListener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		if verifyPeer(conn) == nil {
+		if verifyPeer(conn, false) == nil {
 			return conn, nil
 		}
 		conn.Close()
@@ -78,7 +83,9 @@ func connectSocket(path string) (*grpc.ClientConn, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err := verifyPeer(conn.(*net.UnixConn)); err != nil {
+			// launchd creates activated listeners as root, so Darwin clients see
+			// UID 0 while the server still verifies each connecting user.
+			if err := verifyPeer(conn.(*net.UnixConn), true); err != nil {
 				conn.Close()
 				return nil, err
 			}

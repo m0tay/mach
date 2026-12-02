@@ -4,8 +4,22 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+func TestControllerPeerAllowsOnlyLocalOrDarwinLaunchd(t *testing.T) {
+	const local = 501
+	if !peerAllowed(local, local, false) || peerAllowed(local+1, local, true) {
+		t.Fatal("peer ownership check accepted the wrong user")
+	}
+	if got := peerAllowed(0, local, true); got != (runtime.GOOS == "darwin") {
+		t.Fatalf("launchd root peer allowed = %v on %s", got, runtime.GOOS)
+	}
+	if peerAllowed(0, local, false) {
+		t.Fatal("server-side peer check accepted root")
+	}
+}
 
 func TestLocalListenerReclaimsOnlyStaleSockets(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "local.sock")

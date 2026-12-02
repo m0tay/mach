@@ -52,9 +52,9 @@ func activatedListener(path string) (net.Listener, error) {
 	if ok {
 		unix.SetUnlinkOnClose(false)
 	}
-	if !ok || unix.Addr().String() != path {
+	if !ok {
 		listener.Close()
-		return nil, errors.New("launchd provided an unexpected control socket address")
+		return nil, errors.New("launchd provided a non-Unix control socket")
 	}
 	info, err := os.Lstat(path)
 	if err != nil || info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0o600 {
