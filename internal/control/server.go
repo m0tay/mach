@@ -39,6 +39,7 @@ type server struct {
 	guestAgent     []byte
 	dockerBackend  dockerBackend
 	dockerRelay    *managedDockerRelay
+	k3sRelay       *managedK3sRelay
 	workers        workerRegistry
 	ephemeral      chan struct{}
 	ephemeralDone  sync.WaitGroup
@@ -77,6 +78,7 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	}
 	defer func() {
 		s.engineMu.Lock()
+		_ = s.stopManagedK3sRelay(context.Background())
 		_ = s.stopManagedDockerRelay(context.Background())
 		s.engineMu.Unlock()
 		s.workers.close()

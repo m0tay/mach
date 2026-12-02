@@ -46,10 +46,20 @@ func (b controllerDockerBackend) Start(ctx context.Context, machine *api.Machine
 		_ = runDockerSystemctl(cleanupCtx, client, "stop")
 		return err
 	}
+	if err := b.server.startManagedK3sRelay(ctx, machine); err != nil {
+		_ = b.server.stopManagedDockerRelay(context.Background())
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_ = runDockerSystemctl(cleanupCtx, client, "stop")
+		return err
+	}
 	return nil
 }
 
 func (b controllerDockerBackend) Stop(ctx context.Context, machine *api.Machine) error {
+	if err := b.server.stopManagedK3sRelay(ctx); err != nil {
+		return err
+	}
 	if err := b.server.stopManagedDockerRelay(ctx); err != nil {
 		return err
 	}
@@ -74,6 +84,13 @@ func (b controllerDockerBackend) Restart(ctx context.Context, machine *api.Machi
 		return err
 	}
 	if err := b.server.startManagedDockerRelay(ctx, machine.GetId()); err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_ = runDockerSystemctl(cleanupCtx, client, "stop")
+		return err
+	}
+	if err := b.server.startManagedK3sRelay(ctx, machine); err != nil {
+		_ = b.server.stopManagedDockerRelay(context.Background())
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = runDockerSystemctl(cleanupCtx, client, "stop")

@@ -148,6 +148,10 @@ func serveDockerConnections(ctx context.Context, listener net.Listener, client a
 }
 
 func proxyDockerConnection(ctx context.Context, client api.MachineServiceClient, id string, conn *net.UnixConn) error {
+	return proxyMachineConnection(ctx, client, id, conn, "unix", "/var/run/docker.sock")
+}
+
+func proxyMachineConnection(ctx context.Context, client api.MachineServiceClient, id string, conn net.Conn, network, address string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
@@ -157,7 +161,7 @@ func proxyDockerConnection(ctx context.Context, client api.MachineServiceClient,
 		return err
 	}
 	request := &api.ProxyRequest{Payload: &api.ProxyRequest_Open{Open: &api.ProxyOpen{
-		Machine: id, Network: "unix", Address: "/var/run/docker.sock",
+		Machine: id, Network: network, Address: address,
 	}}}
 	err = stream.Send(request)
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -181,7 +185,10 @@ func proxyDockerConnection(ctx context.Context, client api.MachineServiceClient,
 			default:
 			}
 			if errors.Is(err, io.EOF) {
-				return conn.CloseWrite()
+				if writer, ok := conn.(interface{ CloseWrite() error }); ok {
+					return writer.CloseWrite()
+				}
+				return nil
 			}
 			return err
 		}
