@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 const (
 	transitionTimeout = 60 * time.Second
 	pollInterval      = 500 * time.Millisecond
+	dnsDomain         = "container.mach.local"
 )
 
 var commonExecutablePaths = []string{
@@ -30,6 +32,7 @@ type Snapshot struct {
 	Compatible bool
 	Diagnostic string
 	Clusters   []Cluster
+	DNSDomains []string
 }
 
 type Cluster struct {
@@ -153,6 +156,18 @@ func inspectEngine(ctx context.Context, run func(context.Context, ...string) ([]
 		}
 		if err := json.Unmarshal(output, &snapshot.Clusters); err != nil {
 			return Snapshot{}, fmt.Errorf("decode Apple container clusters: %w", err)
+		}
+		slices.SortFunc(snapshot.Clusters, func(a, b Cluster) int { return strings.Compare(a.ID, b.ID) })
+		output, err = run(ctx, "system", "dns", "list", "--format", "json")
+		if err != nil {
+			return Snapshot{}, err
+		}
+		if err := json.Unmarshal(output, &snapshot.DNSDomains); err != nil {
+			return Snapshot{}, fmt.Errorf("decode Apple container DNS domains: %w", err)
+		}
+		slices.Sort(snapshot.DNSDomains)
+		if !slices.Contains(snapshot.DNSDomains, dnsDomain) {
+			snapshot.Diagnostic = fmt.Sprintf("Apple container DNS domain %s is not configured", dnsDomain)
 		}
 	}
 	return snapshot, nil
