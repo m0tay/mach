@@ -113,6 +113,22 @@ Print a configuration value.
 .TP
 .BI config " set " key " " value
 Set a configuration value.
+.TP
+.B dns enable
+Enable the controller DNS service, which answers
+.B NAME.mach.local
+for running VMs. This does not configure host resolvers.
+.TP
+.B dns disable
+Disable the controller DNS service.
+.TP
+.B dns status
+.RB [ \-\-json ]
+Report whether DNS is enabled and whether its listener is reachable at
+.BR MACH_DNS_ADDRESS
+(default
+.BR 127.0.0.1:5354 ).
+Exits with the unavailable status when enabled but unreachable.
 .SH OTHER COMMANDS
 .TP
 .BR completion " " bash | fish | zsh

@@ -19,6 +19,7 @@ import (
 
 	"github.com/m0tay/mach/internal/control"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"github.com/m0tay/mach/internal/machdns"
 	"github.com/m0tay/mach/internal/menu"
 	"github.com/m0tay/mach/internal/version"
 	"github.com/m0tay/mach/internal/worker"
@@ -388,6 +389,11 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case "config set":
 		response, err = api.NewSystemServiceClient(conn).SetConfig(request,
 			&api.SetConfigRequest{Key: adminArgs.configKey, Value: adminArgs.configValue})
+	case "dns status":
+		return runDNSStatus(request, api.NewSystemServiceClient(conn), adminArgs.json, stdout, stderr)
+	case "dns enable", "dns disable":
+		response, err = api.NewSystemServiceClient(conn).SetConfig(request,
+			&api.SetConfigRequest{Key: "dns.enabled", Value: strconv.FormatBool(adminArgs.command == "dns enable")})
 	case "system status":
 		response, err = api.NewSystemServiceClient(conn).Status(request, &api.StatusRequest{})
 	case "system doctor":
@@ -447,6 +453,10 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 				return portalError(stderr, err)
 			}
 		}
+		return 0
+	}
+	if isDNSMutation(adminArgs.command) {
+		fmt.Fprintf(stdout, "DNS %sd\n", strings.TrimPrefix(adminArgs.command, "dns "))
 		return 0
 	}
 	if err := printResponse(stdout, response, adminArgs.json); err != nil {
@@ -547,7 +557,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.follow = true
 		case arg == "--rollback" && result.command == "system migrate" && !result.rollback:
 			result.rollback = true
-		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && !isDockerMutation(result.command) && result.command != "docker import" && result.command != "vm start" && result.command != "vm stop" && result.command != "vm restart" && !result.json:
+		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && !isDockerMutation(result.command) && !isDNSMutation(result.command) && result.command != "docker import" && result.command != "vm start" && result.command != "vm stop" && result.command != "vm restart" && !result.json:
 			result.json = true
 		case arg == "--system" && !result.system && result.command == "vm ls":
 			result.system = true
@@ -620,6 +630,63 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 func isDockerMutation(command string) bool {
 	_, _, ok := engineStateRequest(command)
 	return ok
+}
+
+func isDNSMutation(command string) bool {
+	return command == "dns enable" || command == "dns disable"
+}
+
+type dnsStatus struct {
+	Enabled   bool   `json:"enabled"`
+	Reachable bool   `json:"reachable"`
+	Address   string `json:"address"`
+}
+
+func runDNSStatus(ctx context.Context, client api.SystemServiceClient, asJSON bool, stdout, stderr io.Writer) int {
+	response, err := client.GetConfig(ctx, &api.GetConfigRequest{Key: "dns.enabled"})
+	if err != nil {
+		fmt.Fprintln(stderr, status.Convert(err).Message())
+		return exitCodeForError(err)
+	}
+	if len(response.GetEntries()) != 1 {
+		fmt.Fprintln(stderr, "controller returned an incomplete DNS configuration")
+		return exitFailure
+	}
+	enabled, err := strconv.ParseBool(response.GetEntries()[0].GetValue())
+	if err != nil {
+		fmt.Fprintln(stderr, "controller returned an invalid DNS configuration")
+		return exitFailure
+	}
+	result := dnsStatus{Enabled: enabled, Address: control.DNSAddress()}
+	if enabled {
+		err = machdns.Probe(ctx, result.Address)
+		result.Reachable = err == nil
+	}
+	if writeErr := writeDNSStatus(stdout, result, asJSON); writeErr != nil {
+		fmt.Fprintln(stderr, writeErr)
+		return exitFailure
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "DNS listener unavailable: %v\n", err)
+		return exitUnavailable
+	}
+	return 0
+}
+
+func writeDNSStatus(out io.Writer, result dnsStatus, asJSON bool) error {
+	if asJSON {
+		return json.NewEncoder(out).Encode(result)
+	}
+	if !result.Enabled {
+		_, err := fmt.Fprintln(out, "DNS disabled")
+		return err
+	}
+	state := "unavailable"
+	if result.Reachable {
+		state = "reachable"
+	}
+	_, err := fmt.Fprintf(out, "DNS enabled (%s at %s)\n", state, result.Address)
+	return err
 }
 
 func engineStateRequest(command string) (engine, desired string, ok bool) {

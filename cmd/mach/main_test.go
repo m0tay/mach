@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -387,4 +388,79 @@ func TestExitCodeForErrorUsesOneContract(t *testing.T) {
 			t.Errorf("%s mapped to %d, want %d", test.code, got, test.want)
 		}
 	}
+}
+
+func TestDNSCommands(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "mach-dns-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	t.Setenv("MACH_HOME", root)
+	data, err := os.ReadFile(filepath.Join("..", "..", "tests", "fixtures", "rust-v0.15.0", "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "config.yaml"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Reserve a loopback port for the controller-owned listener.
+	reserved, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := reserved.LocalAddr().String()
+	reserved.Close()
+	t.Setenv("MACH_DNS_ADDRESS", address)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	done := make(chan int, 1)
+	var daemonOut, daemonErr bytes.Buffer
+	go func() { done <- run(ctx, "machd", nil, &daemonOut, &daemonErr) }()
+	defer func() {
+		cancel()
+		if code := <-done; code != 0 {
+			t.Errorf("machd exited %d: %s", code, daemonErr.String())
+		}
+	}()
+	if err := waitForController(ctx, root); err != nil {
+		t.Fatalf("controller readiness: %v", err)
+	}
+
+	machctl := func(args string) (int, string, string) {
+		var stdout, stderr bytes.Buffer
+		code := run(ctx, "machctl", strings.Fields(args), &stdout, &stderr)
+		return code, stdout.String(), stderr.String()
+	}
+	expect := func(args string, wantCode int, wantOut, wantErr string) {
+		t.Helper()
+		code, stdout, stderr := machctl(args)
+		if code != wantCode || !strings.Contains(stdout, wantOut) || !strings.Contains(stderr, wantErr) {
+			t.Errorf("%s exited %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
+	}
+
+	expect("dns status", 0, "DNS disabled\n", "")
+	expect("dns status --json", 0, `{"enabled":false,"reachable":false,"address":"`+address+`"}`, "")
+	expect("dns enable --json", exitUsage, "", "Usage:")
+	expect("dns disable --json", exitUsage, "", "Usage:")
+	expect("dns enable", 0, "DNS enabled\n", "")
+	expect("dns status", 0, "DNS enabled (reachable at "+address+")", "")
+	expect("dns status --json", 0, `{"enabled":true,"reachable":true,"address":"`+address+`"}`, "")
+
+	// A closed port while policy remains enabled is reported as unavailable.
+	closed, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedAddress := closed.Addr().String()
+	closed.Close()
+	t.Setenv("MACH_DNS_ADDRESS", closedAddress)
+	expect("dns status", exitUnavailable, "DNS enabled (unavailable at "+closedAddress+")", "DNS listener unavailable:")
+	expect("dns status --json", exitUnavailable, `"reachable":false`, "DNS listener unavailable:")
+	t.Setenv("MACH_DNS_ADDRESS", address)
+
+	expect("dns disable", 0, "DNS disabled\n", "")
+	expect("dns status", 0, "DNS disabled\n", "")
 }
