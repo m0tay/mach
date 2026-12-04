@@ -23,6 +23,7 @@ func (s *server) GetConfig(_ context.Context, req *api.GetConfigRequest) (*api.G
 		{Key: "default_memory_mib", Value: strconv.FormatUint(memory, 10)},
 		{Key: "default_disk_gib", Value: strconv.FormatUint(disk, 10)},
 		{Key: "rosetta", Value: strconv.FormatBool(state.Config.Rosetta)},
+		{Key: "dns.enabled", Value: strconv.FormatBool(state.Config.DNSEnabled)},
 	}
 	if key := req.GetKey(); key != "" {
 		for _, entry := range entries {
@@ -40,6 +41,12 @@ func (s *server) SetConfig(ctx context.Context, req *api.SetConfigRequest) (*api
 	value, err := parseConfigSetting(key, req.GetValue())
 	if err != nil {
 		return nil, err
+	}
+	if key == "dns.enabled" {
+		if err := s.setDNSPolicy(ctx, value.(bool)); err != nil {
+			return nil, err
+		}
+		return &api.SetConfigResponse{Entry: &api.ConfigEntry{Key: key, Value: fmt.Sprint(value)}}, nil
 	}
 	s.metadataMu.Lock()
 	defer s.metadataMu.Unlock()
@@ -62,9 +69,9 @@ func (s *server) SetConfig(ctx context.Context, req *api.SetConfigRequest) (*api
 func parseConfigSetting(key, input string) (any, error) {
 	var maximum uint64
 	switch key {
-	case "rosetta":
+	case "rosetta", "dns.enabled":
 		if input != "true" && input != "false" {
-			return nil, status.Error(codes.InvalidArgument, "rosetta must be true or false")
+			return nil, status.Errorf(codes.InvalidArgument, "%s must be true or false", key)
 		}
 		return input == "true", nil
 	case "default_cpus":

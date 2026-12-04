@@ -31,6 +31,7 @@ type server struct {
 	metadataMu     sync.RWMutex
 	probeMu        sync.Mutex
 	engineMu       sync.RWMutex
+	dnsMu          sync.Mutex
 	root           string
 	startedAt      *timestamppb.Timestamp
 	events         eventHistory
@@ -40,6 +41,8 @@ type server struct {
 	dockerBackend  dockerBackend
 	dockerRelay    *managedDockerRelay
 	k3sRelay       *managedK3sRelay
+	dns            *managedDNS
+	dnsAddress     string
 	workers        workerRegistry
 	ephemeral      chan struct{}
 	ephemeralDone  sync.WaitGroup
@@ -74,9 +77,20 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 		grpc.UnaryInterceptor(requireDeadline))
 	s := &server{
 		root: root, startedAt: timestamppb.Now(), nativeWorkers: nativeWorkers,
-		fixtureWorkers: fixtureWorkers, ephemeral: make(chan struct{}, 8),
+		fixtureWorkers: fixtureWorkers, ephemeral: make(chan struct{}, 8), dnsAddress: DNSAddress(),
+	}
+	if state, loadErr := legacy.Load(root); loadErr == nil && state.Config.DNSEnabled {
+		s.dnsMu.Lock()
+		startErr := s.startDNSLocked()
+		s.dnsMu.Unlock()
+		if startErr != nil {
+			s.events.publish("dns.unavailable", "mach.local", startErr.Error(), timestamppb.Now())
+		}
 	}
 	defer func() {
+		s.dnsMu.Lock()
+		_ = s.stopDNSLocked(context.Background())
+		s.dnsMu.Unlock()
 		s.engineMu.Lock()
 		_ = s.stopManagedK3sRelay(context.Background())
 		_ = s.stopManagedDockerRelay(context.Background())

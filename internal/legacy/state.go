@@ -26,6 +26,7 @@ type K3sConfig struct {
 
 type Config struct {
 	Rosetta          bool         `json:"rosetta" yaml:"rosetta"`
+	DNSEnabled       bool         `json:"dns.enabled" yaml:"dns.enabled"`
 	DefaultCPUs      uint32       `json:"default_cpus" yaml:"default_cpus"`
 	DefaultMemoryMiB uint64       `json:"default_memory_mib" yaml:"default_memory_mib"`
 	DefaultMemoryMB  uint64       `json:"default_memory_mb" yaml:"default_memory_mb"`
