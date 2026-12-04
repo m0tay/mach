@@ -16,6 +16,7 @@ scratch=$(mktemp -d /tmp/mach-go-vm.XXXXXX)
 controller_pid=
 vmnet_probe_pid=
 isolated_only=${MACH_GO_ISOLATED_ONLY:-0}
+test_rosetta=${MACH_GO_TEST_ROSETTA:-0}
 host_share_fixture=
 cleanup() {
     local result=$?
@@ -53,6 +54,13 @@ export MACH_HOME="$scratch/state"
 mkdir "$MACH_HOME"
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o "$scratch/machd" ./cmd/mach
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$scratch/mach-agent" ./cmd/mach-agent
+if [[ $test_rosetta == 1 ]]; then
+    if [[ $isolated_only == 1 ]]; then
+        echo "Rosetta live checks require a non-isolated guest" >&2
+        exit 2
+    fi
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$scratch/mach-agent-amd64" ./cmd/mach-agent
+fi
 signing_identity=${MACH_GO_SIGNING_IDENTITY:--}
 signing_entitlements=${MACH_GO_ENTITLEMENTS:-entitlements.plist}
 if [[ $isolated_only != 1 && -n ${MACH_VMNET_SUBNET:-}${MACH_VMNET_GUEST_IP:-}${MACH_VMNET_TCP_PORT:-}${MACH_VMNET_UDP_PORT:-} ]]; then
@@ -122,6 +130,15 @@ expect() {
     fi
 }
 
+verify_rosetta() {
+    local machine=$1 output
+    local remote=/tmp/mach-agent-amd64
+    "$ctl" vm upload "$machine" "$remote" <"$scratch/mach-agent-amd64"
+    "$portal" -m "$machine" -C / -u root chmod 0755 "$remote"
+    output=$("$portal" -m "$machine" -C / "$remote" --version)
+    [[ $output == "mach-agent "* ]]
+}
+
 host_user=$(id -un)
 host_uid=$(id -u)
 host_gid=$(id -g)
@@ -143,6 +160,9 @@ for distro in $distros; do
     expect "$host_user" "${guest[@]}" id -un
     expect "$host_uid" "${guest[@]}" id -u
     expect "$host_gid" "${guest[@]}" id -g
+    if [[ $test_rosetta == 1 && $distro == debian ]]; then
+        verify_rosetta "$machine"
+    fi
     if [[ $isolated_only != 1 && $distro == debian ]]; then
 		"${guest[@]}" sh -c 'ip -4 route show default | grep -q "^default "'
 		"${guest[@]}" sh -c 'ip -o -4 addr show scope global | grep -q " inet "'
@@ -175,6 +195,9 @@ for distro in $distros; do
     test -s "$MACH_HOME/machines/$machine/efi_vars.bin"
     "$ctl" vm restart "$machine"
     expect "$machine" "${guest[@]}" cat mach-live-token
+    if [[ $test_rosetta == 1 && $distro == debian ]]; then
+        verify_rosetta "$machine"
+    fi
     if [[ $distro == debian ]]; then
         echo "Testing controller crash recovery"
         old_boot=$("${guest[@]}" cat /proc/sys/kernel/random/boot_id)
