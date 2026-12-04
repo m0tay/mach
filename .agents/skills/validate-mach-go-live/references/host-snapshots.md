@@ -15,11 +15,13 @@ snap() {  # usage: snap DIR
   launchctl list | awk 'tolower($0)~/mach/' >"$d/launchctl" 2>&1
   ls "$HOME/Library/LaunchAgents" | grep -i mach >"$d/launchagents" 2>&1
   ps -axo pid=,command= | awk '/[m]ach(d|ctl| menu| worker)/' >"$d/processes"
-  /opt/homebrew/bin/machctl list >"$d/machines" 2>&1
+  ls "$HOME/.mach/machines" >"$d/machines" 2>&1
 }
 snap /private/tmp/mach-go-live-host-$(date +%s)   # baseline; repeat for post-run
 ```
 
 Expected differences are process PIDs and timestamps only. Any new `com.machvm.go.controller` or `com.machvm.go.menu` job, `LaunchAgents` plist, resolver file, Docker/kube context change, or `~/.mach` change is a finding. Check a single job with `launchctl print gui/$(id -u)/<label>` (read-only).
+
+Do not run Rust `mach`/`machctl` commands while snapshotting or validating: any of them starts the Rust menu (`machctl menu`) and creates `~/.mach/run/menu.pid`. If a run started it, stop only that PID after checking its command line.
 
 Adjust the binary paths if the Rust release is installed elsewhere.
