@@ -41,6 +41,7 @@ type server struct {
 	dockerBackend  dockerBackend
 	dockerRelay    *managedDockerRelay
 	k3sRelay       *managedK3sRelay
+	portForwarding *managedPortForwarding
 	dns            *managedDNS
 	dnsAddress     string
 	workers        workerRegistry
@@ -92,6 +93,7 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 		_ = s.stopDNSLocked(context.Background())
 		s.dnsMu.Unlock()
 		s.engineMu.Lock()
+		s.stopManagedPortForwarding()
 		_ = s.stopManagedK3sRelay(context.Background())
 		_ = s.stopManagedDockerRelay(context.Background())
 		s.engineMu.Unlock()

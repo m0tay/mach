@@ -53,14 +53,18 @@ func (b controllerDockerBackend) Start(ctx context.Context, machine *api.Machine
 		_ = runDockerSystemctl(cleanupCtx, client, "stop")
 		return err
 	}
+	b.server.startManagedPortForwarding(machine.GetId())
 	return nil
 }
 
 func (b controllerDockerBackend) Stop(ctx context.Context, machine *api.Machine) error {
+	b.server.stopManagedPortForwarding()
 	if err := b.server.stopManagedK3sRelay(ctx); err != nil {
+		b.server.startManagedPortForwarding(machine.GetId())
 		return err
 	}
 	if err := b.server.stopManagedDockerRelay(ctx); err != nil {
+		b.server.startManagedPortForwarding(machine.GetId())
 		return err
 	}
 	if b.server.workers.state(machine.GetId()) == "unknown" {
@@ -83,6 +87,7 @@ func (b controllerDockerBackend) Restart(ctx context.Context, machine *api.Machi
 	if err := runDockerSystemctl(ctx, client, "restart"); err != nil {
 		return err
 	}
+	b.server.stopManagedPortForwarding()
 	if err := b.server.startManagedDockerRelay(ctx, machine.GetId()); err != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -96,6 +101,7 @@ func (b controllerDockerBackend) Restart(ctx context.Context, machine *api.Machi
 		_ = runDockerSystemctl(cleanupCtx, client, "stop")
 		return err
 	}
+	b.server.startManagedPortForwarding(machine.GetId())
 	return nil
 }
 
