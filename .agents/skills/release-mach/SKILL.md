@@ -20,4 +20,8 @@ Run the release as an evidence-producing sequence. Do not treat a local archive 
 9. Restart the menu process only if it was running before the release.
 10. Record commands, exits, checksums, publication status, and any unresolved blocker.
 
+## Go port staging
+
+Preparation is not release. Go staging uses `just package-go`, `just verify-go-package`, and `just install-go-staged` (`scripts/stage_go_install.sh`) with a temporary DESTDIR under `/private/tmp`. Never run `just install` in Go work; it overwrites the Rust fallback. The Go cutover to v0.16.0 happens only after the `docs/GO_PORT_PLAN.md` gates pass. Details: [references/release-checklist.md](references/release-checklist.md).
+
 Stop and report a blocker if publication or authentication fails. Local packaging is not a substitute for remote verification.

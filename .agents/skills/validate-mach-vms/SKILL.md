@@ -7,6 +7,8 @@ description: Plan and run safe live validation for Mach VM boot, SSH, networking
 
 Validate behavior on real task-owned VMs without disturbing user machines or services.
 
+Go-port live validation uses `$validate-mach-go-live` instead; this skill's `just install` flow is for the Rust release.
+
 ## Workflow
 
 1. Read `AGENTS.md` and [references/live-test-matrix.md](references/live-test-matrix.md).

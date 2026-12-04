@@ -1,0 +1,4 @@
+interface:
+  display_name: "Coordinate Mach Go Port"
+  short_description: "Continue and coordinate the Go port"
+  default_prompt: "Use $coordinate-mach-go-port to reconcile the plan with git history, pick the next gate, and partition work across agents."

@@ -18,6 +18,14 @@
 - The bridge is not localhost-only; it validates peers while listening on `0.0.0.0:32222`.
 - Mach uses a dedicated SSH key to avoid agent key exhaustion and authentication ambiguity.
 
+## Go port boundaries
+
+- Rust is a behavioral reference, not a runtime dependency; the Go product must not call or coordinate with Rust binaries (no mixed runtime).
+- No in-place Rust-state migration or rollback gate. Imported disks and assets become Go-owned state; the Rust source stays read-only.
+- Go and Rust must never share a state root.
+- Check same-port collisions: the Rust release binds DNS on `127.0.0.1:5354`, so live Go runs use a task-owned `MACH_DNS_ADDRESS`. Apply the same scrutiny to the bridge port and other defaults.
+- Go work must never boot or mutate the original Rust disk or overwrite the Rust fallback install.
+
 ## Evidence levels
 
 1. Source inspection establishes intended implementation.

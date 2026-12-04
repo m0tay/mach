@@ -1,0 +1,4 @@
+interface:
+  display_name: "Validate Mach Go Live"
+  short_description: "Run safe signed Go live validation"
+  default_prompt: "Use $validate-mach-go-live to baseline the host, run one signed Go live suite with a private MACH_HOME, and diff host state afterward."

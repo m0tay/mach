@@ -49,6 +49,7 @@ Use the root `justfile`; its language-neutral recipe names are the stable human 
 - Rust or Objective-C changes: run `just check`, `just test`, and `just install`. The install step provides the entitlements required by Virtualization.framework.
 - CLI behavior: additionally run `just test-cli` and verify real exit codes and output.
 - VM, SSH, networking, VirtioFS, Docker/K3s, port forwarding, DNS, proxy, or Rosetta behavior: use `$validate-mach-vms` and run the relevant live suite.
+- Go port work: use `$coordinate-mach-go-port` to resume, partition, and verify; `$validate-mach-go-live` for signed Go live suites (never `just install`, which replaces the Rust fallback); and `$validate-mach-engine-import` for the copied-state Docker/K3s gate.
 - Product release/version work: use `$release-mach`. `VERSION` is authoritative; do not hand-edit version consumers independently.
 
 Never treat `cargo check` or source inspection as proof of live VM behavior.

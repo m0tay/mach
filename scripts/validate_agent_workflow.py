@@ -10,7 +10,14 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKILLS = ROOT / ".agents" / "skills"
-EXPECTED = {"release-mach", "review-mach-architecture", "validate-mach-vms"}
+EXPECTED = {
+    "coordinate-mach-go-port",
+    "release-mach",
+    "review-mach-architecture",
+    "validate-mach-engine-import",
+    "validate-mach-go-live",
+    "validate-mach-vms",
+}
 
 
 def error(message: str, errors: list[str]) -> None:

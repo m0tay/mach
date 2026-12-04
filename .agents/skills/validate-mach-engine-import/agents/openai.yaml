@@ -1,0 +1,4 @@
+interface:
+  display_name: "Validate Mach Engine Import"
+  short_description: "Prove Go Docker/K3s import on a copied Rust engine"
+  default_prompt: "Use $validate-mach-engine-import to prove the Go Docker/K3s import path on a copy of the Rust mach-system state and restore the original."

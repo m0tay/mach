@@ -15,7 +15,8 @@ Establish the current contract from source and tests before recommending or impl
 4. Trace the data and process flow through the current implementation and its tests.
 5. Choose the narrowest change that keeps each command and state owner in one place.
 6. State compatibility effects, migration needs, failure modes, and the validation tier required by `AGENTS.md`.
-7. Reject unsupported performance, availability, or competitor claims unless reproducible evidence is part of the task.
+7. For Go-port changes, apply the Go-port section of the contracts reference. Before committing cross-cutting diffs, run a parallel architecture and safety audit.
+8. Reject unsupported performance, availability, or competitor claims unless reproducible evidence is part of the task.
 
 ## Review output
 
