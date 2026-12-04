@@ -412,6 +412,7 @@ func TestDNSCommands(t *testing.T) {
 	address := reserved.LocalAddr().String()
 	reserved.Close()
 	t.Setenv("MACH_DNS_ADDRESS", address)
+	useResolverSeams(t, filepath.Join(root, "resolver"), false)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -442,12 +443,12 @@ func TestDNSCommands(t *testing.T) {
 	}
 
 	expect("dns status", 0, "DNS disabled\n", "")
-	expect("dns status --json", 0, `{"enabled":false,"reachable":false,"address":"`+address+`"}`, "")
+	expect("dns status --json", 0, `{"enabled":false,"reachable":false,"address":"`+address+`","resolver":"absent"}`, "")
 	expect("dns enable --json", exitUsage, "", "Usage:")
 	expect("dns disable --json", exitUsage, "", "Usage:")
 	expect("dns enable", 0, "DNS enabled\n", "")
 	expect("dns status", 0, "DNS enabled (reachable at "+address+")", "")
-	expect("dns status --json", 0, `{"enabled":true,"reachable":true,"address":"`+address+`"}`, "")
+	expect("dns status --json", 0, `{"enabled":true,"reachable":true,"address":"`+address+`","resolver":"absent"}`, "")
 
 	// A closed port while policy remains enabled is reported as unavailable.
 	closed, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -463,4 +464,128 @@ func TestDNSCommands(t *testing.T) {
 
 	expect("dns disable", 0, "DNS disabled\n", "")
 	expect("dns status", 0, "DNS disabled\n", "")
+}
+
+func useResolverSeams(t *testing.T, path string, terminal bool) *[][]string {
+	t.Helper()
+	oldPath, oldRunner, oldTerminal := resolverPath, resolverRunner, stdinIsTerminal
+	t.Cleanup(func() { resolverPath, resolverRunner, stdinIsTerminal = oldPath, oldRunner, oldTerminal })
+	var calls [][]string
+	resolverPath = path
+	stdinIsTerminal = func() bool { return terminal }
+	resolverRunner = func(_ context.Context, argv []string, stdin []byte) error {
+		calls = append(calls, argv)
+		switch argv[1] {
+		case "/bin/mkdir":
+			return os.MkdirAll(argv[3], 0o755)
+		case "/usr/bin/tee":
+			return os.WriteFile(argv[2], stdin, 0o644)
+		case "/bin/rm":
+			return os.Remove(argv[3])
+		}
+		return nil
+	}
+	return &calls
+}
+
+func TestWriteDNSStatusResolver(t *testing.T) {
+	useResolverSeams(t, "/etc/resolver/mach.local", false)
+	for state, want := range map[string]string{
+		"configured": "resolver configured at /etc/resolver/mach.local\n",
+		"absent":     "resolver not configured (/etc/resolver/mach.local missing)\n",
+		"stale":      "resolver stale at /etc/resolver/mach.local\n",
+		"foreign":    "resolver at /etc/resolver/mach.local is not managed by Mach\n",
+		"unknown":    "resolver state unknown\n",
+	} {
+		var out bytes.Buffer
+		if err := writeDNSStatus(&out, dnsStatus{Address: "127.0.0.1:5354", Resolver: state}, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); got != "DNS disabled\n"+want {
+			t.Errorf("%s: %q", state, got)
+		}
+		out.Reset()
+		if err := writeDNSStatus(&out, dnsStatus{Address: "127.0.0.1:5354", Resolver: state}, true); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), `"resolver":"`+state+`"`) {
+			t.Errorf("%s json: %q", state, out.String())
+		}
+	}
+}
+
+func TestSyncResolver(t *testing.T) {
+	t.Setenv("MACH_DNS_ADDRESS", "127.0.0.1:5354")
+	const content = "nameserver 127.0.0.1\nport 5354\n"
+	path := filepath.Join(t.TempDir(), "resolver", "mach.local")
+
+	// Non-terminal: print commands, change nothing, exit 0.
+	calls := useResolverSeams(t, path, false)
+	var stderr bytes.Buffer
+	if code := syncResolver(t.Context(), true, &stderr); code != 0 || len(*calls) != 0 {
+		t.Fatalf("code %d calls %v", code, *calls)
+	}
+	for _, want := range []string{"sudo /bin/mkdir -p", "printf 'nameserver 127.0.0.1\\nport 5354\\n' | /usr/bin/sudo /usr/bin/tee " + path} {
+		if !strings.Contains(strings.ReplaceAll(stderr.String(), "/usr/bin/sudo", "sudo"), strings.ReplaceAll(want, "/usr/bin/sudo", "sudo")) {
+			t.Errorf("missing %q in %q", want, stderr.String())
+		}
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("non-terminal enable wrote the file")
+	}
+
+	// Terminal: runs the runner.
+	calls = useResolverSeams(t, path, true)
+	stderr.Reset()
+	if code := syncResolver(t.Context(), true, &stderr); code != 0 || len(*calls) != 2 || stderr.Len() != 0 {
+		t.Fatalf("code %d calls %v stderr %q", code, *calls, stderr.String())
+	}
+	if data, _ := os.ReadFile(path); string(data) != content {
+		t.Fatalf("content %q", data)
+	}
+	// Already configured: nothing to do.
+	*calls = nil
+	if code := syncResolver(t.Context(), true, &stderr); code != 0 || len(*calls) != 0 {
+		t.Fatalf("idempotent enable: code %d calls %v", code, *calls)
+	}
+
+	// Disable without a terminal prints the rm command and keeps the file.
+	calls = useResolverSeams(t, path, false)
+	stderr.Reset()
+	if code := syncResolver(t.Context(), false, &stderr); code != 0 || !strings.Contains(stderr.String(), "/bin/rm -f "+path) {
+		t.Fatalf("code %d stderr %q", code, stderr.String())
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("non-terminal disable removed the file")
+	}
+	// Disable with a terminal removes it.
+	calls = useResolverSeams(t, path, true)
+	if code := syncResolver(t.Context(), false, &stderr); code != 0 || len(*calls) != 1 {
+		t.Fatalf("code %d calls %v", code, *calls)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("file survived terminal disable")
+	}
+}
+
+func TestSyncResolverRefusesForeign(t *testing.T) {
+	t.Setenv("MACH_DNS_ADDRESS", "127.0.0.1:5354")
+	path := filepath.Join(t.TempDir(), "mach.local")
+	foreign := "nameserver 10.0.0.1\n"
+	if err := os.WriteFile(path, []byte(foreign), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, terminal := range []bool{true, false} {
+		for _, enable := range []bool{true, false} {
+			calls := useResolverSeams(t, path, terminal)
+			var stderr bytes.Buffer
+			if code := syncResolver(t.Context(), enable, &stderr); code != 0 || len(*calls) != 0 ||
+				!strings.Contains(stderr.String(), "leaving it unchanged") {
+				t.Errorf("terminal=%v enable=%v: code %d calls %v stderr %q", terminal, enable, code, *calls, stderr.String())
+			}
+			if data, _ := os.ReadFile(path); string(data) != foreign {
+				t.Errorf("foreign file modified: %q", data)
+			}
+		}
+	}
 }

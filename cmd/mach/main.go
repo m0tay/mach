@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -23,6 +25,7 @@ import (
 	"github.com/m0tay/mach/internal/menu"
 	"github.com/m0tay/mach/internal/version"
 	"github.com/m0tay/mach/internal/worker"
+	"golang.org/x/term"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -457,7 +460,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	if isDNSMutation(adminArgs.command) {
 		fmt.Fprintf(stdout, "DNS %sd\n", strings.TrimPrefix(adminArgs.command, "dns "))
-		return 0
+		return syncResolver(ctx, adminArgs.command == "dns enable", stderr)
 	}
 	if err := printResponse(stdout, response, adminArgs.json); err != nil {
 		fmt.Fprintln(stderr, err)
@@ -636,10 +639,75 @@ func isDNSMutation(command string) bool {
 	return command == "dns enable" || command == "dns disable"
 }
 
+// Seams for the host resolver file; tests replace them.
+var (
+	resolverPath                   = machdns.ResolverPath
+	resolverRunner  machdns.Runner = sudoRunner
+	stdinIsTerminal                = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
+)
+
+// sudoRunner execs argv (already prefixed with /usr/bin/sudo). Stdout is
+// discarded because tee echoes its input; stderr keeps sudo prompts visible.
+func sudoRunner(ctx context.Context, argv []string, stdin []byte) error {
+	command := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	if stdin != nil {
+		command.Stdin = bytes.NewReader(stdin)
+	}
+	command.Stderr = os.Stderr
+	return command.Run()
+}
+
+// syncResolver applies the host resolver file after a DNS policy change.
+// Without a terminal it prints the commands instead of prompting for sudo.
+func syncResolver(ctx context.Context, enable bool, stderr io.Writer) int {
+	run := resolverRunner
+	interactive := stdinIsTerminal()
+	var printed []string
+	if !interactive {
+		run = func(_ context.Context, argv []string, stdin []byte) error {
+			line := shellJoin(argv)
+			if stdin != nil {
+				line = "printf '" + strings.ReplaceAll(string(stdin), "\n", "\\n") + "' | " + line + " >/dev/null"
+			}
+			printed = append(printed, line)
+			return nil
+		}
+	}
+	var err error
+	if enable {
+		err = machdns.InstallResolver(ctx, resolverPath, control.DNSAddress(), run)
+	} else {
+		err = machdns.RemoveResolver(ctx, resolverPath, run)
+	}
+	switch {
+	case errors.Is(err, machdns.ErrForeignResolver):
+		fmt.Fprintf(stderr, "%v; leaving it unchanged\n", err)
+		return 0
+	case err != nil:
+		fmt.Fprintf(stderr, "host resolver: %v\n", err)
+		return exitFailure
+	case len(printed) > 0:
+		fmt.Fprintf(stderr, "Host resolver not changed (no terminal for sudo). Run:\n  %s\n", strings.Join(printed, " && \\\n  "))
+	}
+	return 0
+}
+
+func shellJoin(argv []string) string {
+	quoted := make([]string, len(argv))
+	for i, arg := range argv {
+		quoted[i] = "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
+		if !strings.ContainsAny(arg, " '\"$\\`") {
+			quoted[i] = arg
+		}
+	}
+	return strings.Join(quoted, " ")
+}
+
 type dnsStatus struct {
 	Enabled   bool   `json:"enabled"`
 	Reachable bool   `json:"reachable"`
 	Address   string `json:"address"`
+	Resolver  string `json:"resolver"`
 }
 
 func runDNSStatus(ctx context.Context, client api.SystemServiceClient, asJSON bool, stdout, stderr io.Writer) int {
@@ -657,7 +725,12 @@ func runDNSStatus(ctx context.Context, client api.SystemServiceClient, asJSON bo
 		fmt.Fprintln(stderr, "controller returned an invalid DNS configuration")
 		return exitFailure
 	}
-	result := dnsStatus{Enabled: enabled, Address: control.DNSAddress()}
+	result := dnsStatus{Enabled: enabled, Address: control.DNSAddress(), Resolver: "unknown"}
+	if state, rerr := machdns.ReadResolver(resolverPath, result.Address); rerr != nil {
+		fmt.Fprintf(stderr, "host resolver: %v\n", rerr)
+	} else {
+		result.Resolver = string(state)
+	}
 	if enabled {
 		err = machdns.Probe(ctx, result.Address)
 		result.Reachable = err == nil
@@ -678,14 +751,32 @@ func writeDNSStatus(out io.Writer, result dnsStatus, asJSON bool) error {
 		return json.NewEncoder(out).Encode(result)
 	}
 	if !result.Enabled {
-		_, err := fmt.Fprintln(out, "DNS disabled")
-		return err
+		if _, err := fmt.Fprintln(out, "DNS disabled"); err != nil {
+			return err
+		}
+	} else {
+		state := "unavailable"
+		if result.Reachable {
+			state = "reachable"
+		}
+		if _, err := fmt.Fprintf(out, "DNS enabled (%s at %s)\n", state, result.Address); err != nil {
+			return err
+		}
 	}
-	state := "unavailable"
-	if result.Reachable {
-		state = "reachable"
+	var line string
+	switch machdns.ResolverState(result.Resolver) {
+	case machdns.ResolverConfigured:
+		line = "resolver configured at " + resolverPath
+	case machdns.ResolverAbsent:
+		line = "resolver not configured (" + resolverPath + " missing)"
+	case machdns.ResolverStale:
+		line = "resolver stale at " + resolverPath
+	case machdns.ResolverForeign:
+		line = "resolver at " + resolverPath + " is not managed by Mach"
+	default:
+		line = "resolver state unknown"
 	}
-	_, err := fmt.Fprintf(out, "DNS enabled (%s at %s)\n", state, result.Address)
+	_, err := fmt.Fprintln(out, line)
 	return err
 }
 

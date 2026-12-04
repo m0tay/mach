@@ -117,18 +117,31 @@ Set a configuration value.
 .B dns enable
 Enable the controller DNS service, which answers
 .B NAME.mach.local
-for running VMs. This does not configure host resolvers.
+for running VMs. Afterwards it ensures
+.B /etc/resolver/mach.local
+points at the DNS listener, running the write through
+.BR sudo (8)
+when stdin is a terminal. Without a terminal it prints the exact commands to
+stderr and still exits 0. A resolver file Mach did not write is never
+overwritten.
 .TP
 .B dns disable
-Disable the controller DNS service.
+Disable the controller DNS service, then remove a Mach-written
+.B /etc/resolver/mach.local
+the same way (via
+.B sudo
+on a terminal, otherwise print the command). A foreign file is never removed.
 .TP
 .B dns status
 .RB [ \-\-json ]
-Report whether DNS is enabled and whether its listener is reachable at
+Report whether DNS is enabled, the host resolver file state
+(\fBabsent\fR, \fBconfigured\fR, \fBstale\fR or \fBforeign\fR; JSON field
+\fBresolver\fR), and whether its listener is reachable at
 .BR MACH_DNS_ADDRESS
 (default
 .BR 127.0.0.1:5354 ).
-Exits with the unavailable status when enabled but unreachable.
+Exits with the unavailable status when enabled but unreachable; the resolver
+state does not affect the exit status.
 .SH OTHER COMMANDS
 .TP
 .BR completion " " bash | fish | zsh
