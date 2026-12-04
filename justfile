@@ -57,6 +57,10 @@ test-go-live-isolated:
 test-go-legacy-bootstrap:
     ./tests/test_go_legacy_bootstrap.sh
 
+# Prove machctl dns enable/disable and mach.local resolution (needs a terminal for sudo).
+test-go-resolver-live:
+    ./tests/test_go_resolver_live.sh
+
 # Verify Go migration and rollback on a cloned Rust VM disk.
 test-go-migration machine-directory:
     ./tests/test_go_migration.sh "$1"
