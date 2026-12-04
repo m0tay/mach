@@ -66,7 +66,7 @@ func (b controllerDockerBackend) Stop(ctx context.Context, machine *api.Machine)
 	if b.server.workers.state(machine.GetId()) == "unknown" {
 		return nil
 	}
-	client, cleanup, err := b.server.machineGuestClient(ctx, machine.GetId())
+	client, cleanup, err := b.server.runningMachineGuestClient(ctx, machine.GetId())
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func (b controllerDockerBackend) startGuest(ctx context.Context, machine *api.Ma
 	if err := waitWorkerReady(ctx, worker); err != nil {
 		return nil, nil, err
 	}
-	return b.server.machineGuestClient(ctx, machine.GetId())
+	return b.server.runningMachineGuestClient(ctx, machine.GetId())
 }
 
 type managedDockerRelay struct {

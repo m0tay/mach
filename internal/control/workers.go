@@ -381,7 +381,9 @@ func (r *workerRegistry) close() {
 		active = append(active, worker)
 	}
 	r.mu.Unlock()
-	timeout, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// A worker gives the guest 30 seconds to power off and may then spend up
+	// to 15 seconds in Virtualization.framework's forced-stop fallback.
+	timeout, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	defer cancel()
 	for _, worker := range active {
 		select {

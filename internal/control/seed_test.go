@@ -60,6 +60,7 @@ func TestAgentUserData(t *testing.T) {
 		!strings.Contains(service.Content, "Conflicts=shutdown.target") ||
 		!strings.Contains(service.Content, "Before=shutdown.target") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "systemctl enable --now mach-agent.service") ||
+		!strings.Contains(strings.Join(config.Boot[0], " "), "if [ -f /usr/local/libexec/mach-agent.next ]; then") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "systemctl stop mach-agent.service") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "mv -f /usr/local/libexec/mach-agent.next /usr/local/bin/mach-agent") ||
 		!strings.Contains(strings.Join(config.Boot[0], " "), "marker=/var/lib/mach/agent-provisioned") ||

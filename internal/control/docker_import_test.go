@@ -21,7 +21,8 @@ import (
 
 func TestImportDockerCopiesStoppedProtectedInfrastructure(t *testing.T) {
 	root := canonicalTempDir(t)
-	source := writeDockerImportSource(t, "mach-system", legacy.RecordedState{Name: "stopped"})
+	// Rust v0.15 serializes enum states with an initial capital.
+	source := writeDockerImportSource(t, "mach-system", legacy.RecordedState{Name: "Stopped"})
 	descriptorBefore, _ := os.ReadFile(filepath.Join(source, "machine.yaml"))
 	diskBefore, _ := os.ReadFile(filepath.Join(source, "disk.raw"))
 	efiBefore, _ := os.ReadFile(filepath.Join(source, "efi_vars.bin"))

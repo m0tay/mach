@@ -430,7 +430,7 @@ func copyOpenFile(ctx context.Context, source *os.File, target string) (string, 
 }
 
 func ensureDockerImportStopped(source *dockerImportSource, machine legacy.Machine) error {
-	if machine.State.Name != "stopped" {
+	if !strings.EqualFold(machine.State.Name, "stopped") {
 		return errors.New("Docker import source must be recorded as stopped")
 	}
 	if err := checkPID(machine.PID, source.directory.Name()); err != nil {

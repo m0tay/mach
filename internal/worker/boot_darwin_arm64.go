@@ -154,7 +154,7 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, options bo
 			if healthErr == nil && options.listener != nil {
 				healthErr = relayGuest(ctx, options.listener, dial, pump, func() bool { return vmState(vm, sel("state")) != 0 })
 				if vmState(vm, sel("state")) != 0 {
-					graceful, cancelGraceful := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+					graceful, cancelGraceful := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 					request, cancelRequest := context.WithTimeout(graceful, 3*time.Second)
 					shutdownErr := shutdownAgent(request, dial, pump)
 					cancelRequest()

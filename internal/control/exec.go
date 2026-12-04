@@ -95,6 +95,14 @@ func (s *server) execClient(ctx context.Context, start *api.ExecStart) (guest.Gu
 }
 
 func (s *server) machineGuestClient(ctx context.Context, name string) (guest.GuestServiceClient, func() error, error) {
+	return s.machineGuestClientMode(ctx, name, true)
+}
+
+func (s *server) runningMachineGuestClient(ctx context.Context, name string) (guest.GuestServiceClient, func() error, error) {
+	return s.machineGuestClientMode(ctx, name, false)
+}
+
+func (s *server) machineGuestClientMode(ctx context.Context, name string, start bool) (guest.GuestServiceClient, func() error, error) {
 	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: name})
 	if err != nil {
 		return nil, nil, err
@@ -110,7 +118,7 @@ func (s *server) machineGuestClient(ctx context.Context, name string) (guest.Gue
 	// forwarding the selected VM before sending the guest command.
 	client := guest.NewGuestServiceClient(connection)
 	_, err = probeGuest(ctx, client, id)
-	if err != nil && s.nativeWorkers && status.Code(err) != codes.FailedPrecondition {
+	if err != nil && start && s.nativeWorkers && status.Code(err) != codes.FailedPrecondition {
 		if worker, started := s.startWorker(ctx, result.GetMachine()); started == nil {
 			err = s.waitForWorker(ctx, client, worker, result.GetMachine())
 		} else {

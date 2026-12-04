@@ -178,9 +178,11 @@ if ! id "$name" >/dev/null 2>&1; then
 fi
 test "$(id -u "$name")" = "$uid"
 test "$(id -g "$name")" = "$gid"
-systemctl stop mach-agent.service 2>/dev/null || true
-mv -f /usr/local/libexec/mach-agent.next /usr/local/bin/mach-agent
-systemctl daemon-reload
+if [ -f /usr/local/libexec/mach-agent.next ]; then
+    systemctl stop mach-agent.service 2>/dev/null || true
+    mv -f /usr/local/libexec/mach-agent.next /usr/local/bin/mach-agent
+    systemctl daemon-reload
+fi
 systemctl enable --now mach-agent.service
 mkdir -p "${marker%/*}"
 printf '%s\n' "$machine_id" > "$marker"

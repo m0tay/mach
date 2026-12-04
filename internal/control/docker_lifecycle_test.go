@@ -93,6 +93,15 @@ func TestDockerDisableWithoutInfrastructureIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestRunningProtectedMachineClientDoesNotUsePublicAutoStart(t *testing.T) {
+	root, _, _ := writeDockerLifecycleFixture(t)
+	s := &server{root: root, nativeWorkers: true}
+	client, cleanup, err := s.runningMachineGuestClient(t.Context(), "docker-id")
+	if client != nil || cleanup != nil || status.Code(err) != codes.Unavailable {
+		t.Fatalf("protected client returned client=%t cleanup=%t error=%v", client != nil, cleanup != nil, err)
+	}
+}
+
 func writeDockerLifecycleFixture(t *testing.T) (root, descriptorPath, diskPath string) {
 	t.Helper()
 	root = t.TempDir()
