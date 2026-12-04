@@ -1,9 +1,11 @@
 package control
 
 import (
+	"context"
 	"errors"
 	"os"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/grpc/codes"
@@ -43,4 +45,23 @@ func lockPersistentWorker(root, id string) (*os.File, error) {
 		return nil, status.Errorf(codes.FailedPrecondition, "lock VM disk: %v", err)
 	}
 	return lease, nil
+}
+
+// waitPersistentWorkerLease waits up to a minute for an orphaned worker to release the lease.
+func waitPersistentWorkerLease(ctx context.Context, root, id string) (*os.File, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		lease, err := lockPersistentWorker(root, id)
+		if status.Code(err) != codes.Aborted {
+			return lease, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-ticker.C:
+		}
+	}
 }

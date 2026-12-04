@@ -129,7 +129,7 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
 		return nil, status.Error(codes.FailedPrecondition, "VM disk must be inside the controller state directory")
 	}
-	lease, err := lockPersistentWorker(s.root, id)
+	lease, err := waitPersistentWorkerLease(ctx, s.root, id)
 	if err != nil {
 		return nil, err
 	}
