@@ -24,7 +24,7 @@ _machctl_complete
 printf '%s\n' "${COMPREPLY[@]}"
 `
 		result, err := exec.CommandContext(t.Context(), "bash", "-c", script).CombinedOutput()
-		if err != nil || string(result) != "restart\n" {
+		if err != nil || string(result) != "rename\nrestart\n" {
 			t.Fatalf("Bash vm completion: %q, %v", result, err)
 		}
 	}

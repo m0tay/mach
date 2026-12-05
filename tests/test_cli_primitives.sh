@@ -98,7 +98,7 @@ pass "help exits 0 with usage"
 
 expect 2 status "$ctl" frobnicate
 expect 2 status "$ctl" vm frobnicate
-expect 2 status "$ctl" vm rename old new
+expect 2 status "$ctl" vm rename old
 err=$("$ctl" frobnicate 2>&1 >/dev/null || true)
 [[ $err == "Usage: machctl "* ]] || fail "unknown subcommand gave no usage hint: $err"
 expect 2 status "$portal" --bogus
@@ -205,6 +205,21 @@ expect survives "$portal" -m "$clone" -C "/home/$host_user" cat restart-token
 [[ $("$ctl" vm inspect "$machine" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["machine"]["id"])') != $("$ctl" vm inspect "$clone" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["machine"]["id"])') ]] || fail "clone shares the source ID"
 expect 4 status "$ctl" vm clone "$machine" "$clone"
 pass "clone is an independent VM with the source disk contents"
+
+# --- rename ----------------------------------------------------------------
+"$ctl" vm stop "$clone"
+old_name="$clone"
+renamed="$clone-renamed"
+old_id=$("$ctl" vm inspect "$clone" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["machine"]["id"])')
+"$ctl" vm rename "$clone" "$renamed"
+clone="$renamed"
+expect 3 status "$ctl" vm inspect "$old_name"
+expect 4 status "$ctl" vm rename "$clone" "$machine"
+[[ $("$ctl" vm inspect "$clone" --json | python3 -c 'import json,sys; m=json.load(sys.stdin)["machine"]; print(m["name"], m["id"])') == "$clone $old_id" ]] || fail "rename name/ID"
+"$ctl" vm ls --json | python3 -c 'import json,sys; names=[m["name"] for m in json.load(sys.stdin)["machines"]]; sys.exit(0 if sys.argv[1] in names and sys.argv[2] not in names else 1)' "$clone" "$old_name" || fail "vm ls after rename"
+"$ctl" vm start "$clone"
+expect survives "$portal" -m "$clone" -C "/home/$host_user" cat restart-token
+pass "rename keeps the VM ID and the guest boots under the new name"
 
 # --- delete ----------------------------------------------------------------
 "$ctl" vm stop "$clone"

@@ -70,6 +70,10 @@ API.
 .BI vm " clone " source " " new-name
 Clone a managed machine.
 .TP
+.BI vm " rename " old " " new
+Rename a stopped machine, keeping its ID and updating the default machine if
+it pointed at the old name. Protected infrastructure cannot be renamed.
+.TP
 .B vm logs [machine]
 Print machine worker logs.
 .TP

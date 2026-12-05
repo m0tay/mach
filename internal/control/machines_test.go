@@ -294,3 +294,98 @@ func TestMachineLifecycleUsesConfiguredDirectory(t *testing.T) {
 		t.Fatalf("machine directory still exists: %v", err)
 	}
 }
+
+func TestRenameMachine(t *testing.T) {
+	root := t.TempDir()
+	image := filepath.Join(root, "prepared.raw")
+	if err := os.WriteFile(image, make([]byte, 512), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{root: root, guestAgent: []byte("test-agent")}
+	for _, name := range []string{"alpha", "beta"} {
+		if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Name: name, Image: image}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := legacy.Load(root)
+	if err != nil || before.Config.DefaultMachine != "alpha" {
+		t.Fatalf("setup: %+v, %v", before, err)
+	}
+	var alphaID string
+	for _, m := range before.Machines {
+		if m.Config.Name == "alpha" {
+			alphaID = m.ID
+		}
+	}
+	rename := func(name, newName string) codes.Code {
+		_, err := s.RenameMachine(t.Context(), &api.RenameMachineRequest{Name: name, NewName: newName})
+		return status.Code(err)
+	}
+	for _, c := range []struct {
+		name, newName string
+		want          codes.Code
+	}{
+		{"alpha", "Bad_Name", codes.InvalidArgument},
+		{"alpha", "-bad", codes.InvalidArgument},
+		{"alpha", "beta", codes.AlreadyExists},
+		{"alpha", "alpha", codes.AlreadyExists},
+		{"alpha", "mach-system", codes.FailedPrecondition},
+		{"missing", "gamma", codes.NotFound},
+	} {
+		if got := rename(c.name, c.newName); got != c.want {
+			t.Errorf("rename %s -> %s: got %v, want %v", c.name, c.newName, got, c.want)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "machines", "mach-system"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "machines", "mach-system", "machine.yaml"),
+		[]byte("id: sys-id\nconfig:\n  name: mach-system\n  system: true\nstate:\n  state: stopped\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := rename("mach-system", "gamma"); got != codes.FailedPrecondition {
+		t.Errorf("system rename: %v", got)
+	}
+	lease, err := lockPersistentWorker(root, alphaID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rename("alpha", "gamma"); got != codes.Aborted {
+		t.Errorf("leased rename: %v", got)
+	}
+	lease.Close()
+	s.workers.byID = map[string]*managedWorker{alphaID: &managedWorker{ready: true}}
+	if got := rename("alpha", "gamma"); got != codes.FailedPrecondition {
+		t.Errorf("running rename: %v", got)
+	}
+	delete(s.workers.byID, alphaID)
+	if got := rename(alphaID, "Gamma"); got != codes.OK {
+		t.Fatalf("rename: %v", got)
+	}
+	after, err := legacy.Load(root)
+	if err != nil || after.Config.DefaultMachine != "gamma" {
+		t.Fatalf("default pointer: %+v, %v", after.Config, err)
+	}
+	found := false
+	for _, m := range after.Machines {
+		if m.Config.Name == "gamma" {
+			found = m.ID == alphaID && filepath.Base(m.Directory) == "gamma"
+		}
+		if m.Config.Name == "alpha" {
+			t.Errorf("old name still present: %+v", m)
+		}
+	}
+	if !found {
+		t.Fatalf("renamed machine missing or ID changed: %+v", after.Machines)
+	}
+	if _, err := os.Stat(filepath.Join(root, "machines", "alpha")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old directory remains: %v", err)
+	}
+	// Renaming a non-default machine leaves the default pointer alone.
+	if got := rename("beta", "delta"); got != codes.OK {
+		t.Fatalf("rename beta: %v", got)
+	}
+	if after, _ = legacy.Load(root); after.Config.DefaultMachine != "gamma" {
+		t.Fatalf("default changed: %q", after.Config.DefaultMachine)
+	}
+}

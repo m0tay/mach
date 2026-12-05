@@ -319,6 +319,7 @@ const (
 	MachineService_GetMachine_FullMethodName        = "/mach.control.v1alpha1.MachineService/GetMachine"
 	MachineService_CreateMachine_FullMethodName     = "/mach.control.v1alpha1.MachineService/CreateMachine"
 	MachineService_CloneMachine_FullMethodName      = "/mach.control.v1alpha1.MachineService/CloneMachine"
+	MachineService_RenameMachine_FullMethodName     = "/mach.control.v1alpha1.MachineService/RenameMachine"
 	MachineService_StartMachine_FullMethodName      = "/mach.control.v1alpha1.MachineService/StartMachine"
 	MachineService_StopMachine_FullMethodName       = "/mach.control.v1alpha1.MachineService/StopMachine"
 	MachineService_DeleteMachine_FullMethodName     = "/mach.control.v1alpha1.MachineService/DeleteMachine"
@@ -337,6 +338,7 @@ type MachineServiceClient interface {
 	GetMachine(ctx context.Context, in *GetMachineRequest, opts ...grpc.CallOption) (*GetMachineResponse, error)
 	CreateMachine(ctx context.Context, in *CreateMachineRequest, opts ...grpc.CallOption) (*CreateMachineResponse, error)
 	CloneMachine(ctx context.Context, in *CloneMachineRequest, opts ...grpc.CallOption) (*CloneMachineResponse, error)
+	RenameMachine(ctx context.Context, in *RenameMachineRequest, opts ...grpc.CallOption) (*RenameMachineResponse, error)
 	StartMachine(ctx context.Context, in *StartMachineRequest, opts ...grpc.CallOption) (*StartMachineResponse, error)
 	StopMachine(ctx context.Context, in *StopMachineRequest, opts ...grpc.CallOption) (*StopMachineResponse, error)
 	DeleteMachine(ctx context.Context, in *DeleteMachineRequest, opts ...grpc.CallOption) (*DeleteMachineResponse, error)
@@ -389,6 +391,16 @@ func (c *machineServiceClient) CloneMachine(ctx context.Context, in *CloneMachin
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CloneMachineResponse)
 	err := c.cc.Invoke(ctx, MachineService_CloneMachine_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *machineServiceClient) RenameMachine(ctx context.Context, in *RenameMachineRequest, opts ...grpc.CallOption) (*RenameMachineResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RenameMachineResponse)
+	err := c.cc.Invoke(ctx, MachineService_RenameMachine_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -501,6 +513,7 @@ type MachineServiceServer interface {
 	GetMachine(context.Context, *GetMachineRequest) (*GetMachineResponse, error)
 	CreateMachine(context.Context, *CreateMachineRequest) (*CreateMachineResponse, error)
 	CloneMachine(context.Context, *CloneMachineRequest) (*CloneMachineResponse, error)
+	RenameMachine(context.Context, *RenameMachineRequest) (*RenameMachineResponse, error)
 	StartMachine(context.Context, *StartMachineRequest) (*StartMachineResponse, error)
 	StopMachine(context.Context, *StopMachineRequest) (*StopMachineResponse, error)
 	DeleteMachine(context.Context, *DeleteMachineRequest) (*DeleteMachineResponse, error)
@@ -530,6 +543,9 @@ func (UnimplementedMachineServiceServer) CreateMachine(context.Context, *CreateM
 }
 func (UnimplementedMachineServiceServer) CloneMachine(context.Context, *CloneMachineRequest) (*CloneMachineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CloneMachine not implemented")
+}
+func (UnimplementedMachineServiceServer) RenameMachine(context.Context, *RenameMachineRequest) (*RenameMachineResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RenameMachine not implemented")
 }
 func (UnimplementedMachineServiceServer) StartMachine(context.Context, *StartMachineRequest) (*StartMachineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method StartMachine not implemented")
@@ -644,6 +660,24 @@ func _MachineService_CloneMachine_Handler(srv interface{}, ctx context.Context, 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(MachineServiceServer).CloneMachine(ctx, req.(*CloneMachineRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MachineService_RenameMachine_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RenameMachineRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MachineServiceServer).RenameMachine(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MachineService_RenameMachine_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MachineServiceServer).RenameMachine(ctx, req.(*RenameMachineRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -774,6 +808,10 @@ var MachineService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CloneMachine",
 			Handler:    _MachineService_CloneMachine_Handler,
+		},
+		{
+			MethodName: "RenameMachine",
+			Handler:    _MachineService_RenameMachine_Handler,
 		},
 		{
 			MethodName: "StartMachine",

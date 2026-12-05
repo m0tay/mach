@@ -373,6 +373,109 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 	return &api.CloneMachineResponse{Operation: &api.Operation{Resource: name, State: "stopped"}}, nil
 }
 
+// RenameMachine changes a stopped machine's name while keeping its ID. The
+// descriptor and directory are updated together and rolled back on failure.
+func (s *server) RenameMachine(ctx context.Context, req *api.RenameMachineRequest) (*api.RenameMachineResponse, error) {
+	s.metadataMu.Lock()
+	defer s.metadataMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	state, err := legacy.Load(s.root)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	name := strings.ToLower(req.GetNewName())
+	if !machineName.MatchString(name) {
+		return nil, status.Error(codes.InvalidArgument, "machine name must contain only lowercase letters, digits, and internal hyphens")
+	}
+	if isProtectedName(name) {
+		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure names cannot be used through the VM API")
+	}
+	var source *legacy.Machine
+	for index := range state.Machines {
+		machine := &state.Machines[index]
+		if strings.EqualFold(machine.Config.Name, req.GetName()) || machine.ID == req.GetName() {
+			source = machine
+		}
+		if strings.EqualFold(machine.Config.Name, name) {
+			return nil, status.Error(codes.AlreadyExists, "machine already exists")
+		}
+	}
+	if source == nil {
+		return nil, status.Error(codes.NotFound, "machine not found")
+	}
+	if source.IsSystem() || isProtectedName(source.Config.Name) {
+		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure cannot be renamed through the VM API")
+	}
+	if err := checkQuiescent(state); err != nil {
+		return nil, status.Error(codes.Aborted, err.Error())
+	}
+	if s.workers.state(source.ID) != "unknown" {
+		return nil, status.Error(codes.FailedPrecondition, "stop the machine before renaming it")
+	}
+	machinesRoot, err := filepath.EvalSymlinks(state.Config.MachinesDir)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	info, err := os.Lstat(source.Directory)
+	if err != nil || !info.IsDir() {
+		return nil, status.Error(codes.FailedPrecondition, "machine directory must be a real directory")
+	}
+	directory, err := filepath.EvalSymlinks(source.Directory)
+	if err != nil || filepath.Dir(directory) != machinesRoot {
+		return nil, status.Error(codes.FailedPrecondition, "machine directory is outside the managed state root")
+	}
+	lease, err := lockPersistentWorker(s.root, source.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer lease.Close()
+	target := filepath.Join(machinesRoot, name)
+	if _, err := os.Lstat(target); err == nil {
+		return nil, status.Error(codes.AlreadyExists, "machine directory already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := blockMigrationRollback(s.root, "VM rename"); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	descriptor := filepath.Join(directory, "machine.yaml")
+	previous, mode, readErr := readRegular(descriptor)
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		return nil, status.Error(codes.FailedPrecondition, readErr.Error())
+	}
+	restore := func() {
+		if readErr != nil {
+			_ = os.Remove(descriptor)
+		} else {
+			_ = writeAtomic(descriptor, previous, mode.Perm())
+		}
+	}
+	renamed := *source
+	renamed.Config.Name = name
+	data, err := yaml.Marshal(renamed)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := writeAtomic(descriptor, data, 0o600); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := os.Rename(directory, target); err != nil {
+		restore()
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if state.Config.DefaultMachine != "" && strings.EqualFold(state.Config.DefaultMachine, source.Config.Name) {
+		if err := patchConfigDefault(s.root, name); err != nil {
+			_ = os.Rename(target, directory)
+			restore()
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+	}
+	_ = syncDir(machinesRoot)
+	return &api.RenameMachineResponse{Operation: &api.Operation{Resource: name, State: "stopped"}}, nil
+}
+
 func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineRequest) (*api.DeleteMachineResponse, error) {
 	s.metadataMu.Lock()
 	defer s.metadataMu.Unlock()

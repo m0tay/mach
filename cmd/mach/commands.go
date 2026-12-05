@@ -43,6 +43,7 @@ var publicAdminCommands = []adminCommandMetadata{
 	{group: "config", verb: "get", usage: "config get KEY", controller: true},
 	{group: "config", verb: "set", usage: "config set KEY VALUE", controller: true},
 	{group: "vm", verb: "clone", usage: "vm clone SOURCE NEW_NAME", controller: true},
+	{group: "vm", verb: "rename", usage: "vm rename OLD NEW", controller: true},
 	{group: "vm", verb: "create", usage: "vm create DISTRO [OPTIONS]", controller: true},
 	{group: "vm", verb: "ls", usage: "vm ls [--system]", controller: true},
 	{group: "vm", verb: "inspect", usage: "vm inspect [MACHINE]", controller: true},

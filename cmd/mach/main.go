@@ -426,6 +426,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case "vm clone":
 		response, err = api.NewMachineServiceClient(conn).CloneMachine(request,
 			&api.CloneMachineRequest{Source: adminArgs.source, Name: adminArgs.name})
+	case "vm rename":
+		response, err = api.NewMachineServiceClient(conn).RenameMachine(request,
+			&api.RenameMachineRequest{Name: adminArgs.source, NewName: adminArgs.name})
 	case "vm rm":
 		response, err = api.NewMachineServiceClient(conn).DeleteMachine(request,
 			&api.DeleteMachineRequest{Name: adminArgs.name, Force: adminArgs.force})
@@ -605,11 +608,11 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.isolated = true
 		case arg == "--force" && result.command == "vm rm" && !result.force:
 			result.force = true
-		case len(arg) > 0 && arg[0] != '-' && result.source == "" && result.command == "vm clone":
+		case len(arg) > 0 && arg[0] != '-' && result.source == "" && (result.command == "vm clone" || result.command == "vm rename"):
 			result.source = arg
 		case filepath.IsAbs(arg) && filepath.Clean(arg) == arg && result.sourceDirectory == "" && result.command == "docker import":
 			result.sourceDirectory = arg
-		case len(arg) > 0 && arg[0] != '-' && result.name == "" && result.command == "vm clone":
+		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm clone" || result.command == "vm rename"):
 			result.name = arg
 		case len(arg) > 0 && arg[0] != '-' && result.distro == "" && result.command == "vm create":
 			result.distro = arg
@@ -620,7 +623,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		}
 	}
 	if result.command == "vm create" && (result.distro == "" || result.vmnetShared && result.vmnetSubnet == "" || len(result.vmnetForwards) != 0 && !result.vmnetShared) ||
-		result.command == "vm clone" && (result.source == "" || result.name == "") || result.command == "vm rm" && result.name == "" ||
+		(result.command == "vm clone" || result.command == "vm rename") && (result.source == "" || result.name == "") || result.command == "vm rm" && result.name == "" ||
 		result.command == "docker import" && result.sourceDirectory == "" {
 		return adminCommand{}, false
 	}
@@ -865,6 +868,8 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 	case *api.CreateMachineResponse:
 		return printOperation(out, message.GetOperation())
 	case *api.CloneMachineResponse:
+		return printOperation(out, message.GetOperation())
+	case *api.RenameMachineResponse:
 		return printOperation(out, message.GetOperation())
 	case *api.DeleteMachineResponse:
 		return printOperation(out, message.GetOperation())
