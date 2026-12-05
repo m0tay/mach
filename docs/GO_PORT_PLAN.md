@@ -132,6 +132,20 @@ Record Rust baselines before replacing it. Targets are acceptance criteria, not 
 - No unbounded goroutines, queues, buffers, or Apple-container polling.
 - Benchmark Apple container separately from Mach VMs; do not assume it is faster.
 
+The Rust v0.15.0 baseline was captured on 2026-12-05 on a MacBookPro18,1 (macOS build 26B123) with the signed Homebrew cask, in a private state root built by `scripts/perf_fixture_rust.sh`, against a Debian VM with 2 CPUs, 2048 MiB, and 20 GiB. The matching Go fixture comes from `scripts/perf_fixture_go.sh`. Characterization matched every synthetic fixture. Warm commands took 50 samples each; boot, transfer, and idle were measured with `scripts/port_perf_extra.py` (5 boots, 3 × 256 MiB each way, 60 s idle). First Go run against that baseline:
+
+| Gate | Rust | Go | Result |
+| --- | --- | --- | --- |
+| `status` p95 | 13.7 ms | 11.2 ms | pass |
+| `vm ls` p95 | 11.9 ms | 11.4 ms | pass |
+| warm `mach true` end-to-end p95 | 160.8 ms | 110.1 ms | overhead not yet isolated |
+| boot to ready, median | 5266 ms | 3043 ms | pass |
+| push, median | 449 MiB/s | 169 MiB/s | fail |
+| pull, median | 452 MiB/s | 220 MiB/s | fail |
+| idle controller CPU / RSS | — | 0.0% / 81 MiB | RSS fail |
+
+The idle RSS was sampled right after the transfer bursts; the same controller was at 26 MiB a few minutes later. The run also found that Go uploads land root-owned with mode 0600, that one `vm stop` returned `context deadline exceeded` while still succeeding, and that Go boot samples sit within 8 ms of 3.04 s, which suggests a fixed wait. The Rust fixture avoids `machctl stop`/`delete` during teardown because Rust stop terminates every host Docker SSH tunnel, including the real `mach-system` one; no tunnel was running during the boot samples.
+
 ## Implementation sequence
 
 1. Capture Rust capability characterization and performance baselines using the [Rust baseline procedure](GO_PORT_BASELINE.md); do not preserve obsolete CLI quirks as requirements.
@@ -157,13 +171,20 @@ While the managed Docker compatibility relay runs, the controller polls it each 
 
 Forwarding and the proxy passed live on Apple Silicon on 2026-12-04 against a copy of the stopped Rust `mach-system` imported into private Go state (proxy `127.0.0.1:38101`, published ports 38102 and 38103, DNS `127.0.0.1:38104`). `tests/test_go_portfwd_live.sh` is an assertion-only script for a private controller whose copied Docker engine is already running. It passed on the first start, after `machctl docker restart`, after graceful controller replacement, and after private-controller `SIGKILL` recovery. Each pass covered host-port and `*.mach.local` proxy delivery for two containers, 404s for `evil.com`, `localhost`, and unknown names, port release after container removal while the other port kept serving, a 5 MiB body checksum, and a `portforward.bound` event. The source descriptor, disk, and EFI hashes were unchanged, and the post-run host snapshot matched the baseline except for a Rust menu that the baseline's own Rust `machctl` call had started; that process was stopped. Immediately after a `SIGKILL`, the first `machctl docker start` failed with `a worker still holds the VM disk lease` while the orphaned worker was still shutting the VM down; a retry seconds later succeeded. Worker start now waits up to a minute, within the request deadline, for that lease; clone and delete still fail fast. The wait has deterministic coverage only and has not been rerun live. The Rust daemon still owns `28080` and `5354` while installed.
 
-The remaining cutover gates are product integration rather than the Debian VM foundation:
+Progress on 2026-12-05. The Rust implementation is gone from the tree (`v0.15.0` stays tagged as the reference); `just build|check|test|install|package|release` now drive the Go product, and `just install` stages into `~/.local` without touching Homebrew. Live on Apple Silicon:
 
-- at release, run `just release-go` to package the Go archive and render the Go Homebrew definitions (built and tested against a real signed archive on 2026-12-05; `just install` stays the Rust path until then);
-- complete Apple container DNS/cluster live validation;
-- validate AppKit refresh/actions in an isolated account;
-- run entitled vmnet forwarding and package-install live suites;
-- capture the Rust baselines, run the paired Go performance gates, and only then perform the v0.16.0 release workflow.
+- `just test-go-package-install`: the rendered Go formula, installed keg-only from a throwaway local tap beside the Rust cask, passed signature, entitlement, layout, man page, completion, `brew test`, and controller-smoke checks; the Rust cask was unchanged.
+- `tests/test_go_lease_recovery_live.sh`: three controller `SIGKILL` cycles, each overlapping a still-running orphaned worker, restarted the same VM with exactly one worker.
+- `tests/test_cli_primitives.sh` (rewritten for the Go contract): help/version/usage exit codes, portal pass-through, exact guest exit codes, upload/download with portal-user ownership, auto-start, restart persistence, clone, and the new `machctl vm rename`.
+- `just test-live` (Debian, Ubuntu, clone, crash recovery, disposable VMs) passed with the day's runtime changes, which also added guest console capture (`machctl vm logs NAME --console`).
+
+Open:
+
+- Apple container names: `container.mach.local` creation and doctor diagnosis passed live, but `NAME.container.mach.local` did not resolve because Apple 1.7.1 also needs `[dns] domain` in `~/.config/container/config.toml`; Mach-managed setup for that key is in progress.
+- An intermittent first-boot hang (empty console, so before cloud-init; the guest agent never listens) was seen only while several VMs booted concurrently; 21 sequential fresh boots on old and new builds were clean. It needs a deliberate concurrent-boot reproduction.
+- Performance: status, `vm ls`, and boot gates pass; transfer throughput (about 50–65% of Rust), idle controller RSS after bursts, and warm-exec host overhead (55 ms p95; a 5 ms run-loop slice reached 18 ms but needs an idle-CPU-safe design) remain open and are deferred.
+- Blocked on the user: AppKit menu interaction in an isolated account, and entitled vmnet forwarding (needs an approved signing identity).
+- Release: `just version-set 0.16.0`, `just release` (renders the Go Formula/Cask), tag, and publish.
 
 ### Parallel execution
 
