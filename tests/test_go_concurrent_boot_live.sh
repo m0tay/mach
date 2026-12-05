@@ -16,8 +16,10 @@ fi
 N=${N:-4}
 ROUNDS=${ROUNDS:-3}
 MACH_BOOT_DEADLINE=${MACH_BOOT_DEADLINE:-240}
-if [[ ! $N =~ ^[1-9][0-9]*$ || ! $ROUNDS =~ ^[1-9][0-9]*$ || ! $MACH_BOOT_DEADLINE =~ ^[1-9][0-9]*$ ]]; then
-    echo "N, ROUNDS, and MACH_BOOT_DEADLINE must be positive integers" >&2
+MEMORY=${MEMORY:-1024}
+CPUS=${CPUS:-1}
+if [[ ! $N =~ ^[1-9][0-9]*$ || ! $ROUNDS =~ ^[1-9][0-9]*$ || ! $MACH_BOOT_DEADLINE =~ ^[1-9][0-9]*$ || ! $MEMORY =~ ^[1-9][0-9]*$ || ! $CPUS =~ ^[1-9][0-9]*$ ]]; then
+    echo "N, ROUNDS, MACH_BOOT_DEADLINE, MEMORY, and CPUS must be positive integers" >&2
     exit 2
 fi
 
@@ -80,16 +82,34 @@ done
 "$ctl" system status >/dev/null
 "$ctl" config set rosetta false >/dev/null
 
+# Poll against a wall-clock deadline measured from the round's start. A single
+# portal attempt can block while the controller retries the worker, so the
+# attempt itself is bounded too, and no attempt starts after the deadline.
 poll_vm() {
-    local name=$1 log=$2
+    local name=$1 log=$2 deadline=$3 remaining
     : >"$log"
-    for ((attempt = 0; attempt < MACH_BOOT_DEADLINE; attempt++)); do
-        if "$portal" -m "$name" true >>"$log" 2>&1; then
+    while (( (remaining = deadline - SECONDS) > 0 )); do
+        if run_bounded "$remaining" "$portal" -m "$name" true >>"$log" 2>&1; then
+            echo "ready after $((SECONDS - round_started))s" >>"$log"
             return 0
         fi
         sleep 1
     done
     return 1
+}
+
+# run_bounded SECONDS CMD...: run CMD, killing it if it outlives SECONDS.
+run_bounded() {
+    local limit=$1 pid watchdog code=0
+    shift
+    "$@" &
+    pid=$!
+    ( sleep "$limit"; kill -TERM "$pid" 2>/dev/null ) &
+    watchdog=$!
+    wait "$pid" || code=$?
+    kill "$watchdog" 2>/dev/null
+    wait "$watchdog" 2>/dev/null
+    return "$code"
 }
 
 save_failure() {
@@ -99,6 +119,7 @@ save_failure() {
     "$ctl" vm logs "$name" --console >"$failure_dir/vm-console.log" 2>&1 || true
     "$ctl" vm inspect "$name" --json >"$failure_dir/vm-inspect.json" 2>&1 || true
     cp "$scratch/controller.log" "$failure_dir/controller.log"
+    { vm_stat; sysctl vm.swapusage; memory_pressure 2>/dev/null | tail -1; } >"$failure_dir/host-memory.txt" 2>&1 || true
     echo "FAIL: round $round VM $name missed ${MACH_BOOT_DEADLINE}s; diagnostics: $failure_dir" >&2
 }
 
@@ -106,11 +127,13 @@ for ((round = 1; round <= ROUNDS; round++)); do
     round_vms=()
     for ((index = 1; index <= N; index++)); do
         name="boot-repro-$$-$round-$index"
-        "$ctl" vm create debian --name "$name" --cpus 1 --memory 1024 >/dev/null
+        "$ctl" vm create debian --name "$name" --cpus "$CPUS" --memory "$MEMORY" >/dev/null
         round_vms+=("$name")
         created_vms+=("$name")
     done
 
+    round_started=$SECONDS
+    round_deadline=$((SECONDS + MACH_BOOT_DEADLINE))
     start_pids=()
     for name in "${round_vms[@]}"; do
         "$ctl" vm start "$name" >"$scratch/start-$name.log" 2>&1 &
@@ -124,7 +147,7 @@ for ((round = 1; round <= ROUNDS; round++)); do
 
     poll_pids=()
     for name in "${round_vms[@]}"; do
-        poll_vm "$name" "$scratch/poll-$name.log" &
+        poll_vm "$name" "$scratch/poll-$name.log" "$round_deadline" &
         poll_pids+=("$!")
     done
     round_hangs=0
@@ -136,7 +159,8 @@ for ((round = 1; round <= ROUNDS; round++)); do
             save_failure "$round" "$name"
         fi
     done
-    echo "ROUND $round: $round_hangs/$N VMs hung (deadline ${MACH_BOOT_DEADLINE}s)"
+    echo "  host: $(sysctl -n vm.swapusage | sed 's/  */ /g'); $(memory_pressure 2>/dev/null | tail -1)"
+    echo "ROUND $round: $round_hangs/$N VMs hung (deadline ${MACH_BOOT_DEADLINE}s, ${CPUS} CPU, ${MEMORY} MiB each)"
 
     for name in "${round_vms[@]}"; do
         "$ctl" vm stop "$name" >/dev/null 2>&1 || true
