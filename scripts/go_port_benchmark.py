@@ -42,6 +42,7 @@ def main():
     inventory = invoke(ctl, ["vm", "inspect", args.machine, "--json"], home)
     inventory.check_returncode()
     vm = json.loads(inventory.stdout)
+    vm = vm.get("machine", vm)
     if vm.get("state") != "running" or not vm.get("id"):
         parser.error("select a running staged Go VM")
     machine = {key: int(vm[key]) for key in ("cpus", "memory_mib", "disk_gib")}
