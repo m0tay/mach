@@ -60,6 +60,10 @@ nix-check:
 test-cli:
     ./tests/test_cli_primitives.sh
 
+# Exercise stopped-disk export/import and identity preservation on a live VM.
+test-go-export-import-live:
+    ./tests/test_go_export_import_live.sh
+
 # Run the full live virtualization suite.
 test-live:
     ./tests/test_go_vm.sh
