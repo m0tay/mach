@@ -436,6 +436,12 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case "vm rename":
 		response, err = api.NewMachineServiceClient(conn).RenameMachine(request,
 			&api.RenameMachineRequest{Name: adminArgs.source, NewName: adminArgs.name})
+	case "vm export":
+		response, err = api.NewMachineServiceClient(conn).ExportMachine(request,
+			&api.ExportMachineRequest{Name: adminArgs.name, Destination: adminArgs.path})
+	case "vm import":
+		response, err = api.NewMachineServiceClient(conn).ImportMachine(request,
+			&api.ImportMachineRequest{Source: adminArgs.path, Name: adminArgs.name, ShareUsers: adminArgs.shareUsers})
 	case "vm rm":
 		response, err = api.NewMachineServiceClient(conn).DeleteMachine(request,
 			&api.DeleteMachineRequest{Name: adminArgs.name, Force: adminArgs.force})
@@ -485,7 +491,7 @@ func adminCommandTimeout(command string) time.Duration {
 		return 15 * time.Minute
 	case "docker enable", "docker disable", "docker start", "docker stop", "docker restart":
 		return 5 * time.Minute
-	case "docker import":
+	case "docker import", "vm export", "vm import":
 		return 10 * time.Minute
 	case "container start", "container stop":
 		return 90 * time.Second
@@ -552,6 +558,8 @@ type adminCommand struct {
 	force           bool
 	console         bool
 	previous        bool
+	path            string
+	shareUsers      bool
 }
 
 func parseAdminCommand(args []string) (adminCommand, bool) {
@@ -625,9 +633,17 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.force = true
 		case len(arg) > 0 && arg[0] != '-' && result.source == "" && (result.command == "vm clone" || result.command == "vm rename"):
 			result.source = arg
+		case filepath.IsAbs(arg) && filepath.Clean(arg) == arg && result.path == "" && result.command == "vm import":
+			result.path = arg
+		case arg == "--share-users" && result.command == "vm import" && !result.shareUsers:
+			result.shareUsers = true
+		case len(arg) > 0 && arg[0] != '-' && result.name == "" && result.command == "vm export":
+			result.name = arg
+		case filepath.IsAbs(arg) && filepath.Clean(arg) == arg && result.path == "" && result.command == "vm export":
+			result.path = arg
 		case filepath.IsAbs(arg) && filepath.Clean(arg) == arg && result.sourceDirectory == "" && result.command == "docker import":
 			result.sourceDirectory = arg
-		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm clone" || result.command == "vm rename"):
+		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm clone" || result.command == "vm rename" || result.command == "vm import"):
 			result.name = arg
 		case len(arg) > 0 && arg[0] != '-' && result.distro == "" && result.command == "vm create":
 			result.distro = arg
@@ -639,7 +655,8 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	}
 	if result.command == "vm create" && (result.distro == "" || result.vmnetShared && result.vmnetSubnet == "" || len(result.vmnetForwards) != 0 && !result.vmnetShared) ||
 		(result.command == "vm clone" || result.command == "vm rename") && (result.source == "" || result.name == "") || result.command == "vm rm" && result.name == "" ||
-		result.command == "docker import" && result.sourceDirectory == "" {
+		result.command == "docker import" && result.sourceDirectory == "" ||
+		(result.command == "vm export" || result.command == "vm import") && (result.name == "" || result.path == "") {
 		return adminCommand{}, false
 	}
 	if (result.command == "config get" || result.command == "config set") && result.configKey == "" ||
@@ -891,6 +908,10 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 	case *api.CloneMachineResponse:
 		return printOperation(out, message.GetOperation())
 	case *api.RenameMachineResponse:
+		return printOperation(out, message.GetOperation())
+	case *api.ExportMachineResponse:
+		return printOperation(out, message.GetOperation())
+	case *api.ImportMachineResponse:
 		return printOperation(out, message.GetOperation())
 	case *api.DeleteMachineResponse:
 		return printOperation(out, message.GetOperation())

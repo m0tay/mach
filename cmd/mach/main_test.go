@@ -252,7 +252,13 @@ func TestParseMachineMutationCommands(t *testing.T) {
 	if logs, ok = parseAdminCommand(strings.Fields("vm logs dev --follow")); !ok || !logs.follow || !logs.console {
 		t.Fatalf("follow console parse: %+v, %v", logs, ok)
 	}
-	for _, invalid := range []string{"vm logs dev --previous --follow", "vm logs dev --follow --previous", "system logs --previous", "vm clone", "vm clone dev", "vm clone dev copy extra", "vm rename", "vm rename dev", "vm rename dev new extra", "vm create", "vm create debian --cpus nope", "vm create debian --vmnet-shared", "vm rm", "vm default one two"} {
+	if exported, ok := parseAdminCommand([]string{"vm", "export", "dev", "/tmp/dev.raw"}); !ok || exported.name != "dev" || exported.path != "/tmp/dev.raw" {
+		t.Fatalf("export parse: %+v, %v", exported, ok)
+	}
+	if imported, ok := parseAdminCommand([]string{"vm", "import", "/tmp/dev.raw", "restored"}); !ok || imported.name != "restored" || imported.path != "/tmp/dev.raw" {
+		t.Fatalf("import parse: %+v, %v", imported, ok)
+	}
+	for _, invalid := range []string{"vm logs dev --previous --follow", "vm logs dev --follow --previous", "system logs --previous", "vm clone", "vm clone dev", "vm clone dev copy extra", "vm rename", "vm rename dev", "vm rename dev new extra", "vm export dev relative.raw", "vm import relative.raw dev", "vm import /tmp/dev.raw", "vm create", "vm create debian --cpus nope", "vm create debian --vmnet-shared", "vm rm", "vm default one two"} {
 		if parsed, ok := parseAdminCommand(strings.Fields(invalid)); ok {
 			t.Errorf("invalid command accepted: %q => %+v", invalid, parsed)
 		}
@@ -303,6 +309,8 @@ func TestMutationResponseFormattingIsExhaustive(t *testing.T) {
 	for _, response := range []proto.Message{
 		&api.CreateMachineResponse{Operation: operation},
 		&api.CloneMachineResponse{Operation: operation},
+		&api.ExportMachineResponse{Operation: operation},
+		&api.ImportMachineResponse{Operation: operation},
 		&api.StartMachineResponse{Operation: operation},
 		&api.StopMachineResponse{Operation: operation},
 		&api.DeleteMachineResponse{Operation: operation},

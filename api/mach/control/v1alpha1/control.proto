@@ -21,6 +21,8 @@ service MachineService {
   rpc CreateMachine(CreateMachineRequest) returns (CreateMachineResponse);
   rpc CloneMachine(CloneMachineRequest) returns (CloneMachineResponse);
   rpc RenameMachine(RenameMachineRequest) returns (RenameMachineResponse);
+  rpc ExportMachine(ExportMachineRequest) returns (ExportMachineResponse);
+  rpc ImportMachine(ImportMachineRequest) returns (ImportMachineResponse);
   rpc StartMachine(StartMachineRequest) returns (StartMachineResponse);
   rpc StopMachine(StopMachineRequest) returns (StopMachineResponse);
   rpc DeleteMachine(DeleteMachineRequest) returns (DeleteMachineResponse);
@@ -158,6 +160,25 @@ message RenameMachineRequest {
 }
 
 message RenameMachineResponse {
+  Operation operation = 1;
+}
+
+message ExportMachineRequest {
+  string name = 1;
+  string destination = 2;
+}
+
+message ExportMachineResponse {
+  Operation operation = 1;
+}
+
+message ImportMachineRequest {
+  string source = 1;
+  string name = 2;
+  bool share_users = 3;
+}
+
+message ImportMachineResponse {
   Operation operation = 1;
 }
 

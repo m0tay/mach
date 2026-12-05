@@ -74,6 +74,24 @@ Clone a managed machine.
 Rename a stopped machine, keeping its ID and updating the default machine if
 it pointed at the old name. Protected infrastructure cannot be renamed.
 .TP
+.BI vm " export " machine " " absolute-raw-disk
+Copy a stopped machine disk to a new file and write resource metadata to the
+adjacent
+.B .mach-meta
+sidecar. The controller verifies the copy and never overwrites an existing
+destination.
+.TP
+.BI vm " import " absolute-raw-disk " " name " [--share-users]"
+Copy a raw arm64 disk into managed state with a new machine identity. If a
+schema-1
+.B .mach-meta
+sidecar is present, restore its distribution and resource settings. The source
+is never modified. By default the imported machine is isolated; use
+.B --share-users
+to seed the host
+.B /Users
+share.
+.TP
 .B vm logs [machine] [--console] [--previous | --follow]
 Print machine worker logs.
 With
@@ -101,7 +119,7 @@ Atomically copy standard input to a regular file in the guest.
 Write a guest regular file to standard output.
 .SH CONTAINER AND ENGINE COMMANDS
 .TP
-.B container setup
+.B container setup [--package PATH] [--verify-only]
 Verify and prepare the supported Apple container dependency.
 .TP
 .B container dns enable | disable [--force]
@@ -129,9 +147,17 @@ is given.
 Control or inspect Apple container integration. The doctor command includes
 cluster discovery and the DNS domain and default-domain checks.
 .TP
+.B docker enable | disable | start | stop | restart
+Control the explicitly imported legacy Docker compatibility backend. Stop and
+disable preserve its VM, images, volumes, and K3s data.
+.TP
+.BI docker " import " absolute-stopped-machine-directory
+Copy stopped Rust-era Docker infrastructure into Go-owned state without
+modifying the source.
+.TP
 .B docker status
-Inspect the preserved legacy Docker backend. Use the standard Docker CLI for
-workload operations.
+Inspect the preserved legacy Docker backend and its Go-owned relay. Use the
+standard Docker CLI for workload operations.
 .TP
 .B k8s status
 Inspect the preserved legacy K3s backend. Docker and K3s use separate image
