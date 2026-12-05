@@ -20,6 +20,31 @@ just install
 
 This builds the signed archive and stages it under `~/.local` (override with `MACH_PREFIX`), linking `mach` and `machctl` into `~/.local/bin`. It does not touch Homebrew, launchd, or `~/.mach`. Check `command -v mach` and `mach --version` to confirm which installation your shell uses; an earlier `PATH` entry wins. For a development build without installing, `just build` writes signed binaries to `.build/`. `just package` writes the distribution archive to `dist/`.
 
+#### Nix and nix-darwin
+
+The flake exposes `packages.aarch64-darwin.default` (signed `machd` with the virtualization entitlements, the guest agent, man pages, and completions), `overlays.default` (`pkgs.mach`), and `darwinModules.default`:
+
+```nix
+# flake inputs
+mach.url = "git+file:///path/to/mach";   # or a GitHub URL once published
+mach.inputs.nixpkgs.follows = "nixpkgs"; # nixpkgs must provide go_1_27
+
+# darwinSystem modules
+mach.darwinModules.default
+{
+  programs.mach = {
+    enable = true;
+    controller.enable = true;  # socket-activated machd launchd agent; mach needs it
+    menu.enable = false;       # AppKit menu bar worker
+    # stateDir = "/Users/me/.mach-go";                       # default ~/.mach
+    # environment.MACH_DNS_ADDRESS = "127.0.0.1:38120";      # default 127.0.0.1:5354
+    # environment.MACH_PROXY_ADDRESS = "127.0.0.1:38080";    # default 127.0.0.1:28080
+  };
+}
+```
+
+The module registers the same `com.machvm.go.controller` and `com.machvm.go.menu` agents as `machctl system install`, pointing at the Nix store, so `darwin-rebuild switch` keeps them current. Do not also run `machctl system install` or `system uninstall`. `controller.enable` is off by default: never run a Rust-era Mach daemon and this release against the same `stateDir`, and override the DNS and proxy addresses while a Rust daemon still holds them. A non-default `stateDir` is exported to shells as `MACH_HOME`. The flake's `vendorHash` must be refreshed when Go imports change; `just nix-check` prints the expected value.
+
 Mach keeps its state under `~/.mach`. Disks and Docker/K3s state from a Rust-era installation are user data and are never changed in place; import them explicitly (see `machctl docker import` and `machctl system migrate`).
 
 ### First use

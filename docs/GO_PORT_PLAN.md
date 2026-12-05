@@ -185,6 +185,7 @@ Open:
 - Performance: status, `vm ls`, and boot gates pass; transfer throughput (about 50–65% of Rust), idle controller RSS after bursts, and warm-exec host overhead (55 ms p95; a 5 ms run-loop slice reached 18 ms but needs an idle-CPU-safe design) remain open and are deferred.
 - Blocked on the user: AppKit menu interaction in an isolated account, and entitled vmnet forwarding (needs an approved signing identity).
 - Release: v0.16.0 prepared and tagged locally only (`ac3752c`, annotated tag `v0.16.0`, archive sha256 `ddccf3f4bb8406450ae093c6bdcc487406eb77dcafca7276b4a135fcedb2dce7`), installed under `~/.local` by `just install`. Not pushed or published to GitHub; the rendered Homebrew definitions point at a release URL that does not exist yet.
+- Nix: the flake package signs `machd` with the virtualization entitlements (sigtool, verified with `codesign`) in the `.mach-real` libexec layout and passes its version install check; `overlays.default` and `darwinModules.default` (`programs.mach`) are exported. A throwaway nix-darwin system built with the module produced controller and menu plists matching `machctl system install`, the state-dir activation step, and the `MACH_HOME` export. The Nix-built `machd` booted an ephemeral Debian VM (`machctl vm run --rm debian -- uname -m` → `aarch64`, 50 s) under a private state root. Not yet switched into a live nix-darwin system.
 
 ### Parallel execution
 
