@@ -109,14 +109,19 @@ fi
 `
 
 func bundledGuestAgent() ([]byte, error) {
-	executable, err := os.Executable()
+	executable, err := currentExecutable()
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(filepath.Dir(executable), "mach-agent")
+	resolved, err := filepath.EvalSymlinks(executable)
+	if err != nil {
+		return nil, fmt.Errorf("resolve machd executable %s: %w", executable, err)
+	}
+	directory := filepath.Dir(resolved)
+	path := filepath.Join(directory, "mach-agent")
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, fmt.Errorf("locate Linux arm64 guest agent beside machd: %w", err)
+		return nil, fmt.Errorf("locate Linux arm64 guest agent beside machd in %s: %w", directory, err)
 	}
 	if !info.Mode().IsRegular() || info.Size() > 32<<20 {
 		return nil, fmt.Errorf("guest agent %s must be a regular executable under 32 MiB", path)
