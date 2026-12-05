@@ -14,7 +14,7 @@
         pname = "mach";
         inherit version;
         src = self;
-        vendorHash = "sha256-9Q/I65SUY43Fik3XKDJgLv227cN7HVLbg/mZY2y0J5E=";
+        vendorHash = "sha256-9Qte44lpRN3XzBOBJlHHH/6fHTdjPq8lHAjtgIWWI6g=";
         nativeBuildInputs = [ pkgs.makeWrapper ];
         subPackages = [ "cmd/mach" ];
         ldflags = [ "-s" "-w" versionFlag ];

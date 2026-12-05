@@ -1,38 +1,38 @@
 class Mach < Formula
   desc "Supersonic Linux virtualization & container engine for Apple Silicon"
   homepage "https://github.com/m0tay/mach"
-  url "https://github.com/m0tay/mach/releases/download/v0.15.0/mach-0.15.0-aarch64-apple-darwin.tar.gz"
-  sha256 "e64d1f429a954fc5114c1dc3530ad5660c53e5d39bfc150130b55ca45e66aa09"
+  url "https://github.com/m0tay/mach/releases/download/v0.16.0/mach-0.16.0-aarch64-apple-darwin.tar.gz"
+  sha256 "ddccf3f4bb8406450ae093c6bdcc487406eb77dcafca7276b4a135fcedb2dce7"
   license "MIT"
 
   depends_on arch: :arm64
   depends_on :macos
 
   def install
-    bin.install "mach"
-    bin.install_symlink "mach" => "machctl"
-
-    # Install assets
-    (pkgshare/"assets").install Dir["assets/*"]
-
-    # Install man pages
-    man1.install "man/man1/mach.1"
-    man1.install "man/man1/machctl.1"
-
-    # Strip quarantine if present
+    # Strip quarantine before anything moves.
     system "/usr/bin/xattr", "-cr", "."
 
-    # Codesign with hypervisor and virtualization entitlements
-    system "codesign", "--force", "--entitlements", "entitlements.plist", "--sign", "-", bin/"mach"
+    # machd and mach-agent must stay together: the controller locates the
+    # guest agent beside the resolved machd executable.
+    libexec.install "machd", "mach-agent"
+    bin.install_symlink libexec/"machd" => "mach"
+    bin.install_symlink libexec/"machd" => "machctl"
 
-    bash_completion.install "completions/mach.bash"
-    zsh_completion.install "completions/_mach", "completions/_machctl"
+    (pkgshare/"assets").install Dir["assets/*"]
+    pkgshare.install "entitlements.plist"
+
+    # Sign with the Virtualization entitlements.
+    system "/usr/bin/codesign", "--force", "--entitlements", pkgshare/"entitlements.plist",
+           "--sign", "-", libexec/"machd"
+
+    man1.install "man/man1/mach.1", "man/man1/machctl.1"
+
+    bash_completion.install "completions/machctl.bash" => "machctl"
+    bash_completion.install "completions/mach.bash" => "mach"
+    zsh_completion.install "completions/_machctl"
+    zsh_completion.install "completions/_mach"
+    fish_completion.install "completions/machctl.fish"
     fish_completion.install "completions/mach.fish"
-  end
-
-  def post_install
-    # Initialize Mach environment, configs, keys, contexts safely without overwriting user data
-    system bin/"machctl", "init", "--non-interactive"
   end
 
   def caveats
@@ -40,22 +40,20 @@ class Mach < Formula
       Mach is installed for your Apple Silicon Mac.
 
       Quickstart:
-        • Open Linux shell:         mach
-        • Run Linux commands:       mach uname -a
-        • Start Docker:              machctl docker start
-        • Enable Kubernetes:         machctl k8s enable
-        • Activity dashboard:       machctl top
-        • Open files in Finder:     open ~/Mach
-        • macOS Menu bar:           mach menu
+        Open a Linux shell:            mach
+        Run Linux commands:            mach uname -a
+        List virtual machines:         machctl vm ls
+        Start Docker:                  machctl docker enable && machctl docker start
+        Menu and background controller: machctl system install
+        Resolve mach.local names:      machctl dns enable
 
-      To completely uninstall Mach and all stored data:
-        machctl uninstall --all
+      Remove the per-user controller before uninstalling:
+        machctl system uninstall
         brew uninstall mach
     EOS
   end
 
   test do
-    system "#{bin}/mach", "--version"
-    system "#{bin}/machctl", "doctor"
+    assert_match version.to_s, shell_output("#{bin}/machctl version")
   end
 end
