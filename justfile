@@ -71,6 +71,10 @@ test-go-live: test-live
 test-go-live-isolated:
     MACH_GO_ISOLATED_ONLY=1 ./tests/test_go_vm.sh
 
+# Reproduce first-boot races by starting several fresh VMs together.
+test-go-concurrent-boot-live:
+    ./tests/test_go_concurrent_boot_live.sh
+
 # Exercise SSH-to-Virtio bootstrap with a task-owned Rust-like Debian fixture.
 test-go-legacy-bootstrap:
     ./tests/test_go_legacy_bootstrap.sh
