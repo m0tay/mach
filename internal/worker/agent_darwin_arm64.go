@@ -119,11 +119,16 @@ func waitForAgent(ctx context.Context, dial virtioDial, expected string, retryId
 	var lastErr error
 	attempts := 0
 	started := time.Now()
+	// A Virtio connection can be accepted before the guest agent serves RPCs,
+	// so the first Health call may never answer. Start with a short deadline
+	// and grow it, retrying on a fresh connection, instead of waiting a fixed 3 s.
+	attemptTimeout := 300 * time.Millisecond
 	for ctx.Err() == nil {
 		file, release, err := dial(ctx)
 		if err == nil {
 			attempts++
-			attemptCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			attemptCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
+			attemptTimeout = min(attemptTimeout*2, 3*time.Second)
 			var capable bool
 			capable, err = healthRPC(attemptCtx, file, expected, pump)
 			cancel()
@@ -146,9 +151,9 @@ func finishAgentWait(err error, retryIdentityMismatch bool) bool {
 	return err == nil || (errors.Is(err, errUnexpectedAgentIdentity) && !retryIdentityMismatch)
 }
 
-func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pump func(), running func() bool) error {
+func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pump, wake func(), running func() bool) error {
 	const maxConnections = 32
-	accepted := make(chan net.Conn)
+	accepted := make(chan net.Conn, 1)
 	failures := make(chan error, 1)
 	relayCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -162,6 +167,7 @@ func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pum
 			}
 			select {
 			case accepted <- conn:
+				wake()
 			case <-relayCtx.Done():
 				conn.Close()
 				return
@@ -206,6 +212,7 @@ func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pum
 			go func() {
 				relayBytes(item.local, item.guest)
 				finished <- item
+				wake()
 			}()
 		default:
 			pump()
@@ -214,14 +221,17 @@ func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pum
 	return nil
 }
 
+// relayBuffer is the per-direction copy buffer; the default 32 KiB is small for vsock.
+const relayBuffer = 256 << 10
+
 func relayBytes(local net.Conn, guest *os.File) {
 	done := make(chan struct{}, 2)
 	go func() {
-		io.Copy(guest, local)
+		io.CopyBuffer(struct{ io.Writer }{guest}, struct{ io.Reader }{local}, make([]byte, relayBuffer))
 		done <- struct{}{}
 	}()
 	go func() {
-		io.Copy(local, guest)
+		io.CopyBuffer(struct{ io.Writer }{local}, struct{ io.Reader }{guest}, make([]byte, relayBuffer))
 		done <- struct{}{}
 	}()
 	<-done

@@ -480,7 +480,8 @@ func adminCommandTimeout(command string) time.Duration {
 	case "container start", "container stop":
 		return 90 * time.Second
 	case "vm stop", "vm restart":
-		return 30 * time.Second
+		// The worker allows 30 s for guest poweroff plus 15 s for a forced stop.
+		return 75 * time.Second
 	case "container status", "container doctor":
 		return 20 * time.Second
 	default:

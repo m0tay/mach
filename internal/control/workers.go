@@ -351,7 +351,7 @@ func (s *server) StopMachine(ctx context.Context, req *api.StopMachineRequest) (
 	}
 	select {
 	case <-ctx.Done():
-		return nil, status.FromContextError(ctx.Err()).Err()
+		return nil, status.Errorf(codes.DeadlineExceeded, "VM worker is still stopping: %v", ctx.Err())
 	case <-worker.done:
 		return &api.StopMachineResponse{Operation: &api.Operation{
 			Resource: result.GetMachine().GetName(), State: "stopped",

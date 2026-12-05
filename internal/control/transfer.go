@@ -13,7 +13,11 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-const maxGuestStreamChunk = 64 << 10
+const (
+	streamWindow        = 4 << 20
+	maxGuestStreamChunk = 64 << 10
+	transferChunk       = 256 << 10
+)
 
 func (s *server) Transfer(stream grpc.BidiStreamingServer[api.TransferRequest, api.TransferResponse]) error {
 	first, err := stream.Recv()
@@ -60,7 +64,7 @@ func (s *server) Transfer(stream grpc.BidiStreamingServer[api.TransferRequest, a
 			return err
 		}
 		data, ok := response.GetPayload().(*guest.TransferResponse_Data)
-		if !ok || start.GetUpload() || len(data.Data) > maxGuestStreamChunk {
+		if !ok || start.GetUpload() || len(data.Data) > transferChunk {
 			return status.Error(codes.Internal, "unexpected guest transfer response")
 		}
 		if err := stream.Send(&api.TransferResponse{Data: data.Data}); err != nil {
@@ -79,8 +83,8 @@ func relayUpload(source grpc.BidiStreamingServer[api.TransferRequest, api.Transf
 			return err
 		}
 		data, ok := message.GetPayload().(*api.TransferRequest_Data)
-		if !ok || len(data.Data) > maxGuestStreamChunk {
-			return status.Error(codes.InvalidArgument, "expected a file chunk of at most 64 KiB")
+		if !ok || len(data.Data) > transferChunk {
+			return status.Error(codes.InvalidArgument, "expected a file chunk of at most 256 KiB")
 		}
 		err = target.Send(&guest.TransferRequest{Payload: &guest.TransferRequest_Data{Data: data.Data}})
 		if err != nil {

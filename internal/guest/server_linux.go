@@ -19,6 +19,8 @@ import (
 const (
 	maxMessage             = 4 << 20
 	maxChunk               = 64 << 10
+	transferChunk          = 256 << 10
+	streamWindow           = 4 << 20
 	maxExec                = 32
 	seedIdentityCapability = "seed-identity-v1"
 )
@@ -48,7 +50,8 @@ func Listen(ctx context.Context, port uint32, machineID, defaultUser string) err
 func serve(ctx context.Context, listener net.Listener, machineID, defaultUser string) error {
 	server := grpc.NewServer(
 		grpc.MaxRecvMsgSize(maxMessage), grpc.MaxSendMsgSize(maxMessage),
-		grpc.MaxConcurrentStreams(maxExec), grpc.UnaryInterceptor(requireDeadline),
+		grpc.MaxConcurrentStreams(maxExec),
+		grpc.InitialWindowSize(streamWindow), grpc.InitialConnWindowSize(2*streamWindow), grpc.UnaryInterceptor(requireDeadline),
 	)
 	api.RegisterGuestServiceServer(server, &Agent{
 		machineID: machineID, defaultUser: defaultUser, started: time.Now(), executions: make(chan struct{}, maxExec),

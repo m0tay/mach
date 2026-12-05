@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +12,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+const transferChunk = 256 << 10
 
 func runVMTransfer(ctx context.Context, args []string, input io.Reader, stdout, stderr io.Writer) int {
 	if len(args) != 4 || args[2] == "" || !path.IsAbs(args[3]) {
@@ -82,16 +83,16 @@ func transferGuestFile(ctx context.Context, client api.MachineServiceClient, sta
 }
 
 func sendGuestFile(stream api.MachineService_TransferClient, input io.Reader) error {
-	buffer := make([]byte, portalChunk)
+	buffer := make([]byte, transferChunk)
 	for {
-		n, err := input.Read(buffer)
+		n, err := io.ReadFull(input, buffer)
 		if n > 0 {
-			chunk := &api.TransferRequest_Data{Data: bytes.Clone(buffer[:n])}
+			chunk := &api.TransferRequest_Data{Data: buffer[:n]}
 			if sendErr := stream.Send(&api.TransferRequest{Payload: chunk}); sendErr != nil {
 				return sendErr
 			}
 		}
-		if errors.Is(err, io.EOF) {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil
 		}
 		if err != nil {

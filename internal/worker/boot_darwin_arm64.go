@@ -71,9 +71,13 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, options bo
 		var makeString func(uintptr, string, uint32) uintptr
 		var releaseCF func(uintptr)
 		var runLoop func(uintptr, float64, bool) int32
+		var mainLoop func() uintptr
+		var wakeLoop func(uintptr)
 		purego.RegisterLibFunc(&makeString, cf, "CFStringCreateWithCString")
 		purego.RegisterLibFunc(&releaseCF, cf, "CFRelease")
 		purego.RegisterLibFunc(&runLoop, cf, "CFRunLoopRunInMode")
+		purego.RegisterLibFunc(&mainLoop, cf, "CFRunLoopGetMain")
+		purego.RegisterLibFunc(&wakeLoop, cf, "CFRunLoopWakeUp")
 		const utf8 = 0x08000100
 		mode := makeString(0, "kCFRunLoopDefaultMode", utf8)
 		if mode == 0 {
@@ -99,7 +103,14 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, options bo
 		}
 		defer release(vm, sel("release"))
 
-		pump := func() { runLoop(mode, 0.05, false) }
+		// Return as soon as a source runs, and let other goroutines interrupt
+		// the 50 ms wait so relayed connections are not delayed by the slice.
+		pump := func() { runLoop(mode, 0.05, true) }
+		// Virtio connect completions arrive through the main run loop without
+		// ending a long slice early, so dial waits use a short slice; the idle
+		// relay loop keeps the long one and is woken explicitly.
+		dialPump := func() { runLoop(mode, 0.002, true) }
+		wake := func() { wakeLoop(mainLoop()) }
 		runOperation := func(operationCtx context.Context, selector, operation string) error {
 			if err := operationCtx.Err(); err != nil {
 				return err
@@ -140,7 +151,7 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, options bo
 		var healthErr error
 		if options.expectedAgent != "" {
 			healthCtx, cancelHealth := context.WithTimeout(ctx, options.startupTimeout())
-			dial, err := newVirtioDialer(native, vm, describe, pump)
+			dial, err := newVirtioDialer(native, vm, describe, dialPump)
 			if err != nil {
 				healthErr = err
 			} else {
@@ -152,7 +163,7 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, options bo
 			}
 			cancelHealth()
 			if healthErr == nil && options.listener != nil {
-				healthErr = relayGuest(ctx, options.listener, dial, pump, func() bool { return vmState(vm, sel("state")) != 0 })
+				healthErr = relayGuest(ctx, options.listener, dial, pump, wake, func() bool { return vmState(vm, sel("state")) != 0 })
 				if vmState(vm, sel("state")) != 0 {
 					graceful, cancelGraceful := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 					request, cancelRequest := context.WithTimeout(graceful, 3*time.Second)

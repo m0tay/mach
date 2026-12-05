@@ -91,6 +91,7 @@ func connectSocket(path string) (*grpc.ClientConn, error) {
 			}
 			return conn, nil
 		}),
+		grpc.WithInitialWindowSize(streamWindow), grpc.WithInitialConnWindowSize(2*streamWindow),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxMessageSize), grpc.MaxCallSendMsgSize(maxMessageSize)))
 }
 

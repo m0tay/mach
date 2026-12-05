@@ -5,10 +5,30 @@ import argparse
 import hashlib
 import json
 import platform
+import statistics
 from pathlib import Path
 import subprocess
 
 from rust_port_baseline import ROOT, benchmark_host, invoke, timings
+
+
+GUEST_EXECS = 200
+
+
+def guest_true_ms(mach, machine, home):
+    """Median per-exec cost of /bin/true measured inside the guest, in ms."""
+    script = (
+        "n=%d; s=$(date +%%s%%N); i=0; "
+        "while [ $i -lt $n ]; do /bin/true; i=$((i+1)); done; "
+        "e=$(date +%%s%%N); echo $(( (e-s)/n ))" % GUEST_EXECS
+    )
+    # Warm once, then take several loops and keep the median to resist noise.
+    results = []
+    for _ in range(6):
+        run = invoke(mach, ["-m", machine, "sh", "-c", script], home)
+        run.check_returncode()
+        results.append(int(run.stdout.strip().splitlines()[-1]) / 1e6)
+    return statistics.median(results[1:])
 
 
 def main():
@@ -70,6 +90,11 @@ def main():
             if label in ("status", "vm_list"):
                 comparison["meets_rust_p95"] = sample["p95_ms"] <= rust_p95
                 comparison["under_25_ms"] = sample["p95_ms"] < 25
+            if label == "warm_true_end_to_end":
+                guest_ms = guest_true_ms(mach, args.machine, home)
+                comparison["guest_exec_true_ms"] = guest_ms
+                comparison["host_overhead_p95_ms"] = sample["p95_ms"] - guest_ms
+                comparison["under_50_ms"] = comparison["host_overhead_p95_ms"] < 50
             report["comparison"][label] = comparison
         json.dump(report, output, indent=2)
         output.write("\n")

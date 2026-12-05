@@ -4,7 +4,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 
 	api "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
 	"golang.org/x/sys/unix"
@@ -32,12 +34,12 @@ func (a *Agent) Transfer(stream grpc.BidiStreamingServer[api.TransferRequest, ap
 		return status.Error(codes.InvalidArgument, "transfer requires an absolute path and a valid file mode")
 	}
 	if header.GetUpload() {
-		return uploadFile(stream, header)
+		return a.uploadFile(stream, header)
 	}
 	return downloadFile(stream, header.GetPath())
 }
 
-func uploadFile(stream grpc.BidiStreamingServer[api.TransferRequest, api.TransferResponse], header *api.TransferHeader) error {
+func (a *Agent) uploadFile(stream grpc.BidiStreamingServer[api.TransferRequest, api.TransferResponse], header *api.TransferHeader) error {
 	directory := filepath.Dir(header.GetPath())
 	target, err := os.CreateTemp(directory, ".mach-transfer-*")
 	if err != nil {
@@ -54,8 +56,8 @@ func uploadFile(stream grpc.BidiStreamingServer[api.TransferRequest, api.Transfe
 			return err
 		}
 		data, ok := request.GetPayload().(*api.TransferRequest_Data)
-		if !ok || len(data.Data) > maxChunk {
-			return status.Error(codes.InvalidArgument, "expected a file chunk of at most 64 KiB")
+		if !ok || len(data.Data) > transferChunk {
+			return status.Error(codes.InvalidArgument, "expected a file chunk of at most 256 KiB")
 		}
 		if _, err := target.Write(data.Data); err != nil {
 			return transferError(err)
@@ -67,6 +69,9 @@ func uploadFile(stream grpc.BidiStreamingServer[api.TransferRequest, api.Transfe
 	}
 	if err := target.Chmod(mode); err != nil {
 		return transferError(err)
+	}
+	if err := a.chownUpload(target); err != nil {
+		return err
 	}
 	if err := target.Sync(); err != nil {
 		return transferError(err)
@@ -105,12 +110,12 @@ func downloadFile(stream grpc.BidiStreamingServer[api.TransferRequest, api.Trans
 	if !info.Mode().IsRegular() {
 		return status.Error(codes.InvalidArgument, "transfer source must be a regular file")
 	}
-	buffer := make([]byte, maxChunk)
+	buffer := make([]byte, transferChunk)
 	for {
 		n, err := file.Read(buffer)
 		if n > 0 {
-			chunk := append([]byte(nil), buffer[:n]...)
-			if sendErr := stream.Send(&api.TransferResponse{Payload: &api.TransferResponse_Data{Data: chunk}}); sendErr != nil {
+			// Send serializes the message before returning, so the buffer is reusable.
+			if sendErr := stream.Send(&api.TransferResponse{Payload: &api.TransferResponse_Data{Data: buffer[:n]}}); sendErr != nil {
 				return sendErr
 			}
 		}
@@ -121,6 +126,27 @@ func downloadFile(stream grpc.BidiStreamingServer[api.TransferRequest, api.Trans
 			return transferError(err)
 		}
 	}
+}
+
+// chownUpload hands the file to the portal user when the agent runs as root,
+// so that guest commands can read what was just uploaded.
+func (a *Agent) chownUpload(file *os.File) error {
+	if a.defaultUser == "" || os.Geteuid() != 0 {
+		return nil
+	}
+	identity, err := user.Lookup(a.defaultUser)
+	if err != nil {
+		return status.Errorf(codes.NotFound, "guest user %q: %v", a.defaultUser, err)
+	}
+	uid, uidErr := strconv.Atoi(identity.Uid)
+	gid, gidErr := strconv.Atoi(identity.Gid)
+	if uidErr != nil || gidErr != nil {
+		return status.Errorf(codes.FailedPrecondition, "guest user %q has a non-numeric id", a.defaultUser)
+	}
+	if err := file.Chown(uid, gid); err != nil {
+		return transferError(err)
+	}
+	return nil
 }
 
 func transferError(err error) error {

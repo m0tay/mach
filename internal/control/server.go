@@ -67,6 +67,7 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 		return err
 	}
 	defer listener.Close()
+	tuneMemory(ctx)
 	nativeWorkers := runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
 	if nativeWorkers {
 		if err := recoverEphemeralScratch(root); err != nil {
@@ -75,7 +76,8 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	}
 
 	rpc := grpc.NewServer(grpc.MaxRecvMsgSize(maxMessageSize), grpc.MaxSendMsgSize(maxMessageSize),
-		grpc.UnaryInterceptor(requireDeadline))
+		grpc.UnaryInterceptor(requireDeadline),
+		grpc.InitialWindowSize(streamWindow), grpc.InitialConnWindowSize(2*streamWindow))
 	s := &server{
 		root: root, startedAt: timestamppb.Now(), nativeWorkers: nativeWorkers,
 		fixtureWorkers: fixtureWorkers, ephemeral: make(chan struct{}, 8), dnsAddress: DNSAddress(),
