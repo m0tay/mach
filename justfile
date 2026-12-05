@@ -63,6 +63,10 @@ test-go-legacy-bootstrap:
 test-go-resolver-live:
     ./tests/test_go_resolver_live.sh
 
+# Install the rendered Go formula keg-only in a throwaway tap and exercise it.
+test-go-package-install:
+    ./tests/test_go_package_install_live.sh
+
 # Verify Go migration and rollback on a cloned Rust VM disk.
 test-go-migration machine-directory:
     ./tests/test_go_migration.sh "$1"
