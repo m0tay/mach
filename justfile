@@ -30,6 +30,7 @@ go-check:
     nix develop --command buf generate
     nix develop --command go test ./...
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_go_release_archive.py
+    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_homebrew_go.py
     ./scripts/test_stage_go_install.sh
     git diff --exit-code -- internal/gen
 
@@ -68,6 +69,10 @@ test-go-migration machine-directory:
 # Build, sign, install, and package Mach locally.
 install:
     ./install.sh
+
+# Go release: rewrites Formula/Casks definitions; for the release workflow only.
+release-go:
+    ./install.sh --go
 
 # Package a release candidate using the signed install pipeline.
 package: install
