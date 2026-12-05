@@ -135,6 +135,12 @@ pass "config get/set/list and missing-resource exit code"
 # --- VM lifecycle -----------------------------------------------------------
 host_user=$(id -un)
 "$ctl" vm create debian --name "$machine"
+"$ctl" vm start "$machine" >/dev/null
+# vm start returns once the worker is launched; wait for the guest agent.
+for ((attempt = 0; attempt < 240; attempt++)); do
+    "$scratch/mach" -m "$machine" true 2>/dev/null && break
+    sleep 1
+done
 "$ctl" vm ls --json >"$scratch/ls.json"
 [[ $(json_field "$scratch/ls.json" '[m["state"] for m in d["machines"] if m["name"]=="'"$machine"'"]') == "['running']" ]] || fail "created VM not running in vm ls --json"
 "$ctl" vm ls | grep -Fq "$machine" || fail "vm ls lacks $machine"
@@ -143,7 +149,7 @@ python3 - "$scratch/inspect.json" "$machine" <<'PY' || fail "vm inspect --json s
 import ipaddress, json, sys
 m = json.load(open(sys.argv[1]))["machine"]
 assert m["name"] == sys.argv[2] and m["distro"] == "debian" and m["state"] == "running", m
-assert m["system"] is False and m["architecture"] and m["cpus"] > 0 and m["memory_mib"] > 0 and m["disk_gib"] > 0, m
+assert m["system"] is False and m["architecture"] and m["cpus"] > 0 and int(m["memory_mib"]) > 0 and int(m["disk_gib"]) > 0, m
 ipaddress.IPv4Address(m["ip_address"])
 PY
 [[ $(json_field "$scratch/inspect.json" 'd["machine"]["default_machine"]') == True ]] || fail "first VM is not the default"
