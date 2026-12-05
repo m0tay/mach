@@ -33,6 +33,8 @@ type Snapshot struct {
 	Diagnostic string
 	Clusters   []Cluster
 	DNSDomains []string
+	// DefaultDNSDomain is the [dns] domain from `system property list`.
+	DefaultDNSDomain string
 }
 
 type Cluster struct {
@@ -167,7 +169,28 @@ func inspectEngine(ctx context.Context, run func(context.Context, ...string) ([]
 		}
 		slices.Sort(snapshot.DNSDomains)
 		if !slices.Contains(snapshot.DNSDomains, dnsDomain) {
-			snapshot.Diagnostic = fmt.Sprintf("Apple container DNS domain %s is not configured", dnsDomain)
+			snapshot.Diagnostic = fmt.Sprintf("Apple container DNS domain %s is not configured; run machctl container dns enable", dnsDomain)
+		} else {
+			output, err = run(ctx, "system", "property", "list", "--format", "json")
+			if err != nil {
+				return Snapshot{}, err
+			}
+			var properties struct {
+				DNS struct {
+					Domain string `json:"domain"`
+				} `json:"dns"`
+			}
+			if err := json.Unmarshal(output, &properties); err != nil {
+				return Snapshot{}, fmt.Errorf("decode Apple container properties: %w", err)
+			}
+			snapshot.DefaultDNSDomain = properties.DNS.Domain
+			switch snapshot.DefaultDNSDomain {
+			case dnsDomain:
+			case "":
+				snapshot.Diagnostic = fmt.Sprintf("Apple container DNS domain %s exists but is not the default domain, so container names do not resolve on the host; run machctl container dns enable", dnsDomain)
+			default:
+				snapshot.Diagnostic = fmt.Sprintf("Apple container DNS domain %s exists but the default domain is %s, so container names do not resolve on the host; run machctl container dns enable --force", dnsDomain, snapshot.DefaultDNSDomain)
+			}
 		}
 	}
 	return snapshot, nil

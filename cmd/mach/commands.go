@@ -23,6 +23,7 @@ var publicAdminCommands = []adminCommandMetadata{
 	{group: "system", verb: "uninstall", usage: "system uninstall"},
 	{group: "system", verb: "migrate", usage: "system migrate [--rollback]", controller: true},
 	{group: "container", verb: "setup", usage: "container setup"},
+	{group: "container", verb: "dns", usage: "container dns enable|disable [--force]"},
 	{group: "container", verb: "start", usage: "container start", controller: true},
 	{group: "container", verb: "stop", usage: "container stop", controller: true},
 	{group: "container", verb: "status", usage: "container status", controller: true},

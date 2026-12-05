@@ -39,6 +39,8 @@ func TestInspectPinnedEngine(t *testing.T) {
 					return []byte(`[{"id":"prod","status":{"state":"running","nodes":[]}},{"id":"dev","status":{"state":"degraded","nodes":[]}}]`), nil
 				case tc.clusters && slices.Equal(args, []string{"system", "dns", "list", "--format", "json"}):
 					return []byte(`["internal.example","container.mach.local"]`), nil
+				case tc.clusters && slices.Equal(args, []string{"system", "property", "list", "--format", "json"}):
+					return []byte(`{"build":{"cpus":2},"dns":{"domain":"container.mach.local"}}`), nil
 				default:
 					t.Fatalf("unexpected engine command: %v", args)
 					return nil, nil
@@ -81,7 +83,7 @@ func TestInspectReportsMissingDNSDomainWithoutConfiguringIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.Diagnostic != "Apple container DNS domain container.mach.local is not configured" {
+	if snapshot.Diagnostic != "Apple container DNS domain container.mach.local is not configured; run machctl container dns enable" {
 		t.Fatalf("diagnostic = %q", snapshot.Diagnostic)
 	}
 	for _, call := range calls {
@@ -158,5 +160,33 @@ func TestSetRunningWaitsForRequestedState(t *testing.T) {
 				t.Fatalf("snapshot=%+v command=%v err=%v", snapshot, command, err)
 			}
 		})
+	}
+}
+
+func TestInspectDiagnosesDomainThatIsNotTheDefault(t *testing.T) {
+	for _, tc := range []struct{ properties, want string }{
+		{`{"dns":{}}`, "Apple container DNS domain container.mach.local exists but is not the default domain, so container names do not resolve on the host; run machctl container dns enable"},
+		{`{"dns":{"domain":"corp.example"}}`, "Apple container DNS domain container.mach.local exists but the default domain is corp.example, so container names do not resolve on the host; run machctl container dns enable --force"},
+		{`{"dns":{"domain":"container.mach.local"}}`, ""},
+	} {
+		snapshot, err := inspectEngine(t.Context(), func(_ context.Context, args ...string) ([]byte, error) {
+			switch {
+			case slices.Equal(args, []string{"system", "version", "--format", "json"}):
+				return []byte(`[{"appName":"container","version":"1.7.1"}]`), nil
+			case slices.Equal(args, []string{"system", "status", "--format", "json"}):
+				return []byte(`{"status":"running"}`), nil
+			case slices.Equal(args, []string{"cluster", "list", "--format", "json"}):
+				return []byte(`[]`), nil
+			case slices.Equal(args, []string{"system", "dns", "list", "--format", "json"}):
+				return []byte(`["container.mach.local"]`), nil
+			case slices.Equal(args, []string{"system", "property", "list", "--format", "json"}):
+				return []byte(tc.properties), nil
+			}
+			t.Fatalf("unexpected engine command: %v", args)
+			return nil, nil
+		}, true)
+		if err != nil || snapshot.Diagnostic != tc.want {
+			t.Fatalf("properties %s: diagnostic %q, %v", tc.properties, snapshot.Diagnostic, err)
+		}
 	}
 }

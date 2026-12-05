@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/m0tay/mach/internal/applecontainer"
 )
@@ -31,6 +32,45 @@ func runContainerSetup(ctx context.Context, args []string, stdout, stderr io.Wri
 		if errors.Is(err, applecontainer.ErrUnavailable) {
 			return exitUnavailable
 		}
+		return exitFailure
+	}
+	return 0
+}
+
+func runContainerDNS(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("machctl container dns", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	force := flags.Bool("force", false, "replace or remove a different default DNS domain")
+	if len(args) == 0 || (args[0] != "enable" && args[0] != "disable") {
+		fmt.Fprintln(stderr, "Usage: machctl container dns enable|disable [--force]")
+		return exitUsage
+	}
+	if err := flags.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return exitUsage
+	}
+	if flags.NArg() != 0 {
+		flags.Usage()
+		return exitUsage
+	}
+	path, err := applecontainer.ConfigPath()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitFailure
+	}
+	run, printed := hostRunner()
+	err = applecontainer.ConfigureDNS(ctx, args[0] == "enable", *force, path, applecontainer.Runner(run), stdout)
+	if len(*printed) > 0 {
+		fmt.Fprintf(stderr, "Apple DNS domain not changed (no terminal for sudo). Run:\n  %s\n", strings.Join(*printed, " && \\\n  "))
+	}
+	switch {
+	case errors.Is(err, applecontainer.ErrUnavailable):
+		fmt.Fprintln(stderr, err)
+		return exitUnavailable
+	case err != nil:
+		fmt.Fprintln(stderr, err)
 		return exitFailure
 	}
 	return 0

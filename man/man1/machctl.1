@@ -104,9 +104,28 @@ Write a guest regular file to standard output.
 .B container setup
 Verify and prepare the supported Apple container dependency.
 .TP
+.B container dns enable | disable [--force]
+Make Apple containers resolve as
+.IB name .container.mach.local
+on the host. Enable sets the top-level
+.B [dns] domain
+key in
+.I ~/.config/container/config.toml
+to container.mach.local, preserving every other key and comment, and creates
+the Apple DNS domain with
+.B sudo container system dns create
+when standard input is a terminal; otherwise it prints the exact commands.
+Disable removes the key and the domain
+.RB ( "sudo container system dns delete" ).
+A running Apple container service is restarted so it reads the new default;
+a stopped service stays stopped. A different existing default domain is
+refused unless
+.B --force
+is given.
+.TP
 .B container start | stop | status | doctor
 Control or inspect Apple container integration. The doctor command includes
-cluster discovery in its checks.
+cluster discovery and the DNS domain and default-domain checks.
 .TP
 .B docker status
 Inspect the preserved legacy Docker backend. Use the standard Docker CLI for

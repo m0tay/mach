@@ -331,6 +331,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 		return 0
 	}
+	if len(args) >= 2 && args[0] == "container" && args[1] == "dns" {
+		return runContainerDNS(ctx, args[2:], stdout, stderr)
+	}
 	if len(args) >= 2 && args[0] == "container" && args[1] == "setup" {
 		return runContainerSetup(ctx, args[2:], stdout, stderr)
 	}
@@ -673,22 +676,28 @@ func sudoRunner(ctx context.Context, argv []string, stdin []byte) error {
 	return command.Run()
 }
 
+// hostRunner returns the sudo runner when stdin is a terminal. Otherwise it
+// returns a runner that records the commands it would have run, formatted for
+// pasting into a shell, in the returned slice.
+func hostRunner() (machdns.Runner, *[]string) {
+	printed := new([]string)
+	if stdinIsTerminal() {
+		return resolverRunner, printed
+	}
+	return func(_ context.Context, argv []string, stdin []byte) error {
+		line := shellJoin(argv)
+		if stdin != nil {
+			line = "printf '" + strings.ReplaceAll(string(stdin), "\n", "\\n") + "' | " + line + " >/dev/null"
+		}
+		*printed = append(*printed, line)
+		return nil
+	}, printed
+}
+
 // syncResolver applies the host resolver file after a DNS policy change.
 // Without a terminal it prints the commands instead of prompting for sudo.
 func syncResolver(ctx context.Context, enable bool, stderr io.Writer) int {
-	run := resolverRunner
-	interactive := stdinIsTerminal()
-	var printed []string
-	if !interactive {
-		run = func(_ context.Context, argv []string, stdin []byte) error {
-			line := shellJoin(argv)
-			if stdin != nil {
-				line = "printf '" + strings.ReplaceAll(string(stdin), "\n", "\\n") + "' | " + line + " >/dev/null"
-			}
-			printed = append(printed, line)
-			return nil
-		}
-	}
+	run, printed := hostRunner()
 	var err error
 	if enable {
 		err = machdns.InstallResolver(ctx, resolverPath, control.DNSAddress(), run)
@@ -702,8 +711,8 @@ func syncResolver(ctx context.Context, enable bool, stderr io.Writer) int {
 	case err != nil:
 		fmt.Fprintf(stderr, "host resolver: %v\n", err)
 		return exitFailure
-	case len(printed) > 0:
-		fmt.Fprintf(stderr, "Host resolver not changed (no terminal for sudo). Run:\n  %s\n", strings.Join(printed, " && \\\n  "))
+	case len(*printed) > 0:
+		fmt.Fprintf(stderr, "Host resolver not changed (no terminal for sudo). Run:\n  %s\n", strings.Join(*printed, " && \\\n  "))
 	}
 	return 0
 }
