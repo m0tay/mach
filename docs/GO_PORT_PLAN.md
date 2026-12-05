@@ -159,7 +159,7 @@ Forwarding and the proxy passed live on Apple Silicon on 2026-12-04 against a co
 
 The remaining cutover gates are product integration rather than the Debian VM foundation:
 
-- switch the installer and Homebrew definitions to the validated Go archive layout without disturbing the Rust fallback during development;
+- at release, run `just release-go` to package the Go archive and render the Go Homebrew definitions (built and tested against a real signed archive on 2026-12-05; `just install` stays the Rust path until then);
 - complete Apple container DNS/cluster live validation;
 - validate AppKit refresh/actions in an isolated account;
 - run entitled vmnet forwarding and package-install live suites;
