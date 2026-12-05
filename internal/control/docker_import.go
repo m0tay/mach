@@ -29,6 +29,10 @@ const dockerImportProvenanceFile = "docker-import-provenance.json"
 
 var createDockerImportSeed = createAgentSeed
 
+var cloneOpenFile = func(source *os.File, target string) error {
+	return unix.Fclonefileat(int(source.Fd()), unix.AT_FDCWD, target, 0)
+}
+
 type dockerImportProvenance struct {
 	Schema                 int    `json:"schema"`
 	SourceCanonicalPath    string `json:"source_canonical_path"`
@@ -393,40 +397,151 @@ func sameFileIdentity(first, second importFileIdentity) bool {
 }
 
 func copyOpenFile(ctx context.Context, source *os.File, target string) (string, error) {
-	if _, err := source.Seek(0, io.SeekStart); err != nil {
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if _, err := os.Lstat(target); err == nil {
+		return "", os.ErrExist
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if err := cloneOpenFile(source, target); err == nil {
+		digest, digestErr := digestFile(ctx, target)
+		if digestErr != nil {
+			_ = os.Remove(target)
+		}
+		return digest, digestErr
+	} else if !errors.Is(err, unix.EXDEV) && !errors.Is(err, unix.ENOTSUP) && !errors.Is(err, unix.EOPNOTSUPP) {
+		return "", err
+	}
+
 	destination, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
 	}
-	hash := sha256.New()
-	buffer := make([]byte, 1<<20)
-	for {
-		if err := ctx.Err(); err != nil {
-			destination.Close()
-			return "", err
+	complete := false
+	defer func() {
+		if !complete {
+			_ = destination.Close()
+			_ = os.Remove(target)
 		}
-		n, readErr := source.Read(buffer)
-		if n > 0 {
-			if _, err := destination.Write(buffer[:n]); err != nil {
-				destination.Close()
-				return "", err
-			}
-			_, _ = hash.Write(buffer[:n])
-		}
-		if errors.Is(readErr, io.EOF) {
-			break
-		}
-		if readErr != nil {
-			destination.Close()
-			return "", readErr
-		}
+	}()
+
+	digest, err := sparseCopyOpenFile(ctx, source, destination)
+	if err != nil {
+		return "", err
 	}
 	if err := errors.Join(destination.Sync(), destination.Close()); err != nil {
 		return "", err
 	}
+	complete = true
+	return digest, nil
+}
+
+func sparseCopyOpenFile(ctx context.Context, source, destination *os.File) (string, error) {
+	info, err := source.Stat()
+	if err != nil {
+		return "", err
+	}
+	if info.Size() < 0 {
+		return "", errors.New("source file has a negative size")
+	}
+	hash := sha256.New()
+	buffer := make([]byte, 1<<20)
+	zeroes := make([]byte, 1<<20)
+	offset := int64(0)
+	for offset < info.Size() {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		data, err := unix.Seek(int(source.Fd()), offset, unix.SEEK_DATA)
+		if errors.Is(err, unix.ENXIO) {
+			if err := hashZeroRange(ctx, hash, info.Size()-offset, zeroes); err != nil {
+				return "", err
+			}
+			offset = info.Size()
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if data < offset || data > info.Size() {
+			return "", errors.New("source file returned an invalid data range")
+		}
+		if data > offset {
+			if err := hashZeroRange(ctx, hash, data-offset, zeroes); err != nil {
+				return "", err
+			}
+		}
+		hole, err := unix.Seek(int(source.Fd()), data, unix.SEEK_HOLE)
+		if err != nil {
+			return "", err
+		}
+		if hole <= data || hole > info.Size() {
+			return "", errors.New("source file returned an invalid hole range")
+		}
+		if err := copyDataRange(ctx, source, destination, data, hole, hash, buffer); err != nil {
+			return "", err
+		}
+		offset = hole
+	}
+	if err := unix.Ftruncate(int(destination.Fd()), info.Size()); err != nil {
+		return "", err
+	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func hashZeroRange(ctx context.Context, hash io.Writer, length int64, zeroes []byte) error {
+	for length > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n := int64(len(zeroes))
+		if n > length {
+			n = length
+		}
+		if _, err := hash.Write(zeroes[:n]); err != nil {
+			return err
+		}
+		length -= n
+	}
+	return nil
+}
+
+func copyDataRange(ctx context.Context, source, destination *os.File, start, end int64, hash io.Writer, buffer []byte) error {
+	for offset := start; offset < end; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n := end - offset
+		if n > int64(len(buffer)) {
+			n = int64(len(buffer))
+		}
+		read, err := source.ReadAt(buffer[:n], offset)
+		if read > 0 {
+			written, writeErr := destination.WriteAt(buffer[:read], offset)
+			if writeErr != nil {
+				return writeErr
+			}
+			if written != read {
+				return io.ErrShortWrite
+			}
+			if _, err := hash.Write(buffer[:read]); err != nil {
+				return err
+			}
+			offset += int64(read)
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) && offset == end {
+				return nil
+			}
+			return err
+		}
+		if read != int(n) {
+			return io.ErrUnexpectedEOF
+		}
+	}
+	return nil
 }
 
 func ensureDockerImportStopped(source *dockerImportSource, machine legacy.Machine) error {

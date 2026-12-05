@@ -3,16 +3,139 @@ package control
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/sys/unix"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+func TestCopyOpenFileCloneDigest(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "source.raw")
+	if err := os.WriteFile(sourcePath, []byte("clone me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	target := filepath.Join(t.TempDir(), "target.raw")
+	digest, err := copyOpenFile(t.Context(), source, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := sha256.Sum256([]byte("clone me"))
+	if digest != hex.EncodeToString(want[:]) {
+		t.Fatalf("digest = %q, want %x", digest, want)
+	}
+	if got, err := os.ReadFile(target); err != nil || !bytes.Equal(got, []byte("clone me")) {
+		t.Fatalf("cloned data = %q, error %v", got, err)
+	}
+}
+
+func TestCopyOpenFileSparseFallback(t *testing.T) {
+	previousClone := cloneOpenFile
+	cloneOpenFile = func(*os.File, string) error { return unix.ENOTSUP }
+	t.Cleanup(func() { cloneOpenFile = previousClone })
+
+	sourcePath := filepath.Join(t.TempDir(), "source.raw")
+	sourceFile, err := os.OpenFile(sourcePath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const size = int64(64 << 20)
+	if err := sourceFile.Truncate(size); err != nil {
+		sourceFile.Close()
+		t.Fatal(err)
+	}
+	for offset, data := range map[int64][]byte{0: []byte("begin"), 32 << 20: []byte("middle")} {
+		if _, err := sourceFile.WriteAt(data, offset); err != nil {
+			sourceFile.Close()
+			t.Fatal(err)
+		}
+	}
+	if err := sourceFile.Sync(); err != nil {
+		sourceFile.Close()
+		t.Fatal(err)
+	}
+	naive := sha256.New()
+	if _, err := sourceFile.Seek(0, 0); err != nil {
+		sourceFile.Close()
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(naive, sourceFile); err != nil {
+		sourceFile.Close()
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "target.raw")
+	digest, err := copyOpenFile(t.Context(), sourceFile, target)
+	sourceFile.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digest != hex.EncodeToString(naive.Sum(nil)) {
+		t.Fatalf("digest = %q, want %x", digest, naive.Sum(nil))
+	}
+	sourceBytes, err := os.ReadFile(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetBytes, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(targetBytes, sourceBytes) {
+		t.Fatal("sparse copy differs from source")
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || uint64(stat.Blocks)*512 >= uint64(info.Size())/2 {
+		t.Fatalf("sparse copy allocated too much: stat=%#v size=%d", stat, info.Size())
+	}
+}
+
+func TestCopyOpenFileCancellationCleansTarget(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "source.raw")
+	if err := os.WriteFile(sourcePath, []byte("cancel me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	previousClone := cloneOpenFile
+	cloneOpenFile = func(_ *os.File, target string) error {
+		if err := os.WriteFile(target, []byte("partial"), 0o600); err != nil {
+			return err
+		}
+		cancel()
+		return nil
+	}
+	t.Cleanup(func() { cloneOpenFile = previousClone })
+	target := filepath.Join(t.TempDir(), "target.raw")
+	if _, err := copyOpenFile(ctx, source, target); !errors.Is(err, context.Canceled) {
+		t.Fatalf("copy error = %v, want cancellation", err)
+	}
+	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("canceled copy target = %v, want absent", err)
+	}
+}
 
 func TestExportImportMachineDiskRoundTrip(t *testing.T) {
 	sourceRoot := t.TempDir()
