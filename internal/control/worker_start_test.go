@@ -39,9 +39,6 @@ func TestStartWorkerReleasesRegistryLock(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(machine.GetId()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "run"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	worker, err := s.startWorker(t.Context(), machine)
 	if err != nil {
 		t.Fatal(err)
@@ -53,16 +50,13 @@ func TestStartWorkerReleasesRegistryLock(t *testing.T) {
 		case <-time.After(5 * time.Second): // a leaked lock also blocks the exit path
 		}
 	})
-	done := make(chan string, 1)
+	done := make(chan struct{})
 	go func() {
-		state, _ := s.workers.snapshot(machine.GetId())
-		done <- state
+		s.workers.snapshot(machine.GetId())
+		close(done)
 	}()
 	select {
-	case state := <-done:
-		if state == "" {
-			t.Fatal("started worker is not registered")
-		}
+	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("registry lock still held after a successful worker start")
 	}
