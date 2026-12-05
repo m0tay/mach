@@ -128,3 +128,33 @@ func TestConfigureDNSEnableAndDisable(t *testing.T) {
 		t.Fatalf("calls=%v sudo=%v", calls, sudo)
 	}
 }
+
+func TestConfigureDNSPrintedCommandUpdatesConfigWithoutRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".config", "container", "config.toml")
+	var calls []string
+	inspect := func(context.Context) (Snapshot, error) {
+		return Snapshot{Compatible: true, State: "running"}, nil
+	}
+	run := func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		if args[0] == "system" && args[1] == "dns" {
+			return []byte(`[]`), nil
+		}
+		return nil, nil
+	}
+	runner := func(context.Context, []string, []byte) error { return ErrPrinted }
+	var out strings.Builder
+
+	if err := configureDNS(t.Context(), true, false, path, "/bin/container", inspect, run, runner, func(context.Context, time.Duration) error { return nil }, &out); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "[dns]\ndomain = \"container.mach.local\"\n" {
+		t.Fatalf("config = %q, %v", data, err)
+	}
+	if strings.Contains(strings.Join(calls, "|"), "system stop") || strings.Contains(strings.Join(calls, "|"), "system start") {
+		t.Fatalf("printed command restarted running service: %v", calls)
+	}
+	if got, want := out.String(), "Apple container DNS configuration updated for container.mach.local; run the printed command, then restart the service (/bin/container system stop && /bin/container system start)\n"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}

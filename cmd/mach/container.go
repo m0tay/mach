@@ -61,7 +61,19 @@ func runContainerDNS(ctx context.Context, args []string, stdout, stderr io.Write
 		return exitFailure
 	}
 	run, printed := hostRunner()
-	err = applecontainer.ConfigureDNS(ctx, args[0] == "enable", *force, path, applecontainer.Runner(run), stdout)
+	// Tell ConfigureDNS when a command was only printed, so it neither
+	// restarts the service nor claims the domain changed.
+	sudo := func(ctx context.Context, argv []string, stdin []byte) error {
+		before := len(*printed)
+		if err := run(ctx, argv, stdin); err != nil {
+			return err
+		}
+		if len(*printed) > before {
+			return applecontainer.ErrPrinted
+		}
+		return nil
+	}
+	err = applecontainer.ConfigureDNS(ctx, args[0] == "enable", *force, path, sudo, stdout)
 	if len(*printed) > 0 {
 		fmt.Fprintf(stderr, "Apple DNS domain not changed (no terminal for sudo). Run:\n  %s\n", strings.Join(*printed, " && \\\n  "))
 	}

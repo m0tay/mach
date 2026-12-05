@@ -18,6 +18,9 @@ import (
 // Runner runs argv with stdin. The CLI supplies one that execs /usr/bin/sudo.
 type Runner func(ctx context.Context, argv []string, stdin []byte) error
 
+// ErrPrinted means the command was recorded for the user instead of run.
+var ErrPrinted = errors.New("command printed instead of run")
+
 // ConfigPath is Apple container's per-user configuration file.
 func ConfigPath() (string, error) {
 	home, err := os.UserHomeDir()
@@ -30,7 +33,7 @@ func ConfigPath() (string, error) {
 // ConfigureDNS makes Mach's container domain resolve on the host (enable) or
 // removes that setup (disable). It edits only the [dns] domain key in
 // configPath, creates or deletes the Apple DNS domain through sudo, and
-// restarts the Apple service only if it was running.
+// restarts the Apple service only if it was running and the domain command ran.
 func ConfigureDNS(ctx context.Context, enable, force bool, configPath string, sudo Runner, out io.Writer) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		return ErrUnavailable
@@ -90,12 +93,15 @@ func configureDNS(ctx context.Context, enable, force bool, configPath, executabl
 	if enable {
 		verb = "create"
 	}
+	pending := false
 	if (enable && !listed) || (!enable && (listed || !wasRunning)) {
-		if err := sudo(ctx, []string{"/usr/bin/sudo", executable, "system", "dns", verb, dnsDomain}, nil); err != nil {
+		if err := sudo(ctx, []string{"/usr/bin/sudo", executable, "system", "dns", verb, dnsDomain}, nil); err != nil && !errors.Is(err, ErrPrinted) {
 			return fmt.Errorf("container system dns %s %s: %w", verb, dnsDomain, err)
+		} else if err != nil {
+			pending = true
 		}
 	}
-	if changed && wasRunning {
+	if changed && wasRunning && !pending {
 		if _, err := setRunning(ctx, false, inspect, run, wait); err != nil {
 			return err
 		}
@@ -106,6 +112,16 @@ func configureDNS(ctx context.Context, enable, force bool, configPath, executabl
 	state := "disabled"
 	if enable {
 		state = "enabled"
+	}
+	if pending {
+		if changed && wasRunning {
+			_, err = fmt.Fprintf(out, "Apple container DNS configuration updated for %s; run the printed command, then restart the service (%s system stop && %s system start)\n", dnsDomain, executable, executable)
+		} else if changed {
+			_, err = fmt.Fprintf(out, "Apple container DNS configuration updated for %s; run the printed command to finish\n", dnsDomain)
+		} else {
+			_, err = fmt.Fprintf(out, "Apple container DNS domain operation pending for %s; run the printed command to finish\n", dnsDomain)
+		}
+		return err
 	}
 	_, err = fmt.Fprintf(out, "Apple container DNS %s for %s\n", state, dnsDomain)
 	return err

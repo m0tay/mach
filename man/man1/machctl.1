@@ -117,9 +117,11 @@ the Apple DNS domain with
 when standard input is a terminal; otherwise it prints the exact commands.
 Disable removes the key and the domain
 .RB ( "sudo container system dns delete" ).
-A running Apple container service is restarted so it reads the new default;
-a stopped service stays stopped. A different existing default domain is
-refused unless
+A non-terminal invocation updates the configuration, reports that the domain
+operation is pending, and leaves a running service unchanged; run the printed
+sudo command, then restart the service. Otherwise, a running Apple container
+service is restarted so it reads the new default; a stopped service stays
+stopped. A different existing default domain is refused unless
 .B --force
 is given.
 .TP
