@@ -6,7 +6,7 @@
 
 Mach is written in Go and uses Apple's Virtualization.framework through purego Objective-C bindings. It provides a transparent Linux command portal (`mach`), an administration tool (`machctl`), and optional Docker and Kubernetes services. Low overhead and interface parity with OrbStack are project goals; no reproducible performance comparison is published here.
 
-v0.16.0 is the Go cutover and is still in progress. The remaining acceptance gates are tracked in [docs/GO_PORT_PLAN.md](docs/GO_PORT_PLAN.md); a source checkout is not a published release. The previous Rust implementation (v0.15.0) is no longer in this tree; its source is available from git history and the `v0.15.0` tag.
+v0.16.0 is the Go cutover. Its acceptance gates and remaining open items are recorded in [docs/GO_PORT_PLAN.md](docs/GO_PORT_PLAN.md); it is built and tagged locally and not yet published, so install it from source. Optional vmnet networks need an Apple-approved signing identity; default NAT networking does not. The previous Rust implementation (v0.15.0) is no longer in this tree; its source is available from git history and the `v0.15.0` tag.
 
 ### Installation
 
