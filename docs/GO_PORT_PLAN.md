@@ -177,10 +177,10 @@ Progress on 2026-12-05. The Rust implementation is gone from the tree (`v0.15.0`
 - `tests/test_go_lease_recovery_live.sh`: three controller `SIGKILL` cycles, each overlapping a still-running orphaned worker, restarted the same VM with exactly one worker.
 - `tests/test_cli_primitives.sh` (rewritten for the Go contract): help/version/usage exit codes, portal pass-through, exact guest exit codes, upload/download with portal-user ownership, auto-start, restart persistence, clone, and the new `machctl vm rename`.
 - `just test-live` (Debian, Ubuntu, clone, crash recovery, disposable VMs) passed with the day's runtime changes, which also added guest console capture (`machctl vm logs NAME --console`).
+- `just test-go-apple-container-live`: `machctl container dns enable` set Apple's `[dns] domain`, created `container.mach.local` through sudo and restarted the service. `NAME.container.mach.local` resolved through the system resolver, and the suite restored `config.toml` and the domain list. The opt-in cluster path was not run.
 
 Open:
 
-- Apple container names: `container.mach.local` creation and doctor diagnosis passed live, but `NAME.container.mach.local` did not resolve because Apple 1.7.1 also needs `[dns] domain` in `~/.config/container/config.toml`; Mach-managed setup for that key is in progress.
 - An intermittent first-boot hang (empty console, so before cloud-init; the guest agent never listens) was seen only while several VMs booted concurrently; 21 sequential fresh boots on old and new builds were clean. It needs a deliberate concurrent-boot reproduction.
 - Performance: status, `vm ls`, and boot gates pass; transfer throughput (about 50–65% of Rust), idle controller RSS after bursts, and warm-exec host overhead (55 ms p95; a 5 ms run-loop slice reached 18 ms but needs an idle-CPU-safe design) remain open and are deferred.
 - Blocked on the user: AppKit menu interaction in an isolated account, and entitled vmnet forwarding (needs an approved signing identity).
