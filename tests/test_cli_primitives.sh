@@ -1,281 +1,216 @@
 #!/usr/bin/env bash
-# End-to-end integration test suite for Mach CLI primitives
+# Live check of the Go CLI contract: mach (transparent portal) and machctl
+# (administration) against a private foreground controller, one Debian VM and
+# one clone. Needs Apple Silicon macOS 26 or newer and Virtualization.framework.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$SCRIPT_DIR/test_helpers.sh"
-ALP="cli-alp-$TEST_ID"
-CLONE="cli-clone-$TEST_ID"
-RENAMED="cli-renamed-$TEST_ID"
-IMPORTED="cli-import-$TEST_ID"
-MACH_TEST_MACHINES=("$ALP" "$CLONE" "$RENAMED" "$IMPORTED")
+if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
+    echo "Go CLI live tests require Apple Silicon macOS 26 or newer" >&2
+    exit 5
+fi
+version=$(sw_vers -productVersion)
+if (( ${version%%.*} < 26 || EUID == 0 )); then
+    echo "Run Go CLI live tests as a standard user on macOS 26 or newer" >&2
+    exit 5
+fi
 
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-BLUE='\033[0;34m'
-YELLOW='\033[1;33m'
-NC='\033[0m'
-
-PASS_COUNT=0
-FAIL_COUNT=0
-
-function report_pass() {
-    echo -e "${GREEN}✓ PASS:${NC} $1"
-    PASS_COUNT=$((PASS_COUNT + 1))
-}
-
-function report_fail() {
-    echo -e "${RED}✖ FAIL:${NC} $1"
-    FAIL_COUNT=$((FAIL_COUNT + 1))
-}
-
-function assert_contains() {
-    local output="$1"
-    local expected="$2"
-    local desc="$3"
-    if echo "$output" | grep -Fq -- "$expected"; then
-        report_pass "$desc"
-    else
-        report_fail "$desc (expected '$expected' in output: $output)"
+cd "$(dirname "$0")/.."
+# Keep the path short: it holds the controller's unix socket.
+scratch=$(mktemp -d /tmp/mach-cli.XXXXXX)
+controller_pid=
+machine="cli-$$"
+clone="cli-$$-clone"
+cleanup() {
+    local result=$?
+    trap - EXIT
+    set +e
+    if [[ -n $controller_pid ]]; then
+        if [[ $result -ne 0 ]]; then
+            "$scratch/machctl" system logs --json >"$scratch/controller-events.jsonl" 2>&1
+        fi
+        for name in "$clone" "$machine"; do
+            "$scratch/machctl" vm stop "$name" >/dev/null 2>&1
+            "$scratch/machctl" vm rm "$name" >/dev/null 2>&1
+        done
+        kill -TERM "$controller_pid" 2>/dev/null
+        wait "$controller_pid" || result=1
     fi
+    if [[ $result -eq 0 ]]; then
+        find "$scratch" -xdev -depth -delete
+    else
+        echo "CLI check failed; logs and state retained at $scratch" >&2
+        if [[ -f $scratch/controller.log ]]; then
+            tail -n 30 "$scratch/controller.log" >&2
+        fi
+    fi
+    exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+pass() { echo "PASS: $*"; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+expect() {
+    local expected=$1 actual
+    shift
+    actual=$("$@") || fail "$* exited $?"
+    [[ $actual == "$expected" ]] || fail "expected '$expected', got '$actual' from $*"
+}
+# status CMD...: run a command and print its exit status (never fails).
+status() { local code=0; "$@" >/dev/null 2>&1 || code=$?; echo "$code"; }
+json_field() { # json_field FILE PYTHON-EXPRESSION-OVER-d
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2"
 }
 
-echo -e "${BLUE}======================================================${NC}"
-echo -e "${BLUE}  Mach CLI Primitives Comprehensive Test Suite        ${NC}"
-echo -e "${BLUE}======================================================${NC}\n"
+export MACH_HOME="$scratch/state"
+# Task-owned listeners so a developer's real controller services are untouched.
+export MACH_DNS_ADDRESS=${MACH_DNS_ADDRESS:-127.0.0.1:38121}
+export MACH_PROXY_ADDRESS=${MACH_PROXY_ADDRESS:-127.0.0.1:38122}
+mkdir -m 700 "$MACH_HOME"
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o "$scratch/machd" ./cmd/mach
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$scratch/mach-agent" ./cmd/mach-agent
+codesign --force --entitlements "${MACH_GO_ENTITLEMENTS:-entitlements.plist}" --sign "${MACH_GO_SIGNING_IDENTITY:--}" "$scratch/machd"
+codesign --verify "$scratch/machd"
+ln -s machd "$scratch/machctl"
+ln -s machd "$scratch/mach"
+ctl="$scratch/machctl"
+portal="$scratch/mach"
 
-# 1. Version test
-echo -e "${YELLOW}[1/15] Testing version and help output...${NC}"
-VER_OUT=$(mach version)
-assert_contains "$VER_OUT" "mach" "mach version returns valid header"
-EXPECTED_VER=$(tr -d '[:space:]' < "$SCRIPT_DIR/../VERSION")
-assert_contains "$VER_OUT" "$EXPECTED_VER" "mach version returns canonical version"
-assert_contains "$(mach --version)" "$EXPECTED_VER" "mach --version matches VERSION"
-assert_contains "$(machctl --version)" "$EXPECTED_VER" "machctl --version matches VERSION"
+# --- Static contract: no controller needed -------------------------------
+[[ $("$portal" --version) == "mach "* ]] || fail "mach --version"
+[[ $("$ctl" --version) == "machctl "* ]] || fail "machctl --version"
+[[ $("$ctl" version) == "machctl "* ]] || fail "machctl version"
+[[ $("$portal" --version | cut -d' ' -f2) == "$("$ctl" version | cut -d' ' -f2)" ]] || fail "mach and machctl versions differ"
+pass "version output and agreement"
 
-HELP_OUT=$(machctl --help)
-assert_contains "$HELP_OUT" "Create a new Linux machine" "machctl --help lists machine management"
-assert_contains "$HELP_OUT" "Manage Docker engine integration" "machctl --help lists container management"
-assert_contains "$HELP_OUT" "uninstall" "machctl --help lists uninstall command"
+for flag in --help -h; do
+    out=$("$portal" "$flag") || fail "mach $flag exited non-zero"
+    [[ $out == "Usage: mach "* ]] || fail "mach $flag usage: $out"
+done
+for form in "--help" "-h" "help"; do
+    out=$("$ctl" "$form") || fail "machctl $form exited non-zero"
+    [[ $out == "Usage: machctl "* ]] || fail "machctl $form usage: $out"
+done
+out=$("$ctl" vm --help) || fail "machctl vm --help"
+[[ $out == *"machctl vm create"* ]] || fail "machctl vm --help lacks vm create: $out"
+pass "help exits 0 with usage"
 
-UNINSTALL_REDIR=$(mach uninstall 2>&1 || true)
-assert_contains "$UNINSTALL_REDIR" "machctl uninstall" "mach uninstall provides clean guidance to machctl"
+expect 2 status "$ctl" frobnicate
+expect 2 status "$ctl" vm frobnicate
+expect 2 status "$ctl" vm rename old new
+err=$("$ctl" frobnicate 2>&1 >/dev/null || true)
+[[ $err == "Usage: machctl "* ]] || fail "unknown subcommand gave no usage hint: $err"
+expect 2 status "$portal" --bogus
+expect 2 status "$portal" -m
+pass "unknown machctl subcommands and bad mach options exit 2 with usage"
 
-# 2. Doctor test
-echo -e "\n${YELLOW}[2/15] Testing system doctor health checks...${NC}"
-DOC_OUT=$(machctl doctor)
-assert_contains "$DOC_OUT" "Virtualization entitlement present" "Hypervisor entitlement active"
-assert_contains "$DOC_OUT" "macOS Apple Silicon" "Host platform identified as Apple Silicon"
+# --- Controller ------------------------------------------------------------
+"$scratch/machd" >>"$scratch/controller.log" 2>&1 &
+controller_pid=$!
+for ((attempt = 0; attempt < 100; attempt++)); do
+    if [[ -S $MACH_HOME/run/machd.sock ]] && "$ctl" system status >/dev/null 2>&1; then
+        break
+    fi
+    kill -0 "$controller_pid"
+    sleep 0.1
+done
+"$ctl" system status >/dev/null
+"$ctl" system status --json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["version"] and d["state"], d' || fail "system status --json shape"
+"$ctl" config set rosetta false >/dev/null
+pass "foreground controller ready"
 
-# 3. Config management
-echo -e "\n${YELLOW}[3/15] Testing configuration get/set...${NC}"
-(
-export MACH_HOME="$TEST_ROOT/config-only"
-machctl config set default_cpus 4
-CFG_OUT=$(machctl config show)
-assert_contains "$CFG_OUT" '"default_cpus": 4' "machctl config set updates key in JSON"
-machctl config set default_cpus 2
-CFG_RESET=$(machctl config show)
-assert_contains "$CFG_RESET" '"default_cpus": 2' "machctl config set reverts key"
+# --- config ---------------------------------------------------------------
+expect false "$ctl" config get rosetta
+"$ctl" config set rosetta true >/dev/null
+expect true "$ctl" config get rosetta
+"$ctl" config set rosetta false >/dev/null
+expect false "$ctl" config get rosetta
+"$ctl" config list | grep -q '^rosetta'$'\t''false$' || fail "config list lacks rosetta"
+"$ctl" config get rosetta --json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["entries"][0]["key"]=="rosetta", d' || fail "config get --json shape"
+[[ $(status "$ctl" config get no.such.key) -ne 0 ]] || fail "unknown config key succeeded"
+expect 3 status "$ctl" vm inspect no-such-vm
+pass "config get/set/list and missing-resource exit code"
 
-machctl config set docker.was_running true
-CFG_DOCKER=$(machctl config show)
-assert_contains "$CFG_DOCKER" '"was_running": true' "machctl config set docker.was_running updates state"
-machctl config set docker.was_running false
+# --- VM lifecycle -----------------------------------------------------------
+host_user=$(id -un)
+"$ctl" vm create debian --name "$machine"
+"$ctl" vm ls --json >"$scratch/ls.json"
+[[ $(json_field "$scratch/ls.json" '[m["state"] for m in d["machines"] if m["name"]=="'"$machine"'"]') == "['running']" ]] || fail "created VM not running in vm ls --json"
+"$ctl" vm ls | grep -Fq "$machine" || fail "vm ls lacks $machine"
+"$ctl" vm inspect "$machine" --json >"$scratch/inspect.json"
+python3 - "$scratch/inspect.json" "$machine" <<'PY' || fail "vm inspect --json shape"
+import ipaddress, json, sys
+m = json.load(open(sys.argv[1]))["machine"]
+assert m["name"] == sys.argv[2] and m["distro"] == "debian" and m["state"] == "running", m
+assert m["system"] is False and m["architecture"] and m["cpus"] > 0 and m["memory_mib"] > 0 and m["disk_gib"] > 0, m
+ipaddress.IPv4Address(m["ip_address"])
+PY
+[[ $(json_field "$scratch/inspect.json" 'd["machine"]["default_machine"]') == True ]] || fail "first VM is not the default"
+pass "vm create/ls/inspect --json shape; first VM is default"
 
-machctl config set k8s.was_running true
-CFG_K8S=$(machctl config show)
-assert_contains "$CFG_K8S" '"was_running": true' "machctl config set k8s.was_running updates state"
-machctl config set k8s.was_running false
+guest=("$portal" -m "$machine" -C "/home/$host_user")
 
-machctl config set system_memory_mb 6144
-CFG_MEM=$(machctl config get system_memory_mb)
-assert_contains "$CFG_MEM" "6144" "machctl config get system_memory_mb returns updated value"
-machctl config set system_memory_mb 4096
-CFG_MEM_DEF=$(machctl config get system_memory_mb)
-assert_contains "$CFG_MEM_DEF" "4096" "machctl config set reverts system_memory_mb to 4096"
+# --- mach pass-through and exit codes ------------------------------------
+expect "start stop list" "${guest[@]}" echo start stop list
+expect "docker" "${guest[@]}" echo docker
+expect "-x" "${guest[@]}" -- echo -x
+expect "-x" "$portal" -m "$machine" -C / -- echo -x
+expect "a  b" "${guest[@]}" echo "a  b"
+expect 'A=1' "${guest[@]}" -e A=1 sh -c 'echo A=$A'
+expect "$host_user" "${guest[@]}" id -un
+expect "/tmp" "$portal" -m "$machine" -C /tmp pwd
+expect "root" "$portal" -m "$machine" -C / -u root id -un
+expect "piped" sh -c 'printf piped | "$@" cat' _ "${guest[@]}"
+pass "mach passes every word after its flags to the guest unchanged"
 
-)
+for code in 0 1 42 255; do
+    got=0
+    "${guest[@]}" sh -c "exit $code" || got=$?
+    [[ $got -eq $code ]] || fail "guest exit $code surfaced as $got"
+done
+pass "guest exit codes propagate exactly"
 
-# 4. Status checks on empty environment
-echo -e "\n${YELLOW}[4/15] Testing docker and k8s status commands...${NC}"
-assert_redirect k8s status
-DOCKER_CTL_ST=$(machctl docker status)
-assert_contains "$DOCKER_CTL_ST" "Docker" "machctl docker status executes directly"
-K8S_CTL_ST=$(machctl k8s status)
-assert_contains "$K8S_CTL_ST" "Kubernetes" "machctl k8s status executes directly"
+# --- upload/download -------------------------------------------------------
+head -c 1048577 /dev/urandom >"$scratch/payload.in"
+guest_path=/tmp/mach-cli-transfer
+"$ctl" vm upload "$machine" "$guest_path" <"$scratch/payload.in"
+"$ctl" vm download "$machine" "$guest_path" >"$scratch/payload.out"
+cmp "$scratch/payload.in" "$scratch/payload.out" || fail "download differs from upload"
+host_hash=$(shasum -a 256 <"$scratch/payload.in" | cut -d' ' -f1)
+expect "$host_hash" sh -c '"$@" | cut -d" " -f1' _ "${guest[@]}" sha256sum "$guest_path"
+expect "$host_user" "${guest[@]}" stat -c %U "$guest_path"
+"${guest[@]}" test -r "$guest_path" || fail "uploaded file unreadable by the portal user"
+expect 2 status "$ctl" vm upload "$machine" relative/path
+pass "upload/download round-trip: hash, ownership and portal-user readability"
 
-# 5. Machine creation (Alpine)
-echo -e "\n${YELLOW}[5/15] Testing machine creation (Alpine)...${NC}"
-CREATE_OUT=$(mach create alpine $ALP --cpus 2 --memory 1024 --disk 5)
-assert_contains "$CREATE_OUT" "created successfully" "mach create alpine succeeds"
+# --- stop, auto-start, restart --------------------------------------------
+"$ctl" vm stop "$machine"
+expect stopped sh -c '"$1" vm inspect "$2" --json | python3 -c "import json,sys; print(json.load(sys.stdin)[\"machine\"][\"state\"])"' _ "$ctl" "$machine"
+expect "auto" "$portal" -m "$machine" -C / echo auto
+expect running sh -c '"$1" vm inspect "$2" --json | python3 -c "import json,sys; print(json.load(sys.stdin)[\"machine\"][\"state\"])"' _ "$ctl" "$machine"
+pass "mach auto-starts a stopped VM"
 
-LS_OUT=$(mach ls)
-assert_contains "$LS_OUT" "$ALP" "mach ls shows newly created machine"
+printf 'survives' | "${guest[@]}" sh -c 'cat > restart-token'
+"$ctl" vm restart "$machine"
+expect survives "${guest[@]}" cat restart-token
+pass "vm restart preserves guest disk"
 
-# 6. Machine metadata info, inspect, dump, and default
-echo -e "\n${YELLOW}[6/15] Testing machine info, inspect, dump, and default setting...${NC}"
-INFO_OUT=$(machctl info "$ALP")
-assert_contains "$INFO_OUT" "$ALP" "machctl info shows machine name"
-assert_contains "$INFO_OUT" "1024 MiB" "machctl info shows allocated memory"
+# --- clone -----------------------------------------------------------------
+"$ctl" vm stop "$machine"
+"$ctl" vm clone "$machine" "$clone"
+"$ctl" vm start "$clone"
+expect survives "$portal" -m "$clone" -C "/home/$host_user" cat restart-token
+[[ $("$ctl" vm inspect "$clone" --json | python3 -c 'import json,sys; m=json.load(sys.stdin)["machine"]; print(m["name"], m["default_machine"])') == "$clone False" ]] || fail "clone name/default flag"
+[[ $("$ctl" vm inspect "$machine" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["machine"]["id"])') != $("$ctl" vm inspect "$clone" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["machine"]["id"])') ]] || fail "clone shares the source ID"
+expect 4 status "$ctl" vm clone "$machine" "$clone"
+pass "clone is an independent VM with the source disk contents"
 
-if [ -f "$MACH_DATA_DIR/machines/$ALP/machine.yaml" ]; then
-    report_pass "Machine metadata persisted in machine.yaml"
-else
-    report_fail "Machine metadata machine.yaml not found"
-fi
-
-INSPECT_YAML=$(machctl inspect $ALP)
-assert_contains "$INSPECT_YAML" "name: $ALP" "machctl inspect outputs YAML by default"
-assert_contains "$INSPECT_YAML" "hardware:" "machctl inspect includes hardware section"
-
-INSPECT_JSON=$(machctl inspect $ALP --json)
-assert_contains "$INSPECT_JSON" "\"name\": \"$ALP\"" "machctl inspect --json outputs valid JSON"
-
-DUMP_YAML=$(machctl dump $ALP)
-assert_contains "$DUMP_YAML" "name: $ALP" "machctl dump outputs YAML by default"
-
-DUMP_JSON=$(machctl dump $ALP --json)
-assert_contains "$DUMP_JSON" "\"name\": \"$ALP\"" "machctl dump --json outputs valid JSON"
-
-MACH_INSPECT_ERR=$(mach inspect $ALP 2>&1 || true)
-assert_contains "$MACH_INSPECT_ERR" "machctl inspect" "mach inspect redirects to machctl"
-
-DEF_OUT=$(machctl default "$ALP")
-assert_contains "$DEF_OUT" "$ALP" "machctl default sets default machine"
-
-# 7. APFS Copy-on-Write Clone
-echo -e "\n${YELLOW}[7/15] Testing APFS Copy-on-Write clone...${NC}"
-CLONE_OUT=$(machctl clone $ALP $CLONE)
-assert_contains "$CLONE_OUT" "cloned" "machctl clone creates clone"
-LS_CLONE=$(mach ls)
-assert_contains "$LS_CLONE" "$CLONE" "mach ls shows cloned machine"
-
-# 8. Rename machine
-echo -e "\n${YELLOW}[8/15] Testing machine rename...${NC}"
-RENAME_OUT=$(machctl rename $CLONE $RENAMED)
-assert_contains "$RENAME_OUT" "Renamed" "machctl rename succeeds"
-LS_RENAME=$(mach ls)
-assert_contains "$LS_RENAME" "$RENAMED" "mach ls shows renamed machine"
-
-# 9. Machine deletion
-echo -e "\n${YELLOW}[9/15] Testing machine deletion...${NC}"
-DEL_OUT=$(mach delete $RENAMED -y)
-assert_contains "$DEL_OUT" "deleted successfully" "mach delete succeeds with -y"
-
-# 10. Raw disk Export and Import
-echo -e "\n${YELLOW}[10/15] Testing disk export and import...${NC}"
-EXPORT_FILE="$TEST_ROOT/export.raw"
-rm -f "$EXPORT_FILE"
-EXPORT_OUT=$(machctl export $ALP "$EXPORT_FILE")
-assert_contains "$EXPORT_OUT" "exported" "machctl export saves raw disk"
-if [ -f "$EXPORT_FILE" ]; then
-    report_pass "Exported disk file exists on host"
-else
-    report_fail "Exported disk file does not exist on host"
-fi
-
-IMPORT_OUT=$(machctl import "$EXPORT_FILE" $IMPORTED)
-assert_contains "$IMPORT_OUT" "Imported" "machctl import creates new machine from raw disk"
-mach delete $IMPORTED -y > /dev/null
-rm -f "$EXPORT_FILE"
-report_pass "Imported machine deleted and export artifact cleaned up"
-
-# 11. Boot Alpine VM
-echo -e "\n${YELLOW}[11/15] Testing VM boot and DHCP/SSH connection...${NC}"
-START_OUT=$(mach start $ALP)
-assert_contains "$START_OUT" "$ALP" "mach start boots VM and acquires DHCP/SSH"
-
-# 12. Run commands inside guest
-echo -e "\n${YELLOW}[12/15] Testing command execution inside Linux guest...${NC}"
-RUN_OUT=$(mach -m "$ALP" uname -a)
-assert_contains "$RUN_OUT" "Linux" "mach -m executes uname inside VM"
-
-# Transparent command mode (using default machine)
-TRANS_OUT=$(mach uname -a)
-assert_contains "$TRANS_OUT" "Linux" "Transparent 'mach <cmd>' executes in default machine"
-ARGV_OUT=$(mach -m "$ALP" printf '%s\n' 'a b' "single'quote" '$HOME' '$(exit 99)' '; exit 98' '*' --help)
-EXPECTED_ARGV=$(printf '%s\n' 'a b' "single'quote" '$HOME' '$(exit 99)' '; exit 98' '*' --help)
-if [[ "$ARGV_OUT" == "$EXPECTED_ARGV" ]]; then report_pass "Guest arguments remain literal"; else report_fail "Guest argument preservation failed: $ARGV_OUT"; fi
-GUEST_STATUS=0
-mach -m "$ALP" sh -c 'exit 37' || GUEST_STATUS=$?
-if [[ $GUEST_STATUS -eq 37 ]]; then report_pass "Guest exit 37 propagates"; else report_fail "Expected guest exit 37, got $GUEST_STATUS"; fi
-GUEST_STATUS=0
-mach -m "$ALP" sh -c 'echo x >> /tmp/mach-exit-255; exit 255' || GUEST_STATUS=$?
-EXECUTIONS=$(mach -m "$ALP" cat /tmp/mach-exit-255)
-if [[ $GUEST_STATUS -eq 255 && "$EXECUTIONS" == x ]]; then report_pass "Guest exit 255 executes exactly once"; else report_fail "Exit 255 retried or lost ($GUEST_STATUS): $EXECUTIONS"; fi
-
-
-ROOT_UID=$(mach -m "$ALP" -u root id -u)
-if [[ "$ROOT_UID" == 0 ]]; then report_pass "Explicit guest user root selected"; else report_fail "Guest -u root output: $ROOT_UID"; fi
-GUEST_CWD=$(mach -m "$ALP" pwd)
-if [[ "$GUEST_CWD" == "$PWD" ]]; then report_pass "Host working directory preserved"; else report_fail "Expected cwd $PWD, got $GUEST_CWD"; fi
-PIPE_TOKEN="stdin-$TEST_ID"
-PIPE_OUT=$(printf '%s' "$PIPE_TOKEN" | mach -m "$ALP" cat)
-if [[ "$PIPE_OUT" == "$PIPE_TOKEN" ]]; then report_pass "Piped stdin/stdout remains clean"; else report_fail "Unexpected piped output: $PIPE_OUT"; fi
-if python3 - "$ALP" <<'PTY'
-import errno, os, pty, select, signal, subprocess, sys, time
-master, slave = pty.openpty()
-proc = subprocess.Popen(['mach', '-m', sys.argv[1], '-u', 'root'], stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
-os.close(slave)
-time.sleep(1)
-os.write(master, b"printf 'MACH_PTY:%s\\n' \"$(id -u)\"; test -t 0 && echo MACH_TTY_OK; exit 23\n")
-data = bytearray()
-deadline = time.monotonic() + 30
-while time.monotonic() < deadline:
-    if select.select([master], [], [], 0.2)[0]:
-        try:
-            chunk = os.read(master, 65536)
-        except OSError as e:
-            if e.errno == errno.EIO: break
-            raise
-        if not chunk: break
-        data.extend(chunk)
-    if proc.poll() is not None: break
-if proc.poll() is None:
-    os.killpg(proc.pid, signal.SIGTERM)
-    proc.wait(timeout=5)
-os.close(master)
-text = data.decode(errors='replace')
-if proc.returncode != 23 or 'MACH_PTY:0' not in text or 'MACH_TTY_OK' not in text:
-    print(f'Interactive shell failed (exit {proc.returncode}): {text}', file=sys.stderr)
-    sys.exit(1)
-PTY
-then report_pass "User-only root shell allocates guest PTY and propagates exit"; else report_fail "Interactive root shell PTY failed"; fi
-
-# 13. File Push and Pull
-echo -e "\n${YELLOW}[13/15] Testing file push and pull...${NC}"
-TEST_SECRET="Mach-Integration-Token-$(date +%s)"
-echo "$TEST_SECRET" > "$TEST_ROOT/host-sample.txt"
-machctl push -m "$ALP" "$TEST_ROOT/host-sample.txt" /tmp/guest_sample.txt
-GUEST_CONTENT=$(mach -m "$ALP" cat /tmp/guest_sample.txt)
-assert_contains "$GUEST_CONTENT" "$TEST_SECRET" "machctl push transfers file into guest"
-
-rm -f "$TEST_ROOT/pulled-sample.txt"
-machctl pull -m "$ALP" /tmp/guest_sample.txt "$TEST_ROOT/pulled-sample.txt"
-PULLED_CONTENT=$(cat "$TEST_ROOT/pulled-sample.txt")
-assert_contains "$PULLED_CONTENT" "$TEST_SECRET" "machctl pull retrieves file from guest"
-rm -f "$TEST_ROOT/host-sample.txt" "$TEST_ROOT/pulled-sample.txt"
-
-# 14. SSH details
-echo -e "\n${YELLOW}[14/15] Testing mach ssh details...${NC}"
-SSH_DETAILS=$(machctl ssh "$ALP" --details)
-assert_contains "$SSH_DETAILS" "root@" "machctl ssh --details outputs SSH connection string"
-
-# 15. Stop VM and Clean Up
-echo -e "\n${YELLOW}[15/15] Testing VM stop and final cleanup...${NC}"
-STOP_OUT=$(mach stop $ALP)
-assert_contains "$STOP_OUT" "stopped successfully" "mach stop shuts down VM"
-if [[ $(machctl config get default_machine) == "$ALP" ]]; then
-    machctl config set default_machine "$ORIGINAL_DEFAULT" >/dev/null
-fi
-DEL_FINAL=$(mach delete $ALP -y)
-assert_contains "$DEL_FINAL" "deleted successfully" "Final test machine deleted"
-
-echo -e "\n${BLUE}======================================================${NC}"
-echo -e "Test Results: ${GREEN}${PASS_COUNT} Passed${NC}, ${RED}${FAIL_COUNT} Failed${NC}"
-echo -e "${BLUE}======================================================${NC}"
-
-if [ "$FAIL_COUNT" -gt 0 ]; then
-    exit 1
-fi
+# --- delete ----------------------------------------------------------------
+"$ctl" vm stop "$clone"
+"$ctl" vm rm "$clone"
+expect 3 status "$ctl" vm inspect "$clone"
+"$ctl" vm rm "$machine"
+expect 3 status "$ctl" vm inspect "$machine"
+pass "vm rm removes both machines"
+echo "PASS: CLI primitives complete"
