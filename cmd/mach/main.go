@@ -411,7 +411,11 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case "vm stop":
 		response, err = api.NewMachineServiceClient(conn).StopMachine(request, &api.StopMachineRequest{Name: adminArgs.name})
 	case "vm logs":
-		return runMachineLogs(request, api.NewMachineServiceClient(conn), adminArgs, stdout, stderr)
+		logContext := request
+		if adminArgs.follow {
+			logContext = ctx
+		}
+		return runMachineLogs(logContext, api.NewMachineServiceClient(conn), adminArgs, stdout, stderr)
 	case "vm restart":
 		response, err = restartMachine(request, api.NewMachineServiceClient(conn), adminArgs.name)
 	case "vm inspect":
@@ -543,6 +547,8 @@ type adminCommand struct {
 	disk            uint64
 	isolated        bool
 	force           bool
+	console         bool
+	previous        bool
 }
 
 func parseAdminCommand(args []string) (adminCommand, bool) {
@@ -562,6 +568,12 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.configValue = arg
 		case arg == "--follow" && result.command == "system logs" && !result.follow:
 			result.follow = true
+		case arg == "--follow" && result.command == "vm logs" && !result.follow && !result.previous:
+			result.follow, result.console = true, true
+		case arg == "--previous" && result.command == "vm logs" && !result.previous && !result.follow:
+			result.previous, result.console = true, true
+		case arg == "--console" && result.command == "vm logs":
+			result.console = true
 		case arg == "--rollback" && result.command == "system migrate" && !result.rollback:
 			result.rollback = true
 		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && !isDockerMutation(result.command) && !isDNSMutation(result.command) && result.command != "docker import" && result.command != "vm start" && result.command != "vm stop" && result.command != "vm restart" && !result.json:

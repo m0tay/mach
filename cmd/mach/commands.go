@@ -51,7 +51,7 @@ var publicAdminCommands = []adminCommandMetadata{
 	{group: "vm", verb: "stop", usage: "vm stop [MACHINE]", controller: true},
 	{group: "vm", verb: "restart", usage: "vm restart [MACHINE]", controller: true},
 	{group: "vm", verb: "rm", usage: "vm rm MACHINE", controller: true},
-	{group: "vm", verb: "logs", usage: "vm logs [MACHINE]", controller: true},
+	{group: "vm", verb: "logs", usage: "vm logs [MACHINE] [--console] [--previous | --follow]", controller: true},
 	{group: "vm", verb: "default", usage: "vm default [MACHINE]", controller: true},
 	{group: "vm", verb: "run", usage: "vm run --rm DISTRO -- COMMAND"},
 	{group: "vm", verb: "upload", usage: "vm upload MACHINE ABSOLUTE_GUEST_PATH"},

@@ -188,6 +188,13 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 				return err
 			}
 		}
+		if options.consolePath != "" {
+			cleanupConsole, err := attachConsole(native, config, options.consolePath)
+			if err != nil {
+				return err
+			}
+			defer cleanupConsole()
+		}
 		failure = 0
 		ok := validate(config, sel("validateWithError:"), &failure)
 		runtime.KeepAlive(&failure)

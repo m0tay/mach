@@ -27,6 +27,7 @@ type bootOptions struct {
 	shareUsers            bool
 	rosetta               bool
 	seedPath              string
+	consolePath           string // guest serial console log; empty disables capture
 	agentStartupTimeout   time.Duration
 	recordCloneCapability bool
 }
@@ -69,6 +70,11 @@ func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, m
 		options := bootOptions{expectedAgent: machineID, listener: listener, writable: writable, shareUsers: shareUsers, rosetta: rosetta, persistentEFI: writable, natMAC: natMAC, recordCloneCapability: recordCloneCapability}
 		if natMAC != "" && (subnet != "" || guestIP != "") {
 			return errors.New("NAT and vmnet attachments are mutually exclusive")
+		}
+		if recordCloneCapability {
+			// Only Go-managed machines own their directory; legacy and
+			// fixture disks are left untouched.
+			options.consolePath = filepath.Join(filepath.Dir(path), ConsoleLogName)
 		}
 		if writable {
 			options.agentStartupTimeout = managedAgentStartupTimeout

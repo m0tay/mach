@@ -74,8 +74,19 @@ Clone a managed machine.
 Rename a stopped machine, keeping its ID and updating the default machine if
 it pointed at the old name. Protected infrastructure cannot be renamed.
 .TP
-.B vm logs [machine]
+.B vm logs [machine] [--console] [--previous | --follow]
 Print machine worker logs.
+With
+.BR --console ,
+print the guest serial console log of the current boot instead; the guest
+kernel and cloud-init write to it, so it explains boots where the guest agent
+never came up.
+.B --previous
+prints the console log of the boot before it, and
+.B --follow
+keeps streaming the current console log until interrupted. Either implies
+.BR --console .
+Console logs are limited to 4 MiB per boot and apply to Go-managed machines.
 .TP
 .B vm default [machine]
 Print the default machine, or set it when a name is supplied.

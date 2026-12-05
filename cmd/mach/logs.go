@@ -11,13 +11,13 @@ import (
 )
 
 func runMachineLogs(ctx context.Context, client api.MachineServiceClient, args adminCommand, stdout, stderr io.Writer) int {
-	stream, err := client.StreamMachineLogs(ctx, &api.StreamMachineLogsRequest{Name: args.name})
+	stream, err := client.StreamMachineLogs(ctx, &api.StreamMachineLogsRequest{Name: args.name, Console: args.console, Previous: args.previous, Follow: args.follow})
 	if err != nil {
 		return portalError(stderr, err)
 	}
 	for {
 		chunk, err := stream.Recv()
-		if err == io.EOF {
+		if err == io.EOF || (args.follow && ctx.Err() == context.Canceled) {
 			return 0
 		}
 		if err != nil {

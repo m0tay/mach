@@ -27,13 +27,16 @@ func TestAgentUserData(t *testing.T) {
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		t.Fatal(err)
 	}
-	if config.Users == nil || len(config.Users) != 0 || len(config.Files) != 4 || len(config.Boot) != 1 ||
+	if config.Users == nil || len(config.Users) != 0 || len(config.Files) != 5 || len(config.Boot) != 2 ||
 		len(config.Init) == 0 || config.Init[len(config.Init)-1] != "bootcmd" {
 		t.Fatalf("unexpected provisioning config: %+v", config)
 	}
 	files := make(map[string]cloudFile, len(config.Files))
 	for _, file := range config.Files {
 		files[file.Path] = file
+	}
+	if !strings.Contains(files["/etc/systemd/system/mach-console-log.service"].Content, "/dev/hvc0") {
+		t.Fatal("console mirror unit must write to the Virtio console")
 	}
 	binary := files["/usr/local/libexec/mach-agent.next"]
 	rosettaScript := files["/usr/local/libexec/mach-enable-rosetta"]

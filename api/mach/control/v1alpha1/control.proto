@@ -296,6 +296,12 @@ message ImportDockerResponse {
 
 message StreamMachineLogsRequest {
   string name = 1;
+  // console selects the guest serial console log instead of the worker log.
+  bool console = 2;
+  // previous selects the console log of the boot before the current one.
+  bool previous = 3;
+  // follow keeps streaming console output until the client cancels.
+  bool follow = 4;
 }
 
 message StreamMachineLogsResponse {

@@ -162,6 +162,7 @@ func bootSmoke(ctx context.Context, path string, cpus, memory uint64, options bo
 				}
 			}
 			cancelHealth()
+			healthErr = withConsoleTail(healthErr, options.consolePath)
 			if healthErr == nil && options.listener != nil {
 				healthErr = relayGuest(ctx, options.listener, dial, pump, wake, func() bool { return vmState(vm, sel("state")) != 0 })
 				if vmState(vm, sel("state")) != 0 {

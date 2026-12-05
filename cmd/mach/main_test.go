@@ -91,6 +91,12 @@ func TestReadOnlyController(t *testing.T) {
 		}
 	}
 
+	for name, contents := range map[string]string{"console.log": "kernel now", "console.log.1": "kernel before"} {
+		if err := os.WriteFile(filepath.Join(root, "machines", "baseline-user", name), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	startCode, startMessage := exitUnavailable, "native VM workers require"
 	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
 		startCode, startMessage = exitConflict, "resolve VM disk"
@@ -118,6 +124,9 @@ func TestReadOnlyController(t *testing.T) {
 		{"vm inspect --json", 0, `"default_machine":true`, ""},
 		{"vm logs", 0, "new log", "old log"},
 		{"vm logs baseline-user --json", 0, `"data":"bmV3IGxvZw=="`, ""},
+		{"vm logs baseline-user --console", 0, "kernel now", "kernel before"},
+		{"vm logs baseline-user --previous", 0, "kernel before", "kernel now"},
+		{"vm logs mach-system --console", exitNotFound, "no console log", ""},
 		{"vm logs mach-system", exitNotFound, "no worker log", ""},
 		{"vm inspect missing", exitNotFound, "not found", ""},
 		{"vm start baseline-user", startCode, startMessage, ""},
@@ -236,7 +245,14 @@ func TestParseMachineMutationCommands(t *testing.T) {
 	if restarted, ok := parseAdminCommand(strings.Fields("vm restart dev")); !ok || restarted.name != "dev" {
 		t.Fatalf("restart parse: %+v, %v", restarted, ok)
 	}
-	for _, invalid := range []string{"vm clone", "vm clone dev", "vm clone dev copy extra", "vm rename", "vm rename dev", "vm rename dev new extra", "vm create", "vm create debian --cpus nope", "vm create debian --vmnet-shared", "vm rm", "vm default one two"} {
+	logs, ok := parseAdminCommand(strings.Fields("vm logs dev --previous"))
+	if !ok || logs.name != "dev" || !logs.previous || !logs.console || logs.follow {
+		t.Fatalf("previous console parse: %+v, %v", logs, ok)
+	}
+	if logs, ok = parseAdminCommand(strings.Fields("vm logs dev --follow")); !ok || !logs.follow || !logs.console {
+		t.Fatalf("follow console parse: %+v, %v", logs, ok)
+	}
+	for _, invalid := range []string{"vm logs dev --previous --follow", "vm logs dev --follow --previous", "system logs --previous", "vm clone", "vm clone dev", "vm clone dev copy extra", "vm rename", "vm rename dev", "vm rename dev new extra", "vm create", "vm create debian --cpus nope", "vm create debian --vmnet-shared", "vm rm", "vm default one two"} {
 		if parsed, ok := parseAdminCommand(strings.Fields(invalid)); ok {
 			t.Errorf("invalid command accepted: %q => %+v", invalid, parsed)
 		}

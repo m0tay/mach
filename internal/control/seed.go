@@ -51,6 +51,27 @@ Restart=on-failure
 WantedBy=multi-user.target
 `
 
+// consoleLogService mirrors the guest journal (which includes kernel messages)
+// to the Virtio console so the host's console.log explains failed boots. The
+// journal is replayed from the start of the boot, so late starts lose nothing.
+const consoleLogService = `[Unit]
+Description=Mirror the system journal to the host console log
+DefaultDependencies=no
+After=systemd-journald.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+ExecStartPre=-/sbin/modprobe virtio_console
+ExecStartPre=/bin/sh -c 'for _ in $(seq 1 100); do [ -c /dev/hvc0 ] && exit 0; sleep 0.1; done; exit 1'
+ExecStart=/bin/sh -c 'exec journalctl -b -n all -f --no-pager -o short-monotonic > /dev/hvc0'
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=sysinit.target
+`
+
 const launchGuestAgent = `#!/bin/sh
 set -eu
 user=$1
@@ -209,10 +230,13 @@ func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers b
 			{Path: "/usr/local/libexec/mach-agent.next", Permissions: "0755", Content: base64.StdEncoding.EncodeToString(agent), Encoding: "b64"},
 			{Path: "/usr/local/libexec/mach-enable-rosetta", Permissions: "0755", Content: enableRosetta},
 			{Path: "/usr/local/libexec/mach-agent-launch", Permissions: "0755", Content: launchGuestAgent},
+			{Path: "/etc/systemd/system/mach-console-log.service", Permissions: "0644", Content: consoleLogService},
 		},
 		Boot: [][]string{
 			{"/bin/sh", "-c", provisionGuestUser, "mach-user", id, identity.name,
 				strconv.FormatUint(uint64(identity.uid), 10), strconv.FormatUint(uint64(identity.gid), 10)},
+			// Best effort: console capture must never block provisioning.
+			{"/bin/sh", "-c", "systemctl daemon-reload; systemctl enable --now mach-console-log.service || true"},
 		},
 	}
 	mountDependency := ""

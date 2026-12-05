@@ -2670,8 +2670,14 @@ func (x *ImportDockerResponse) GetOperation() *Operation {
 }
 
 type StreamMachineLogsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// console selects the guest serial console log instead of the worker log.
+	Console bool `protobuf:"varint,2,opt,name=console,proto3" json:"console,omitempty"`
+	// previous selects the console log of the boot before the current one.
+	Previous bool `protobuf:"varint,3,opt,name=previous,proto3" json:"previous,omitempty"`
+	// follow keeps streaming console output until the client cancels.
+	Follow        bool `protobuf:"varint,4,opt,name=follow,proto3" json:"follow,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2711,6 +2717,27 @@ func (x *StreamMachineLogsRequest) GetName() string {
 		return x.Name
 	}
 	return ""
+}
+
+func (x *StreamMachineLogsRequest) GetConsole() bool {
+	if x != nil {
+		return x.Console
+	}
+	return false
+}
+
+func (x *StreamMachineLogsRequest) GetPrevious() bool {
+	if x != nil {
+		return x.Previous
+	}
+	return false
+}
+
+func (x *StreamMachineLogsRequest) GetFollow() bool {
+	if x != nil {
+		return x.Follow
+	}
+	return false
 }
 
 type StreamMachineLogsResponse struct {
@@ -3555,9 +3582,12 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x13ImportDockerRequest\x128\n" +
 	"\x18source_machine_directory\x18\x01 \x01(\tR\x16sourceMachineDirectory\"V\n" +
 	"\x14ImportDockerResponse\x12>\n" +
-	"\toperation\x18\x01 \x01(\v2 .mach.control.v1alpha1.OperationR\toperation\".\n" +
+	"\toperation\x18\x01 \x01(\v2 .mach.control.v1alpha1.OperationR\toperation\"|\n" +
 	"\x18StreamMachineLogsRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"/\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\aconsole\x18\x02 \x01(\bR\aconsole\x12\x1a\n" +
+	"\bprevious\x18\x03 \x01(\bR\bprevious\x12\x16\n" +
+	"\x06follow\x18\x04 \x01(\bR\x06follow\"/\n" +
 	"\x19StreamMachineLogsResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\"i\n" +
 	"\rTransferStart\x12\x18\n" +
