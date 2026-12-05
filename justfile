@@ -7,24 +7,41 @@ default: list
 list:
     @just --list
 
-# Build and ad-hoc sign the debug binary.
+# Build and ad-hoc sign the Go product into .build/ (machd, mach-agent, mach/machctl links).
 build:
-    cargo build
-    codesign --force --entitlements entitlements.plist --sign - target/debug/mach
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "$(go env GOVERSION)" in go1.27*) ;; *) echo "Go 1.27.x required (try: nix develop)" >&2; exit 1 ;; esac
+    version=$(tr -d '[:space:]' < VERSION)
+    flags="-X github.com/m0tay/mach/internal/version.Version=$version"
+    mkdir -p .build
+    CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags="$flags" -o .build/machd ./cmd/mach
+    CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags="$flags" -o .build/mach-agent ./cmd/mach-agent
+    codesign --force --timestamp=none --entitlements entitlements.plist --sign - .build/machd
+    ln -sf machd .build/mach
+    ln -sf machd .build/machctl
 
-# Format the Rust workspace.
+# Format Go and protobuf sources.
 fmt:
-    cargo fmt --all
+    go fmt ./...
+    nix develop --command buf format -w
 
-# Validate repository metadata and type-check the current implementation.
+# Validate repository metadata and type-check the Go implementation.
 check: agent-check
-    cargo check --workspace --locked
+    nix develop --command buf lint
+    go vet ./...
+    go build ./...
+    GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/mach-agent
 
-# Run unit and documentation tests.
+# Run unit and example tests (short TMPDIR keeps Unix-socket paths under the sun_path limit).
 test:
-    cargo test --workspace --locked
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export TMPDIR="${MACH_TEST_TMPDIR:-/private/tmp/mg}"
+    mkdir -p "$TMPDIR"
+    go test ./...
 
-# Generate protobuf bindings and test the staged Go implementation.
+# Generate protobuf bindings and test the Go implementation and release scripts.
 go-check:
     nix develop --command buf lint
     nix develop --command buf generate
@@ -45,11 +62,10 @@ test-cli:
 
 # Run the full live virtualization suite.
 test-live:
-    ./tests/test_real_deal.sh
-
-# Run staged Go VM smoke checks on Apple Silicon macOS.
-test-go-live:
     ./tests/test_go_vm.sh
+
+# Alias of test-live, kept for one release.
+test-go-live: test-live
 
 # Run the first signed Go VM pass with no /Users share, Rosetta, or vmnet probes.
 test-go-live-isolated:
@@ -63,6 +79,14 @@ test-go-legacy-bootstrap:
 test-go-resolver-live:
     ./tests/test_go_resolver_live.sh
 
+# Prove a VM start waits out an orphaned worker's disk lease after a SIGKILLed controller.
+test-go-lease-live:
+    ./tests/test_go_lease_recovery_live.sh
+
+# Prove container.mach.local DNS and clusters through Mach (needs a terminal for sudo).
+test-go-apple-container-live:
+    ./tests/test_go_apple_container_live.sh
+
 # Install the rendered Go formula keg-only in a throwaway tap and exercise it.
 test-go-package-install:
     ./tests/test_go_package_install_live.sh
@@ -71,20 +95,47 @@ test-go-package-install:
 test-go-migration machine-directory:
     ./tests/test_go_migration.sh "$1"
 
-# Build, sign, install, and package Mach locally.
+# Build the signed archive, then stage it under ~/.local (never Homebrew, launchd, or ~/.mach).
 install:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    prefix="${MACH_PREFIX:-$HOME/.local}"
+    version=$(tr -d '[:space:]' < VERSION)
+    work=$(mktemp -d "${TMPDIR:-/tmp}/mach-install.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    work=$(cd "$work" && pwd -P)
+    TMPDIR="$work" ./scripts/package_go.sh "$work/out"
+    archive="$work/out/mach-$version-aarch64-apple-darwin.tar.gz"
+    TMPDIR="$work" ./scripts/stage_go_install.sh "$archive" "$work/stage"
+    libexec="$prefix/libexec/mach"
+    mkdir -p "$prefix/libexec" "$prefix/bin" "$prefix/share/man/man1"
+    rm -rf "$libexec.new"
+    cp -R "$work/stage" "$libexec.new"
+    rm -rf "$libexec"
+    mv "$libexec.new" "$libexec"
+    ln -sf "$libexec/bin/mach" "$prefix/bin/mach"
+    ln -sf "$libexec/bin/machctl" "$prefix/bin/machctl"
+    cp man/man1/mach.1 man/man1/machctl.1 "$prefix/share/man/man1/"
+    echo "Installed mach v$version to $libexec"
+    echo "Links: $prefix/bin/mach, $prefix/bin/machctl (ensure $prefix/bin is in PATH)"
+    existing=$(command -v mach || true)
+    if [[ -n $existing && $existing != "$prefix/bin/mach" ]]; then
+        echo "Note: 'mach' on PATH resolves to $existing; an earlier PATH entry (such as a Homebrew install) wins."
+    fi
+
+# Release: build the archive and render Formula/Casks definitions; for the release workflow only.
+release:
     ./install.sh
 
-# Go release: rewrites Formula/Casks definitions; for the release workflow only.
-release-go:
-    ./install.sh --go
+# Alias of release, kept for one release.
+release-go: release
 
-# Package a release candidate using the signed install pipeline.
-package: install
-
-# Build a signed Go archive without installing or changing release metadata.
-package-go output-directory="dist":
+# Build a signed release archive without installing or changing release metadata.
+package output-directory="dist":
     ./scripts/package_go.sh "$1"
+
+# Alias of package, kept for one release.
+package-go output-directory="dist": (package output-directory)
 
 # Verify that an archive contains the complete Go product layout.
 verify-go-package archive:
@@ -101,7 +152,6 @@ version-check:
 # Set and synchronize the next product version.
 version-set version:
     python3 scripts/version.py set "$1"
-    cargo check --workspace
     python3 scripts/version.py check
 
 # Validate portable agent instructions, adapters, and skills.
@@ -146,6 +196,6 @@ agent-rm agent:
     esac
     sbx rm "mach-$1"
 
-# Remove Cargo build outputs.
+# Remove local build outputs (dist/ is left alone).
 clean:
-    cargo clean
+    rm -rf .build

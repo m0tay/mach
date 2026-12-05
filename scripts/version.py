@@ -11,13 +11,6 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
-MACH_PACKAGES = {
-    "mach-cli",
-    "mach-common",
-    "mach-hypervisor",
-    "mach-virtio",
-    "mach-vmm",
-}
 
 
 def read(path: str) -> str:
@@ -35,38 +28,9 @@ def canonical_version() -> str:
     return version
 
 
-def cargo_workspace_version(text: str) -> str | None:
-    match = re.search(
-        r"(?ms)^\[workspace\.package\]\s*.*?^version = \"([^\"]+)\"",
-        text,
-    )
-    return match.group(1) if match else None
-
-
-def lock_versions(text: str) -> dict[str, str]:
-    versions: dict[str, str] = {}
-    for block in re.split(r"(?=^\[\[package\]\]$)", text, flags=re.MULTILINE):
-        name = re.search(r'^name = "([^"]+)"$', block, re.MULTILINE)
-        version = re.search(r'^version = "([^"]+)"$', block, re.MULTILINE)
-        if name and version and name.group(1) in MACH_PACKAGES:
-            versions[name.group(1)] = version.group(1)
-    return versions
-
-
 def check() -> int:
     version = canonical_version()
     errors: list[str] = []
-
-    cargo_version = cargo_workspace_version(read("Cargo.toml"))
-    if cargo_version != version:
-        errors.append(f"Cargo.toml workspace version is {cargo_version!r}, expected {version!r}")
-
-    locked = lock_versions(read("Cargo.lock"))
-    for package in sorted(MACH_PACKAGES):
-        if locked.get(package) != version:
-            errors.append(
-                f"Cargo.lock {package} version is {locked.get(package)!r}, expected {version!r}"
-            )
 
     for path, product in (
         ("man/man1/mach.1", "Mach"),
@@ -108,25 +72,6 @@ def set_version(version: str) -> None:
         raise ValueError(f"version must be stable X.Y.Z SemVer, found {version!r}")
 
     write("VERSION", f"{version}\n")
-
-    cargo = read("Cargo.toml")
-    start = cargo.index("[workspace.package]")
-    prefix, workspace = cargo[:start], cargo[start:]
-    workspace = replace_once(
-        workspace,
-        r'^version = "[^"]+"$',
-        f'version = "{version}"',
-        "Cargo.toml",
-    )
-    write("Cargo.toml", prefix + workspace)
-
-    lock = read("Cargo.lock")
-    for package in sorted(MACH_PACKAGES):
-        pattern = rf'(\[\[package\]\]\nname = "{re.escape(package)}"\nversion = ")[^"]+(\")'
-        lock, count = re.subn(pattern, rf"\g<1>{version}\g<2>", lock, count=1)
-        if count != 1:
-            raise ValueError(f"could not update {package} in Cargo.lock")
-    write("Cargo.lock", lock)
 
     date = dt.date.today().strftime("%B %-d, %Y")
     for path, command, product in (
