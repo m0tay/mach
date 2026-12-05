@@ -1,5 +1,5 @@
 {
-  description = "Mach development and release environment";
+  description = "Mach: Linux VMs and container integration for Apple Silicon";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
@@ -9,28 +9,19 @@
       pkgs = import nixpkgs { inherit system; };
       go = pkgs.go_1_27;
       version = builtins.replaceStrings [ "\n" ] [ "" ] (builtins.readFile ./VERSION);
-      versionFlag = "-X github.com/m0tay/mach/internal/version.Version=${version}";
-      mach = pkgs.buildGoModule {
-        pname = "mach";
-        inherit version;
+      # Refresh when imports change: nix-check reports the expected hash.
+      vendorHash = "sha256-9Qte44lpRN3XzBOBJlHHH/6fHTdjPq8lHAjtgIWWI6g=";
+      machFor = p: p.callPackage ./nix/package.nix {
         src = self;
-        vendorHash = "sha256-9Qte44lpRN3XzBOBJlHHH/6fHTdjPq8lHAjtgIWWI6g=";
-        nativeBuildInputs = [ pkgs.makeWrapper ];
-        subPackages = [ "cmd/mach" ];
-        ldflags = [ "-s" "-w" versionFlag ];
-        postBuild = ''
-          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath \
-            -ldflags="-s -w ${versionFlag}" -o mach-agent-linux-arm64 ./cmd/mach-agent
-        '';
-        postInstall = ''
-          mv $out/bin/mach $out/bin/.mach-real
-          install -m 0755 mach-agent-linux-arm64 $out/bin/mach-agent
-          ln -s .mach-real $out/bin/mach
-          ln -s .mach-real $out/bin/machctl
-          ln -s .mach-real $out/bin/machd
-        '';
+        inherit version vendorHash;
       };
+      mach = machFor pkgs;
     in {
+      overlays.default = final: prev: { mach = machFor final; };
+
+      darwinModules.default = import ./nix/darwin-module.nix { inherit self; };
+      darwinModules.mach = self.darwinModules.default;
+
       packages.${system} = {
         default = mach;
         inherit mach;
