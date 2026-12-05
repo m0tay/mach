@@ -499,13 +499,14 @@ func adminCommandTimeout(command string) time.Duration {
 	switch command {
 	case "vm clone", "vm create":
 		return 15 * time.Minute
-	case "docker enable", "docker disable", "docker start", "docker stop", "docker restart":
+	case "docker enable", "docker disable", "docker start", "docker stop", "docker restart",
+		"vm start", "vm restart": // starts may queue behind the controller's boot gate
 		return 5 * time.Minute
 	case "docker import", "vm export", "vm import":
 		return 10 * time.Minute
 	case "container start", "container stop":
 		return 90 * time.Second
-	case "vm stop", "vm restart":
+	case "vm stop":
 		// The worker allows 30 s for guest poweroff plus 15 s for a forced stop.
 		return 75 * time.Second
 	case "container status", "container doctor":
