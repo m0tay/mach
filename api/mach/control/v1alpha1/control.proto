@@ -38,6 +38,7 @@ service EngineService {
   rpc GetEngine(GetEngineRequest) returns (GetEngineResponse);
   rpc SetEngineState(SetEngineStateRequest) returns (SetEngineStateResponse);
   rpc ImportDocker(ImportDockerRequest) returns (ImportDockerResponse);
+  rpc DockerLogs(DockerLogsRequest) returns (DockerLogsResponse);
 }
 
 message DoctorRequest {}
@@ -313,6 +314,14 @@ message ImportDockerRequest {
 
 message ImportDockerResponse {
   Operation operation = 1;
+}
+
+message DockerLogsRequest {
+  uint32 lines = 1;
+}
+
+message DockerLogsResponse {
+  string text = 1;
 }
 
 message StreamMachineLogsRequest {

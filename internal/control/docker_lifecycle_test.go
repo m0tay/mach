@@ -93,6 +93,39 @@ func TestDockerDisableWithoutInfrastructureIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestDockerLogsValidatesLineLimit(t *testing.T) {
+	for _, test := range []struct {
+		lines uint32
+		want  uint32
+		err   bool
+	}{{0, 200, false}, {1, 1, false}, {10000, 10000, false}, {10001, 0, true}} {
+		got, err := validateDockerLogsLines(test.lines)
+		if got != test.want || (err != nil) != test.err {
+			t.Fatalf("lines %d = %d, %v; want %d, error %t", test.lines, got, err, test.want, test.err)
+		}
+		if test.err && status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("lines %d error code = %s", test.lines, status.Code(err))
+		}
+	}
+}
+
+func TestDockerLogsRequiresImportedAndEnabledInfrastructure(t *testing.T) {
+	s := &server{root: t.TempDir()}
+	_, err := s.DockerLogs(t.Context(), &api.DockerLogsRequest{Lines: 200})
+	if status.Code(err) != codes.FailedPrecondition || status.Convert(err).Message() != "Docker compatibility is not imported; run machctl docker import" {
+		t.Fatalf("DockerLogs without import = %v", err)
+	}
+
+	root, _, _ := writeDockerLifecycleFixture(t)
+	if err := writeDockerPolicy(root, dockerPolicy{Enabled: false, MachineID: "docker-id", Name: "mach-system"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = (&server{root: root}).DockerLogs(t.Context(), &api.DockerLogsRequest{Lines: 200})
+	if status.Code(err) != codes.FailedPrecondition || status.Convert(err).Message() != "Docker compatibility is not enabled; run machctl docker enable" {
+		t.Fatalf("DockerLogs while disabled = %v", err)
+	}
+}
+
 func TestRunningProtectedMachineClientDoesNotUsePublicAutoStart(t *testing.T) {
 	root, _, _ := writeDockerLifecycleFixture(t)
 	s := &server{root: root, nativeWorkers: true}

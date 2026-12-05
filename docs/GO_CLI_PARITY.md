@@ -66,7 +66,7 @@ public command, **external** is delegated to a standard workload tool, and
 | `docker restart` | `machctl docker restart` — complete |  |
 | `docker status` | `machctl docker status [--json]` — complete | Probes the Go-owned relay. |
 | hidden `docker setup` | `machctl docker import ...` then `docker enable` — redesigned | No implicit adoption of Rust state. |
-| `docker logs` | missing promised surface | The plan names it, but worker/console logs are not Docker guest-journal logs. A fixed engine diagnostic RPC is still needed. |
+| `docker logs` | `machctl docker logs [--lines N]` — complete | Prints the Docker daemon journal from the imported infrastructure VM. |
 | `docker shell` | retired | Protected infrastructure is not exposed as a regular user VM. |
 | `docker destroy` | retired | Rust's destructive behavior conflicts with the preservation policy; the plan's undeveloped `docker reset` must not silently delete imported data. |
 | `k8s status` | `machctl k8s status [--json]` — complete | Reports legacy K3s relay reachability, not cluster health. |
@@ -92,8 +92,6 @@ public command, **external** is delegated to a standard workload tool, and
 
 ## Remaining contract decisions
 
-- `docker logs` is still named in `GO_PORT_PLAN.md` and needs an engine-owned
-  guest-journal implementation or removal from that synopsis.
 - `docker reset` is named in the plan but has no safe defined behavior. The
   imported engine and its Docker/K3s data must be preserved by default.
 - Public direct SSH is treated as superseded by `mach`; if `vm ssh` remains in

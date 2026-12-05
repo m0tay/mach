@@ -35,6 +35,7 @@ var publicAdminCommands = []adminCommandMetadata{
 	{group: "docker", verb: "restart", usage: "docker restart", controller: true},
 	{group: "docker", verb: "import", usage: "docker import ABSOLUTE_STOPPED_MACHINE_DIRECTORY", controller: true},
 	{group: "docker", verb: "status", usage: "docker status", controller: true},
+	{group: "docker", verb: "logs", usage: "docker logs [--lines N]", controller: true},
 	{group: "k8s", verb: "status", usage: "k8s status", controller: true},
 	{group: "network", verb: "status", usage: "network status", controller: true},
 	{group: "dns", verb: "enable", usage: "dns enable", controller: true},

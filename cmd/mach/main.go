@@ -34,11 +34,12 @@ import (
 )
 
 const (
-	exitFailure     = 1
-	exitUsage       = 2
-	exitNotFound    = 3
-	exitConflict    = 4
-	exitUnavailable = 5
+	exitFailure       = 1
+	exitUsage         = 2
+	exitNotFound      = 3
+	exitConflict      = 4
+	exitUnavailable   = 5
+	maxDockerLogLines = 10000
 )
 
 func init() {
@@ -374,6 +375,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case "docker import":
 		response, err = api.NewEngineServiceClient(conn).ImportDocker(request,
 			&api.ImportDockerRequest{SourceMachineDirectory: adminArgs.sourceDirectory})
+	case "docker logs":
+		response, err = api.NewEngineServiceClient(conn).DockerLogs(request,
+			&api.DockerLogsRequest{Lines: adminArgs.lines})
 	case "container status", "container doctor":
 		response, err = api.NewEngineServiceClient(conn).GetEngine(request,
 			&api.GetEngineRequest{Name: "container", IncludeClusters: adminArgs.command == "container doctor"})
@@ -559,6 +563,7 @@ type adminCommand struct {
 	console         bool
 	previous        bool
 	path            string
+	lines           uint32
 	shareUsers      bool
 }
 
@@ -589,6 +594,13 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.rollback = true
 		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && !isDockerMutation(result.command) && !isDNSMutation(result.command) && result.command != "docker import" && result.command != "vm start" && result.command != "vm stop" && result.command != "vm restart" && !result.json:
 			result.json = true
+		case arg == "--lines" && result.command == "docker logs" && result.lines == 0 && index+1 < len(args):
+			index++
+			value, err := strconv.ParseUint(args[index], 10, 32)
+			if err != nil || value == 0 || value > maxDockerLogLines {
+				return adminCommand{}, false
+			}
+			result.lines = uint32(value)
 		case arg == "--system" && !result.system && result.command == "vm ls":
 			result.system = true
 		case arg == "--name" && result.command == "vm create" && result.name == "" && index+1 < len(args):
@@ -897,6 +909,9 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 		return printOperation(out, operation)
 	case *api.ImportDockerResponse:
 		return printOperation(out, message.GetOperation())
+	case *api.DockerLogsResponse:
+		_, err := fmt.Fprint(out, message.GetText())
+		return err
 	case *api.Operation:
 		return printOperation(out, message)
 	case *api.StartMachineResponse:

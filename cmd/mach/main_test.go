@@ -397,6 +397,30 @@ func TestDockerImportContract(t *testing.T) {
 	}
 }
 
+func TestDockerLogsContract(t *testing.T) {
+	parsed, ok := parseAdminCommand([]string{"docker", "logs", "--lines", "37"})
+	if !ok || parsed.command != "docker logs" || parsed.lines != 37 {
+		t.Fatalf("docker logs did not parse: %#v, %v", parsed, ok)
+	}
+	if parsed, ok := parseAdminCommand([]string{"docker", "logs"}); !ok || parsed.lines != 0 {
+		t.Fatalf("docker logs default did not parse: %#v, %v", parsed, ok)
+	}
+	for _, args := range [][]string{
+		{"docker", "logs", "--lines"},
+		{"docker", "logs", "--lines", "0"},
+		{"docker", "logs", "--lines", "10001"},
+		{"docker", "logs", "--lines", "not-a-number"},
+	} {
+		if _, ok := parseAdminCommand(args); ok {
+			t.Errorf("accepted invalid logs arguments %q", args)
+		}
+	}
+	var output bytes.Buffer
+	if err := printResponse(&output, &api.DockerLogsResponse{Text: "docker journal\n"}, false); err != nil || output.String() != "docker journal\n" {
+		t.Fatalf("logs output %q, %v", output.String(), err)
+	}
+}
+
 func TestExitCodeForErrorUsesOneContract(t *testing.T) {
 	for _, test := range []struct {
 		code codes.Code
