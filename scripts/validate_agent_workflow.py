@@ -16,7 +16,6 @@ EXPECTED = {
     "review-mach-architecture",
     "validate-mach-engine-import",
     "validate-mach-go-live",
-    "validate-mach-vms",
 }
 
 

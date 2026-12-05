@@ -5,7 +5,7 @@ description: Coordinate the Go port loop when asked to continue the Go port, rep
 
 # Coordinate Mach Go Port
 
-Rust is a reference, not a runtime dependency. Scaffolding or compilation never proves Go readiness.
+The Go product is the only implementation in the tree; Rust v0.15.0 lives in git history and the `v0.15.0` tag. Scaffolding or compilation never proves Go readiness. Retire this skill once v0.16.0 ships.
 
 ## Workflow
 
@@ -17,11 +17,11 @@ Rust is a reference, not a runtime dependency. Scaffolding or compilation never 
 6. The coordinator alone owns `just go-check`, live runs, `docs/GO_PORT_PLAN.md` edits, and commits. Send failures back to the owning agent; take over a stalled diff.
 7. Before committing cross-cutting diffs, run parallel architecture and safety reviewers using `$review-mach-architecture`.
 8. Verify in order: focused `go test` for the package, `just go-check`, `just agent-check`, `git diff --check`, `bash -n tests/*.sh`.
-9. Commit with conventional messages (`feat(go)`, `fix(go)`, `test(go)`, `docs(port): record <gate> status`); docs in separate commits. Never use `just install`; it overwrites the Rust fallback.
+9. Commit with conventional messages (`feat(go)`, `fix(go)`, `test(go)`, `docs(port): record <gate> status`); docs in separate commits. `just install` only stages under `~/.local`, but one coordinator owns it.
 10. Report three short blocks: done, remaining gates, blocked on external input.
 
 ## Boundaries
 
-- Stop and ask at external-fixture boundaries: a real stopped Rust disk, an approved vmnet identity, sudo resolver writes. Do not fake them.
+- Stop and ask at external-fixture boundaries: a real stopped Rust-era disk, an approved vmnet identity, sudo resolver writes. Do not fake them.
 - Unit tests that bind Unix sockets can exceed the socket path limit under a long `TMPDIR`; use a short one (for example `/private/tmp/mg`) and report it.
 - Use `$validate-mach-go-live` for live suites, `$validate-mach-engine-import` for the engine import gate, `$review-mach-architecture` for boundaries, and `$release-mach` for packaging and release.

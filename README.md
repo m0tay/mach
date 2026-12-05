@@ -4,35 +4,40 @@
   <p>Linux virtual machines and container integration for Apple Silicon Macs.</p>
 </div>
 
-Mach uses Apple's Virtualization.framework through Rust and Objective-C. It provides a Linux command runner, machine lifecycle commands, and optional Docker and Kubernetes services. Low overhead and interface parity with OrbStack are project goals; no reproducible performance comparison is published here.
+Mach is written in Go and uses Apple's Virtualization.framework through purego Objective-C bindings. It provides a transparent Linux command portal (`mach`), an administration tool (`machctl`), and optional Docker and Kubernetes services. Low overhead and interface parity with OrbStack are project goals; no reproducible performance comparison is published here.
+
+v0.16.0 is the Go cutover and is still in progress. The remaining acceptance gates are tracked in [docs/GO_PORT_PLAN.md](docs/GO_PORT_PLAN.md); a source checkout is not a published release. The previous Rust implementation (v0.15.0) is no longer in this tree; its source is available from git history and the `v0.15.0` tag.
 
 ### Installation
 
-Requires an Apple Silicon Mac running macOS Sonoma or later. The packaging script creates a local distribution archive; `./install.sh --sync-tap` also synchronizes a local Homebrew tap. Release definitions use GitHub release archives. A release is installable through Homebrew only after its archive is published and the tap definitions are synchronized; a local build alone does not publish it.
+Requires an Apple Silicon Mac running macOS Sonoma or later (the live suites require macOS 26) and, for building from source, Go 1.27 (`nix develop` provides it) and the Apple command line tools. A release is installable through Homebrew only after its archive is published and the tap definitions are synchronized; a local build alone does not publish it.
 
-From a source checkout with the Rust toolchain and Apple command line tools installed:
+From a source checkout:
 
 ```bash
 just install
 ```
 
-This builds and signs the executable with virtualization entitlements, installs development binaries in `~/.cargo/bin`, and packages the distribution. Check `command -v mach` and `mach --version` to confirm which installation your shell uses.
+This builds the signed archive and stages it under `~/.local` (override with `MACH_PREFIX`), linking `mach` and `machctl` into `~/.local/bin`. It does not touch Homebrew, launchd, or `~/.mach`. Check `command -v mach` and `mach --version` to confirm which installation your shell uses; an earlier `PATH` entry wins. For a development build without installing, `just build` writes signed binaries to `.build/`. `just package` writes the distribution archive to `dist/`.
+
+Mach keeps its state under `~/.mach`. Disks and Docker/K3s state from a Rust-era installation are user data and are never changed in place; import them explicitly (see `machctl docker import` and `machctl system migrate`).
 
 ### First use
 
 ```bash
-mach                         # Prepare a default Debian VM if needed, then open a shell
+mach                         # Open a shell in the default VM (offers to create an Ubuntu VM if none exists)
 mach uname -a                # Run a Linux command
 mach -m debian -u root whoami
-machctl create ubuntu dev    # Create a separate Ubuntu machine named dev
-machctl list                 # Configured allocations and machine status
+machctl vm create debian     # Create a Debian machine
+machctl vm ls                # Configured machines and their status
 ```
 
-First use may download a cloud image, create a disk, boot Linux, and wait for SSH. It requires network access and takes longer than connecting to an already running VM. Machine creation defaults to Ubuntu when no distribution is specified; automatic first-use onboarding creates Debian.
+First use may download a cloud image, create a disk, boot Linux, and wait for the guest agent. It requires network access and takes longer than connecting to an already running VM.
 
 ### Docker and Kubernetes
 
 ```bash
+machctl docker enable
 machctl docker start
 # With the host Docker CLI installed:
 docker --context mach ps
@@ -40,44 +45,44 @@ docker --context mach run --rm --name web -p 8080:80 nginx:alpine
 # From another terminal: curl http://localhost:8080
 machctl docker status
 
-machctl k8s enable
 # With kubectl installed:
+machctl k8s status
 kubectl --context mach get nodes
-machctl k8s disable
 ```
 
-Docker and K3s use the protected `mach-system` infrastructure VM. Docker uses dockerd; K3s uses its own containerd. Images built in Docker are not automatically available in Kubernetes. Published Docker TCP ports are forwarded by the background daemon; domain routing and TLS depend on the daemon and macOS resolver/trust configuration. Use `machctl doctor`, `machctl daemon status`, and `machctl dns status` to diagnose integration failures.
+Docker and K3s use the protected `mach-system` infrastructure VM. Docker uses dockerd; K3s uses its own containerd. Images built in Docker are not automatically available in Kubernetes. Published Docker ports are forwarded by the controller on `127.0.0.1`; domain routing depends on the controller, the macOS resolver (`machctl dns enable`), and guest service health. Use `machctl system doctor`, `machctl system status`, and `machctl dns status` to diagnose integration failures.
 
 `mach docker ...` runs the guest's Docker command in the selected user machine. Use the host `docker --context mach ...` for the infrastructure engine and `machctl docker ...` to manage it.
 
 ### Command boundaries
 
-`mach` opens a Linux shell or runs a guest command. It reserves basic machine lifecycle verbs (`start`, `stop`, `restart`, `shell`, `create`, `delete`, `list`/`ls`) and `menu`. Use `-w DIR` to choose a guest working directory. Otherwise a shared host working directory under `/Users` is used when present in the guest, falling back to the guest home directory. Use `mach -- <command> ...` to run a guest executable whose name is reserved locally. Arguments are passed literally; quote a guest shell command explicitly with `mach sh -c '...'` when shell expansion is needed. Administration belongs to `machctl`:
+`mach` opens a Linux shell or runs a guest command. It owns only its portal flags: `-m MACHINE`, `-u USER`, `-C DIRECTORY` (guest working directory), `-e KEY[=VALUE]`, `--`, `--help`, and `--version`. Everything else is passed literally to the guest, so `mach stop` runs a guest program named `stop`; it never stops a VM. Without `-C`, a host working directory under `/Users` is used when it exists in the guest. Use `mach -- <command> ...` for a guest command that begins with a hyphen, and `mach sh -c '...'` when shell expansion is needed. Administration belongs to `machctl`:
 
 ```bash
-machctl top
-machctl inspect dev --json
-machctl clone dev dev-backup
-machctl docker logs -n 50
-machctl doctor
+machctl vm inspect dev --json
+machctl vm clone dev dev-backup
+machctl vm stop dev
+machctl vm logs dev
+machctl system doctor
 ```
 
 Host `/Users` sharing uses VirtioFS. Guest access therefore includes host files; treat guest commands as having access to those shared files. APFS cloning can share disk blocks, but subsequent writes consume storage. Guest RAM allocations, VM processes, and background services all contribute to total host memory use.
 
-Run `mach --help`, `machctl --help`, or a command's `--help` for options. Unix documentation is installed as `man mach` and `man machctl`.
+Run `mach --help`, `machctl help`, or `machctl help GROUP` for options. Unix documentation is installed as `man mach` and `man machctl`.
 
 ### Development and validation
 
 Read [AGENTS.md](AGENTS.md) before changing the project. The root `justfile` is the stable command interface for humans and coding agents:
 
 ```bash
-just check       # metadata and type checks
-just test        # unit and documentation tests
-just install     # signed build, local install, and package
+just build       # signed debug binaries in .build/
+just check       # metadata, lint and type checks
+just test        # unit and example tests
+just install     # signed archive staged under ~/.local
 just test-cli    # live CLI primitive suite
 just test-live   # full live virtualization suite
 ```
 
-Project-specific agent skills live under `.agents/skills`; `just agent-codex` and `just agent-claude` start clone-mode Docker Sandboxes. Live tests create task-owned machines and require a working macOS virtualization environment. A passing typecheck alone does not establish that VM boot, NAT, Docker forwarding, or Rosetta works.
+Project-specific agent skills live under `.agents/skills`; `just agent-codex` and `just agent-claude` start clone-mode Docker Sandboxes. Live tests create task-owned machines in a private state root and require a working macOS virtualization environment. A passing build or unit test alone does not establish that VM boot, NAT, Docker forwarding, or Rosetta works.
 
 MIT License.

@@ -11,17 +11,17 @@ Run the release as an evidence-producing sequence. Do not treat a local archive 
 
 1. Read `AGENTS.md` and [references/release-checklist.md](references/release-checklist.md).
 2. Confirm the requested SemVer transition and run `just version-set X.Y.Z`.
-3. Run `just check`, `just test`, `just install`, and `just test-cli`. Use `$validate-mach-vms` when the release affects live behavior.
-4. Verify the signed binary, both CLI version outputs, archive contents, archive checksum, manpages, completions, and Homebrew definitions.
+3. Run `just check`, `just test`, `just go-check`, `just nix-check`, and `just test-cli`. Use `$validate-mach-go-live` when the release affects live behavior.
+4. Run `just release` (alias `just release-go`) to build the signed archive and render the Homebrew definitions; it does not install. Then run `just verify-go-package ARCHIVE`, `just install-go-staged ARCHIVE DESTDIR`, and `just test-go-package-install`. Verify the signed `machd`, both CLI version outputs, archive contents (`machd`, `mach-agent`, assets, manpages, completions), archive checksum, and Homebrew definitions.
 5. Review the complete diff and stage only release-owned files, including the generated archive.
 6. Commit conventionally and create the annotated `vX.Y.Z` tag.
 7. Check the remote branch, authentication, and target release URL before pushing or publishing. Never overwrite unrelated remote work.
-8. Publish the exact reviewed archive, verify the remote URL and checksum, then synchronize/reinstall Homebrew and recheck installed versions.
+8. Publish the exact reviewed archive, verify the remote URL and checksum, then synchronize the tap (`./install.sh --sync-tap`), reinstall through Homebrew, and recheck installed versions.
 9. Restart the menu process only if it was running before the release.
 10. Record commands, exits, checksums, publication status, and any unresolved blocker.
 
-## Go port staging
+## Notes
 
-Preparation is not release. Go staging uses `just package-go`, `just verify-go-package`, and `just install-go-staged` (`scripts/stage_go_install.sh`) with a temporary DESTDIR under `/private/tmp`. Never run `just install` in Go work; it overwrites the Rust fallback. The Go cutover uses `just release-go` (`./install.sh --go`: packages the Go archive and rewrites the Homebrew definitions without installing); `just install` stays the Rust path until then. The Go cutover to v0.16.0 happens only after the `docs/GO_PORT_PLAN.md` gates pass. Details: [references/release-checklist.md](references/release-checklist.md).
+`just install` stages a local build under `~/.local` for development; it is not a release step. Never hand-edit `Formula/` or `Casks/`; `just release` renders them. The v0.16.0 Go cutover happens only after the `docs/GO_PORT_PLAN.md` gates pass. Details: [references/release-checklist.md](references/release-checklist.md).
 
 Stop and report a blocker if publication or authentication fails. Local packaging is not a substitute for remote verification.

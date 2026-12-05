@@ -3,19 +3,24 @@
 ## Prepare
 
 - Working tree and remote target reviewed.
-- `VERSION`, Cargo metadata, lockfile, manpage headers, and Homebrew version/URLs synchronized.
+- `just version-set X.Y.Z` run; `VERSION`, manpage headers, and Homebrew version/URLs synchronized (`just version-check`).
 - Product change warrants a release; workflow-only changes do not.
+- Every `docs/GO_PORT_PLAN.md` gate required for the release has passed.
 
 ## Verify locally
 
 - `just check`
 - `just test`
-- `just install`
+- `just go-check` and `just nix-check`
 - `just test-cli`
-- Applicable live validation through `$validate-mach-vms`
-- `codesign --verify --strict target/release/mach`
+- Applicable live validation through `$validate-mach-go-live`
+- `just release` renders the archive and Homebrew definitions without installing
+- `just verify-go-package ARCHIVE` (`scripts/check_go_release_archive.py`; the `mach` and `machctl` symlinks to `machd` must be exactly as expected, unexpected symlinks are rejected)
+- `just install-go-staged ARCHIVE DESTDIR` (`scripts/stage_go_install.sh`; DESTDIR must be absolute, beneath the temporary root, and not symlinked; `/var` canonicalizes to `/private/var`)
+- `just test-go-package-install` (throwaway keg-only tap)
+- `codesign --verify --strict` on the staged `machd`
 - `mach --version` and `machctl --version` match `VERSION`
-- Distribution archive contains binaries, assets, entitlements, manpages, and non-empty completions
+- Archive contains `machd`, `mach-agent`, assets, entitlements, manpages, and non-empty completions
 - Archive SHA256 matches both Homebrew definitions
 
 ## Publish and refresh
@@ -28,13 +33,4 @@
 - Homebrew cask reinstalled and both installed CLI versions verified
 - Previously running menu process selectively restarted and version verified
 
-Report local, remote, and installed verification separately.
-
-## Go port staging (not a release)
-
-- `just package-go [dir]` builds a signed Go archive without installing or changing release metadata.
-- `just verify-go-package ARCHIVE` runs `scripts/check_go_release_archive.py`; the archive places `mach`/`machctl` symlinks to `machd` before it, so unexpected symlinks must be rejected.
-- `just install-go-staged ARCHIVE DESTDIR` runs `scripts/stage_go_install.sh`; DESTDIR must be absolute, beneath the temporary root, and not symlinked. `/var` canonicalizes to `/private/var`.
-- `just go-check` covers the archive checker and staging script tests.
-- During staging do not change `VERSION`, tag, publish, run `just install`, or run launchctl.
-- Cut to v0.16.0 only after every `docs/GO_PORT_PLAN.md` gate passes.
+Report local, remote, and installed verification separately. Do not change `VERSION`, tag, publish, or run launchctl while only staging.
