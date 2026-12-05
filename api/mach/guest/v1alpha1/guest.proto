@@ -30,6 +30,8 @@ message ExecStart {
   bool terminal = 5;
   uint32 rows = 6;
   uint32 columns = 7;
+  // Fall back to the home directory when working_directory does not exist.
+  bool working_directory_optional = 8;
 }
 
 message TerminalResize {

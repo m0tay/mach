@@ -26,6 +26,7 @@ func parsePortal(args []string, cwd string, lookup func(string) (string, bool)) 
 	start := &api.ExecStart{}
 	if cwd == "/Users" || strings.HasPrefix(cwd, "/Users/") {
 		start.WorkingDirectory = cwd
+		start.WorkingDirectoryOptional = true
 	}
 	for len(args) != 0 {
 		option := args[0]
@@ -53,6 +54,7 @@ func parsePortal(args []string, cwd string, lookup func(string) (string, bool)) 
 			start.User = value
 		case "-C":
 			start.WorkingDirectory = value
+			start.WorkingDirectoryOptional = false
 		case "-e":
 			key, _, assigned := strings.Cut(value, "=")
 			if key == "" {

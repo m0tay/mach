@@ -26,13 +26,13 @@ func TestPortalOptions(t *testing.T) {
 	lookup := func(name string) (string, bool) { return "inherited", name == "TOKEN" }
 	start, err := parsePortal([]string{"-m", "vm", "-u", "root", "-e", "TOKEN", "-e", "EMPTY=", "start", "--help"}, "/Users/test", lookup)
 	if err != nil || start.GetMachine() != "vm" || start.GetUser() != "root" ||
-		start.GetWorkingDirectory() != "/Users/test" ||
+		start.GetWorkingDirectory() != "/Users/test" || !start.GetWorkingDirectoryOptional() ||
 		!slices.Equal(start.GetEnvironment(), []string{"TOKEN=inherited", "EMPTY="}) ||
 		!slices.Equal(start.GetArguments(), []string{"start", "--help"}) {
 		t.Fatalf("parse portal prefix: %v, %v", start, err)
 	}
-	start, err = parsePortal([]string{"-C", "/tmp", "--", "-guest"}, "/UsersBackup/test", lookup)
-	if err != nil || start.GetWorkingDirectory() != "/tmp" || !slices.Equal(start.GetArguments(), []string{"-guest"}) {
+	start, err = parsePortal([]string{"-C", "/tmp", "--", "-guest"}, "/Users/test", lookup)
+	if err != nil || start.GetWorkingDirectory() != "/tmp" || start.GetWorkingDirectoryOptional() || !slices.Equal(start.GetArguments(), []string{"-guest"}) {
 		t.Fatalf("parse portal delimiter: %v, %v", start, err)
 	}
 	if _, err := parsePortal([]string{"-e", "MISSING"}, "", lookup); err == nil {

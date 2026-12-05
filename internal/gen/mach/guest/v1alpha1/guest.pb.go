@@ -197,8 +197,10 @@ type ExecStart struct {
 	Terminal         bool                   `protobuf:"varint,5,opt,name=terminal,proto3" json:"terminal,omitempty"`
 	Rows             uint32                 `protobuf:"varint,6,opt,name=rows,proto3" json:"rows,omitempty"`
 	Columns          uint32                 `protobuf:"varint,7,opt,name=columns,proto3" json:"columns,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Fall back to the home directory when working_directory does not exist.
+	WorkingDirectoryOptional bool `protobuf:"varint,8,opt,name=working_directory_optional,json=workingDirectoryOptional,proto3" json:"working_directory_optional,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *ExecStart) Reset() {
@@ -278,6 +280,13 @@ func (x *ExecStart) GetColumns() uint32 {
 		return x.Columns
 	}
 	return 0
+}
+
+func (x *ExecStart) GetWorkingDirectoryOptional() bool {
+	if x != nil {
+		return x.WorkingDirectoryOptional
+	}
+	return false
 }
 
 type TerminalResize struct {
@@ -1108,7 +1117,7 @@ const file_mach_guest_v1alpha1_guest_proto_rawDesc = "" +
 	"machine_id\x18\x02 \x01(\tR\tmachineId\x12%\n" +
 	"\x0euptime_seconds\x18\x03 \x01(\x04R\ruptimeSeconds\x12\"\n" +
 	"\fcapabilities\x18\x04 \x03(\tR\fcapabilities\x12!\n" +
-	"\fip_addresses\x18\x05 \x03(\tR\vipAddresses\"\xd6\x01\n" +
+	"\fip_addresses\x18\x05 \x03(\tR\vipAddresses\"\x94\x02\n" +
 	"\tExecStart\x12\x12\n" +
 	"\x04user\x18\x01 \x01(\tR\x04user\x12+\n" +
 	"\x11working_directory\x18\x02 \x01(\tR\x10workingDirectory\x12\x1c\n" +
@@ -1116,7 +1125,8 @@ const file_mach_guest_v1alpha1_guest_proto_rawDesc = "" +
 	"\venvironment\x18\x04 \x03(\tR\venvironment\x12\x1a\n" +
 	"\bterminal\x18\x05 \x01(\bR\bterminal\x12\x12\n" +
 	"\x04rows\x18\x06 \x01(\rR\x04rows\x12\x18\n" +
-	"\acolumns\x18\a \x01(\rR\acolumns\">\n" +
+	"\acolumns\x18\a \x01(\rR\acolumns\x12<\n" +
+	"\x1aworking_directory_optional\x18\b \x01(\bR\x18workingDirectoryOptional\">\n" +
 	"\x0eTerminalResize\x12\x12\n" +
 	"\x04rows\x18\x01 \x01(\rR\x04rows\x12\x18\n" +
 	"\acolumns\x18\x02 \x01(\rR\acolumns\"\x81\x02\n" +

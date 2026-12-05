@@ -1964,8 +1964,10 @@ type ExecStart struct {
 	Rows             uint32                 `protobuf:"varint,7,opt,name=rows,proto3" json:"rows,omitempty"`
 	Columns          uint32                 `protobuf:"varint,8,opt,name=columns,proto3" json:"columns,omitempty"`
 	EphemeralDistro  string                 `protobuf:"bytes,9,opt,name=ephemeral_distro,json=ephemeralDistro,proto3" json:"ephemeral_distro,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The portal's implicit host directory: fall back to the home directory if absent.
+	WorkingDirectoryOptional bool `protobuf:"varint,10,opt,name=working_directory_optional,json=workingDirectoryOptional,proto3" json:"working_directory_optional,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *ExecStart) Reset() {
@@ -2059,6 +2061,13 @@ func (x *ExecStart) GetEphemeralDistro() string {
 		return x.EphemeralDistro
 	}
 	return ""
+}
+
+func (x *ExecStart) GetWorkingDirectoryOptional() bool {
+	if x != nil {
+		return x.WorkingDirectoryOptional
+	}
+	return false
 }
 
 type TerminalResize struct {
@@ -3823,7 +3832,7 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bresource\x18\x02 \x01(\tR\bresource\x12\x14\n" +
 	"\x05state\x18\x03 \x01(\tR\x05state\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"\x9b\x02\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\xd9\x02\n" +
 	"\tExecStart\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x12\n" +
 	"\x04user\x18\x02 \x01(\tR\x04user\x12+\n" +
@@ -3833,7 +3842,9 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\bterminal\x18\x06 \x01(\bR\bterminal\x12\x12\n" +
 	"\x04rows\x18\a \x01(\rR\x04rows\x12\x18\n" +
 	"\acolumns\x18\b \x01(\rR\acolumns\x12)\n" +
-	"\x10ephemeral_distro\x18\t \x01(\tR\x0fephemeralDistro\">\n" +
+	"\x10ephemeral_distro\x18\t \x01(\tR\x0fephemeralDistro\x12<\n" +
+	"\x1aworking_directory_optional\x18\n" +
+	" \x01(\bR\x18workingDirectoryOptional\">\n" +
 	"\x0eTerminalResize\x12\x12\n" +
 	"\x04rows\x18\x01 \x01(\rR\x04rows\x12\x18\n" +
 	"\acolumns\x18\x02 \x01(\rR\acolumns\"\x87\x02\n" +

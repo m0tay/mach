@@ -42,7 +42,7 @@ func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecR
 		return err
 	}
 	initial := &guest.ExecStart{
-		User: start.GetUser(), WorkingDirectory: start.GetWorkingDirectory(), Arguments: start.GetArguments(),
+		User: start.GetUser(), WorkingDirectory: start.GetWorkingDirectory(), WorkingDirectoryOptional: start.GetWorkingDirectoryOptional(), Arguments: start.GetArguments(),
 		Environment: start.GetEnvironment(), Terminal: start.GetTerminal(), Rows: start.GetRows(), Columns: start.GetColumns(),
 	}
 	if err := commands.Send(&guest.ExecRequest{Payload: &guest.ExecRequest_Start{Start: initial}}); err != nil && !errors.Is(err, io.EOF) {

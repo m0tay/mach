@@ -234,6 +234,8 @@ message ExecStart {
   uint32 rows = 7;
   uint32 columns = 8;
   string ephemeral_distro = 9;
+  // The portal's implicit host directory: fall back to the home directory if absent.
+  bool working_directory_optional = 10;
 }
 
 message TerminalResize {

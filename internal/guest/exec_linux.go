@@ -244,6 +244,11 @@ func (a *Agent) command(ctx context.Context, start *api.ExecStart) (*exec.Cmd, e
 	}
 	cmd.SysProcAttr = process
 	cmd.Dir = start.GetWorkingDirectory()
+	if start.GetWorkingDirectoryOptional() {
+		if info, err := os.Stat(cmd.Dir); err != nil || !info.IsDir() {
+			cmd.Dir = ""
+		}
+	}
 	if cmd.Dir == "" {
 		cmd.Dir = identity.HomeDir
 	}
