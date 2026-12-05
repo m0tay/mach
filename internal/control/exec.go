@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"time"
 
@@ -11,7 +12,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+var errAgentStartupTimeout = errors.New("guest agent startup timed out")
 
 func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse]) (resultErr error) {
 	first, err := stream.Recv()
@@ -121,6 +125,23 @@ func (s *server) machineGuestClientMode(ctx context.Context, name string, start 
 	if err != nil && start && s.nativeWorkers && status.Code(err) != codes.FailedPrecondition {
 		if worker, started := s.startWorker(ctx, result.GetMachine()); started == nil {
 			err = s.waitForWorker(ctx, client, worker, result.GetMachine())
+			if errors.Is(err, errAgentStartupTimeout) && s.claimWorkerRetry(worker, ctx) {
+				s.events.publish("worker.retry", result.GetMachine().GetName(), "retrying after guest agent startup timeout", timestamppb.Now())
+				_ = connection.Close()
+				if retry, retryErr := s.startWorkerRetry(ctx, result.GetMachine()); retryErr == nil {
+					var retryConnection *grpc.ClientConn
+					retryConnection, retryErr = connectSocket(GuestSocketPath(s.root, id))
+					if retryErr == nil {
+						connection = retryConnection
+						client = guest.NewGuestServiceClient(connection)
+						err = s.waitForWorker(ctx, client, retry, result.GetMachine())
+					} else {
+						err = status.Error(codes.Unavailable, retryErr.Error())
+					}
+				} else {
+					err = retryErr
+				}
+			}
 		} else {
 			err = started
 		}
@@ -183,6 +204,9 @@ func (s *server) waitForWorker(ctx context.Context, client guest.GuestServiceCli
 	for {
 		select {
 		case <-worker.done:
+			if worker.agentStartupTimedOut {
+				return fmt.Errorf("%w: VM worker exited. See %s", errAgentStartupTimeout, worker.logPath)
+			}
 			return status.Errorf(codes.Unavailable, "VM worker exited. See %s", worker.logPath)
 		case <-startup.Done():
 			return status.Errorf(codes.Unavailable, "VM worker readiness timed out. See %s", worker.logPath)
@@ -193,7 +217,16 @@ func (s *server) waitForWorker(ctx context.Context, client guest.GuestServiceCli
 				if len(health.GetIpAddresses()) > 0 {
 					ipAddress = health.GetIpAddresses()[0]
 				}
-				s.workerReady(machine.GetId(), machine.GetName(), worker, ipAddress)
+				if worker.directory == "" {
+					worker.ready = true
+					worker.readyOnce.Do(func() { close(worker.readyDone) })
+					worker.releaseBootSlot()
+					s.events.publish("worker.ready", machine.GetName(), "", timestamppb.Now())
+				} else {
+					if err := s.workerReady(machine.GetId(), machine.GetName(), worker, ipAddress); err != nil {
+						return err
+					}
+				}
 				return nil
 			}
 			if status.Code(err) == codes.FailedPrecondition {

@@ -45,6 +45,8 @@ type server struct {
 	dns            *managedDNS
 	dnsAddress     string
 	workers        workerRegistry
+	bootGateMu     sync.Mutex
+	bootGate       *bootGate
 	ephemeral      chan struct{}
 	ephemeralDone  sync.WaitGroup
 }
@@ -79,9 +81,13 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	rpc := grpc.NewServer(grpc.MaxRecvMsgSize(maxMessageSize), grpc.MaxSendMsgSize(maxMessageSize),
 		grpc.UnaryInterceptor(requireDeadline),
 		grpc.InitialWindowSize(streamWindow), grpc.InitialConnWindowSize(2*streamWindow))
+	bootLimit := defaultBootConcurrency
+	if state, err := legacy.Load(root); err == nil {
+		bootLimit = configuredBootConcurrency(state.Config)
+	}
 	s := &server{
 		root: root, startedAt: timestamppb.Now(), nativeWorkers: nativeWorkers,
-		fixtureWorkers: fixtureWorkers, ephemeral: make(chan struct{}, 8), dnsAddress: DNSAddress(),
+		fixtureWorkers: fixtureWorkers, bootGate: newBootGate(bootLimit), ephemeral: make(chan struct{}, 8), dnsAddress: DNSAddress(),
 	}
 	if configErr != nil {
 		s.events.publish("controller.config_error", "config", configErr.Error(), timestamppb.Now())
@@ -102,6 +108,7 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 		_ = s.stopManagedK3sRelay(context.Background())
 		_ = s.stopManagedDockerRelay(context.Background())
 		s.engineMu.Unlock()
+		s.bootGateFor(legacy.Config{}).close()
 		s.workers.close()
 		s.ephemeralDone.Wait()
 	}()

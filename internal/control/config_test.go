@@ -7,7 +7,40 @@ import (
 	"testing"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+func TestBootConcurrencyConfig(t *testing.T) {
+	root := t.TempDir()
+	s := &server{root: root}
+
+	result, err := s.GetConfig(t.Context(), &api.GetConfigRequest{Key: "boot_concurrency"})
+	if err != nil || len(result.GetEntries()) != 1 || result.GetEntries()[0].GetValue() != "3" {
+		t.Fatalf("default boot concurrency: %v, %v", result, err)
+	}
+
+	for _, value := range []string{"0", "17", "-1", "3.5"} {
+		t.Run("reject "+value, func(t *testing.T) {
+			_, err := s.SetConfig(t.Context(), &api.SetConfigRequest{Key: "boot_concurrency", Value: value})
+			if status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("expected invalid argument, got %v", err)
+			}
+		})
+	}
+
+	if _, err := s.SetConfig(t.Context(), &api.SetConfigRequest{Key: "boot_concurrency", Value: "16"}); err != nil {
+		t.Fatal(err)
+	}
+	result, err = s.GetConfig(t.Context(), &api.GetConfigRequest{Key: "boot_concurrency"})
+	if err != nil || len(result.GetEntries()) != 1 || result.GetEntries()[0].GetValue() != "16" {
+		t.Fatalf("updated boot concurrency: %v, %v", result, err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "config.yaml"))
+	if err != nil || !strings.Contains(string(data), "boot_concurrency: 16") {
+		t.Fatalf("boot concurrency was not persisted: %s, %v", data, err)
+	}
+}
 
 func TestSetConfigPreservesLegacyDiskKeyAndOtherSettings(t *testing.T) {
 	for _, fixture := range []struct{ name, contents string }{

@@ -26,21 +26,29 @@ import (
 )
 
 type managedWorker struct {
-	process   *os.Process
-	done      chan struct{}
-	readyDone chan struct{}
-	readyOnce sync.Once
-	logPath   string
-	directory string
-	stopping  bool
-	ready     bool
-	ipAddress string
+	process              *os.Process
+	done                 chan struct{}
+	readyDone            chan struct{}
+	readyOnce            sync.Once
+	bootRelease          func()
+	retryClaimed         bool
+	agentStartupTimedOut bool
+	exitCode             int
+	machineID            string
+	logPath              string
+	directory            string
+	stopping             bool
+	ready                bool
+	ipAddress            string
 }
 
+const agentStartupTimeoutExitCode = worker.AgentStartupTimeoutExitCode
+
 type workerRegistry struct {
-	mu      sync.Mutex
-	byID    map[string]*managedWorker
-	closing bool
+	mu            sync.Mutex
+	byID          map[string]*managedWorker
+	stopRequested map[string]bool
+	closing       bool
 }
 
 func (s *server) StartMachine(ctx context.Context, req *api.StartMachineRequest) (*api.StartMachineResponse, error) {
@@ -58,12 +66,22 @@ func (s *server) StartMachine(ctx context.Context, req *api.StartMachineRequest)
 }
 
 func (s *server) startWorker(ctx context.Context, machine *api.Machine) (*managedWorker, error) {
+	s.clearStopRequest(machine.GetId())
+	return s.startWorkerMode(ctx, machine, false)
+}
+
+func (s *server) startWorkerRetry(ctx context.Context, machine *api.Machine) (*managedWorker, error) {
 	return s.startWorkerMode(ctx, machine, false)
 }
 
 // startProtectedLegacyWorker is reserved for an explicit engine lifecycle.
 // The public VM API always calls startWorker and cannot enable this exception.
 func (s *server) startProtectedLegacyWorker(ctx context.Context, machine *api.Machine) (*managedWorker, error) {
+	s.clearStopRequest(machine.GetId())
+	return s.startWorkerMode(ctx, machine, true)
+}
+
+func (s *server) startProtectedLegacyWorkerRetry(ctx context.Context, machine *api.Machine) (*managedWorker, error) {
 	return s.startWorkerMode(ctx, machine, true)
 }
 
@@ -78,23 +96,36 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 		return nil, status.Error(codes.Unavailable, "native VM workers require Apple Silicon macOS")
 	}
 	s.metadataMu.RLock()
-	defer s.metadataMu.RUnlock()
+	metadataLocked := true
+	defer func() {
+		if metadataLocked {
+			s.metadataMu.RUnlock()
+		}
+	}()
 	registry := &s.workers
 	registry.mu.Lock()
-	defer registry.mu.Unlock()
 	if ctx.Err() != nil || registry.closing {
+		registry.mu.Unlock()
 		return nil, status.Error(codes.Unavailable, "controller is shutting down or the request expired")
 	}
 	id := machine.GetId()
+	if registry.stopRequested != nil && registry.stopRequested[id] {
+		registry.mu.Unlock()
+		return nil, status.Error(codes.Aborted, "worker start was canceled by a stop request")
+	}
 	if existing := registry.byID[id]; existing != nil {
 		if existing.stopping {
+			registry.mu.Unlock()
 			return nil, status.Error(codes.Aborted, "worker is stopping")
 		}
+		registry.mu.Unlock()
 		return existing, nil
 	}
 	if len(registry.byID) >= 32 {
+		registry.mu.Unlock()
 		return nil, status.Error(codes.ResourceExhausted, "native VM worker limit reached")
 	}
+	registry.mu.Unlock()
 	state, err := legacy.Load(s.root)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
@@ -237,12 +268,41 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	s.metadataMu.RUnlock()
+	metadataLocked = false
+	bootRelease, _, err := s.bootGateFor(state.Config).acquire(ctx, func(position int) {
+		s.events.publish("worker.queued", machine.GetName(), fmt.Sprintf("waiting for boot slot (position %d)", position), timestamppb.Now())
+	})
+	if err != nil {
+		_ = closeWatchdog()
+		if errors.Is(err, errBootGateClosed) {
+			return nil, status.Error(codes.Unavailable, "controller is shutting down")
+		}
+		return nil, status.FromContextError(err).Err()
+	}
+	s.metadataMu.RLock()
+	metadataLocked = true
+	registry.mu.Lock()
+	if ctx.Err() != nil || registry.closing {
+		registry.mu.Unlock()
+		bootRelease()
+		return nil, status.Error(codes.Unavailable, "controller is shutting down or the request expired")
+	}
+	if existing := registry.byID[id]; existing != nil {
+		registry.mu.Unlock()
+		bootRelease()
+		_ = closeWatchdog()
+		return existing, nil
+	}
 	if err := cmd.Start(); err != nil {
+		registry.mu.Unlock()
+		bootRelease()
 		_ = closeWatchdog()
 		return nil, status.Error(codes.Unavailable, err.Error())
 	}
 	worker := &managedWorker{
-		process: cmd.Process, done: make(chan struct{}), readyDone: make(chan struct{}), logPath: log.Name(), directory: directory,
+		process: cmd.Process, done: make(chan struct{}), readyDone: make(chan struct{}), bootRelease: bootRelease,
+		logPath: log.Name(), directory: directory, machineID: id,
 	}
 	if registry.byID == nil {
 		registry.byID = make(map[string]*managedWorker)
@@ -253,7 +313,10 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 		err := cmd.Wait()
 		_ = closeWatchdog()
 		registry.mu.Lock()
-		defer registry.mu.Unlock()
+		if cmd.ProcessState != nil {
+			worker.exitCode = cmd.ProcessState.ExitCode()
+			worker.agentStartupTimedOut = worker.exitCode == agentStartupTimeoutExitCode
+		}
 		delete(registry.byID, id)
 		close(worker.done)
 		kind, message := "worker.exited", ""
@@ -264,12 +327,43 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 			kind = "worker.stopped"
 		}
 		s.events.publish(kind, machine.GetName(), message, timestamppb.Now())
+		registry.mu.Unlock()
+		worker.releaseBootSlot()
 	}()
 	go s.monitorWorker(worker, machine)
 	if workerCommand == "worker-agent-bootstrap" && needsLegacyBootstrap {
 		go s.bootstrapLegacyWorker(worker, machine, bootstrapMAC, bootstrapBaseline, bootstrapAgent, bootstrapIdentity)
 	}
 	return worker, nil
+}
+
+func (w *managedWorker) releaseBootSlot() {
+	if w.bootRelease != nil {
+		w.bootRelease()
+	}
+}
+
+func (s *server) claimWorkerRetry(worker *managedWorker, ctx context.Context) bool {
+	if worker == nil || ctx.Err() != nil {
+		return false
+	}
+	r := &s.workers
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closing || worker.stopping || worker.retryClaimed || r.stopRequested != nil && r.stopRequested[worker.machineID] {
+		return false
+	}
+	worker.retryClaimed = true
+	return true
+}
+
+func (s *server) clearStopRequest(id string) {
+	r := &s.workers
+	r.mu.Lock()
+	if r.stopRequested != nil {
+		delete(r.stopRequested, id)
+	}
+	r.mu.Unlock()
 }
 
 func (s *server) bootstrapLegacyWorker(worker *managedWorker, machine *api.Machine, mac net.HardwareAddr, baseline legacy.LeaseBaseline, agent []byte, identity guestIdentity) {
@@ -339,7 +433,12 @@ func (s *server) StopMachine(ctx context.Context, req *api.StopMachineRequest) (
 	}
 	registry := &s.workers
 	registry.mu.Lock()
-	worker := registry.byID[result.GetMachine().GetId()]
+	id := result.GetMachine().GetId()
+	if registry.stopRequested == nil {
+		registry.stopRequested = make(map[string]bool)
+	}
+	registry.stopRequested[id] = true
+	worker := registry.byID[id]
 	if worker == nil {
 		registry.mu.Unlock()
 		return nil, status.Error(codes.NotFound, "no controller-owned worker for this machine")
@@ -418,20 +517,36 @@ func (r *workerRegistry) snapshot(id string) (string, string) {
 	}
 }
 
-func (s *server) workerReady(id, name string, worker *managedWorker, ipAddress string) {
+func (s *server) workerReady(id, name string, worker *managedWorker, ipAddress string) error {
 	r := &s.workers
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	ready := false
 	if current := r.byID[id]; current == worker && !worker.stopping && !worker.ready {
-		managed, err := isManagedDisk(worker.directory, id)
-		if err != nil {
-			s.events.publish("worker.bootstrap_failed", name, err.Error(), timestamppb.Now())
-			return
-		}
-		if !managed {
-			if markerErr := atomicWrite(filepath.Join(worker.directory, legacyAgentMarker), []byte(id), 0o600); markerErr != nil {
-				s.events.publish("worker.bootstrap_failed", name, markerErr.Error(), timestamppb.Now())
-				return
+		if worker.directory != "" {
+			managed, err := isManagedDisk(worker.directory, id)
+			if err != nil {
+				s.events.publish("worker.bootstrap_failed", name, err.Error(), timestamppb.Now())
+				worker.stopping = true
+				if worker.process != nil {
+					_ = worker.process.Signal(syscall.SIGTERM)
+				} else {
+					worker.releaseBootSlot()
+				}
+				r.mu.Unlock()
+				return status.Error(codes.FailedPrecondition, err.Error())
+			}
+			if !managed {
+				if markerErr := atomicWrite(filepath.Join(worker.directory, legacyAgentMarker), []byte(id), 0o600); markerErr != nil {
+					s.events.publish("worker.bootstrap_failed", name, markerErr.Error(), timestamppb.Now())
+					worker.stopping = true
+					if worker.process != nil {
+						_ = worker.process.Signal(syscall.SIGTERM)
+					} else {
+						worker.releaseBootSlot()
+					}
+					r.mu.Unlock()
+					return status.Error(codes.FailedPrecondition, markerErr.Error())
+				}
 			}
 		}
 		worker.ipAddress = ipAddress
@@ -441,7 +556,13 @@ func (s *server) workerReady(id, name string, worker *managedWorker, ipAddress s
 		}
 		worker.readyOnce.Do(func() { close(worker.readyDone) })
 		s.events.publish("worker.ready", name, "", timestamppb.Now())
+		ready = true
 	}
+	r.mu.Unlock()
+	if ready {
+		worker.releaseBootSlot()
+	}
+	return nil
 }
 
 func waitWorkerReady(ctx context.Context, worker *managedWorker) error {
@@ -451,6 +572,9 @@ func waitWorkerReady(ctx context.Context, worker *managedWorker) error {
 	case <-wait.Done():
 		return status.FromContextError(wait.Err()).Err()
 	case <-worker.done:
+		if worker.agentStartupTimedOut {
+			return fmt.Errorf("%w: VM worker exited before becoming ready", errAgentStartupTimeout)
+		}
 		select {
 		case <-worker.readyDone:
 			return nil

@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var templateName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -54,6 +55,20 @@ func loadEphemeralTemplate(root, distro string) (ephemeralTemplate, string, erro
 }
 
 func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.GuestServiceClient, func() error, error) {
+	for attempt := 0; ; attempt++ {
+		client, finish, err := s.ephemeralClientOnce(ctx, distro)
+		if err == nil {
+			return client, finish, nil
+		}
+		if attempt == 0 && errors.Is(err, errAgentStartupTimeout) && ctx.Err() == nil {
+			s.events.publish("worker.retry", distro, "retrying after guest agent startup timeout", timestamppb.Now())
+			continue
+		}
+		return nil, nil, err
+	}
+}
+
+func (s *server) ephemeralClientOnce(ctx context.Context, distro string) (guest.GuestServiceClient, func() error, error) {
 	if !s.nativeWorkers {
 		return nil, nil, status.Error(codes.Unavailable, "ephemeral VMs require Apple Silicon macOS")
 	}
@@ -104,13 +119,12 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 	cleanup = append(cleanup, lease.Close, func() error { return os.RemoveAll(scratch) })
 	id := filepath.Base(scratch)
 	var seedPath string
-	var rosetta bool
+	state, err := s.load()
+	if err != nil {
+		return nil, nil, err
+	}
+	rosetta := state.Config.Rosetta
 	if acquireImage {
-		state, err := s.load()
-		if err != nil {
-			return nil, nil, err
-		}
-		rosetta = state.Config.Rosetta
 		template, disk, err = prepareCloudTemplate(ctx, s.root, scratch, distro, id)
 		if err != nil {
 			return nil, nil, err
@@ -164,13 +178,29 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 	if err := ctx.Err(); err != nil {
 		return nil, nil, status.FromContextError(err).Err()
 	}
+	bootRelease, _, err := s.bootGateFor(state.Config).acquire(ctx, func(position int) {
+		s.events.publish("worker.queued", distro, fmt.Sprintf("waiting for boot slot (position %d)", position), timestamppb.Now())
+	})
+	if err != nil {
+		if errors.Is(err, errBootGateClosed) {
+			return nil, nil, status.Error(codes.Unavailable, "controller is shutting down")
+		}
+		return nil, nil, status.FromContextError(err).Err()
+	}
 	if err := cmd.Start(); err != nil {
+		bootRelease()
 		return nil, nil, status.Error(codes.Unavailable, err.Error())
 	}
-	w := &managedWorker{done: make(chan struct{}), logPath: log.Name()}
+	w := &managedWorker{process: cmd.Process, done: make(chan struct{}), readyDone: make(chan struct{}), bootRelease: bootRelease, logPath: log.Name()}
 	go func() {
-		cmd.Wait()
+		err := cmd.Wait()
+		if cmd.ProcessState != nil {
+			w.exitCode = cmd.ProcessState.ExitCode()
+			w.agentStartupTimedOut = w.exitCode == agentStartupTimeoutExitCode
+		}
 		close(w.done)
+		w.releaseBootSlot()
+		_ = err
 	}()
 	cleanup = append(cleanup, func() error {
 		select {

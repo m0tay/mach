@@ -144,7 +144,7 @@ func waitForAgent(ctx context.Context, dial virtioDial, expected string, retryId
 		}
 	}
 	return false, fmt.Errorf("guest agent did not become reachable after %s (%d health attempts): %w",
-		time.Since(started).Round(time.Millisecond), attempts, errors.Join(ctx.Err(), lastErr))
+		time.Since(started).Round(time.Millisecond), attempts, errors.Join(ErrAgentStartupTimeout, ctx.Err(), lastErr))
 }
 
 func finishAgentWait(err error, retryIdentityMismatch bool) bool {

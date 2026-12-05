@@ -14,6 +14,7 @@ import (
 	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type dockerBackend interface {
@@ -106,14 +107,25 @@ func (b controllerDockerBackend) Restart(ctx context.Context, machine *api.Machi
 }
 
 func (b controllerDockerBackend) startGuest(ctx context.Context, machine *api.Machine) (guest.GuestServiceClient, func() error, error) {
-	worker, err := b.server.startProtectedLegacyWorker(ctx, machine)
-	if err != nil {
-		return nil, nil, err
+	for attempt := 0; attempt < 2; attempt++ {
+		start := b.server.startProtectedLegacyWorker
+		if attempt != 0 {
+			start = b.server.startProtectedLegacyWorkerRetry
+		}
+		worker, err := start(ctx, machine)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := waitWorkerReady(ctx, worker); err != nil {
+			if attempt == 0 && errors.Is(err, errAgentStartupTimeout) && b.server.claimWorkerRetry(worker, ctx) {
+				b.server.events.publish("worker.retry", machine.GetName(), "retrying after guest agent startup timeout", timestamppb.Now())
+				continue
+			}
+			return nil, nil, err
+		}
+		return b.server.runningMachineGuestClient(ctx, machine.GetId())
 	}
-	if err := waitWorkerReady(ctx, worker); err != nil {
-		return nil, nil, err
-	}
-	return b.server.runningMachineGuestClient(ctx, machine.GetId())
+	return nil, nil, status.Error(codes.Unavailable, "infrastructure worker retry failed")
 }
 
 type managedDockerRelay struct {

@@ -19,6 +19,7 @@ func (s *server) GetConfig(_ context.Context, req *api.GetConfigRequest) (*api.G
 	}
 	cpus, memory, disk := machineResources(&api.CreateMachineRequest{}, state.Config)
 	entries := []*api.ConfigEntry{
+		{Key: "boot_concurrency", Value: strconv.FormatUint(uint64(state.Config.BootConcurrency), 10)},
 		{Key: "default_cpus", Value: strconv.FormatUint(uint64(cpus), 10)},
 		{Key: "default_memory_mib", Value: strconv.FormatUint(memory, 10)},
 		{Key: "default_disk_gib", Value: strconv.FormatUint(disk, 10)},
@@ -63,6 +64,9 @@ func (s *server) SetConfig(ctx context.Context, req *api.SetConfigRequest) (*api
 	if err := patchConfig(s.root, key, value); err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
+	if key == "boot_concurrency" {
+		s.bootGateFor(state.Config).setLimit(int(value.(uint64)))
+	}
 	return &api.SetConfigResponse{Entry: &api.ConfigEntry{Key: key, Value: fmt.Sprint(value)}}, nil
 }
 
@@ -80,6 +84,8 @@ func parseConfigSetting(key, input string) (any, error) {
 		maximum = math.MaxUint64 >> 20
 	case "default_disk_gib":
 		maximum = math.MaxInt64 >> 30
+	case "boot_concurrency":
+		maximum = maxBootConcurrency
 	default:
 		return nil, status.Errorf(codes.NotFound, "configuration key %q not found", key)
 	}

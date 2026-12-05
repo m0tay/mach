@@ -122,6 +122,9 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 			}
 			if err != nil {
 				fmt.Fprintln(stderr, err)
+				if worker.IsAgentStartupTimeout(err) {
+					return worker.AgentStartupTimeoutExitCode
+				}
 				return exitFailure
 			}
 			return 0
@@ -190,6 +193,9 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 			}
 			if err != nil {
 				fmt.Fprintln(stderr, err)
+				if worker.IsAgentStartupTimeout(err) {
+					return worker.AgentStartupTimeoutExitCode
+				}
 				return exitFailure
 			}
 			return 0

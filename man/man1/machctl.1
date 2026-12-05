@@ -171,7 +171,10 @@ stores.
 List configured VM network reservations.
 .TP
 .B config list
-List controller configuration.
+List controller configuration. The
+.B boot_concurrency
+key defaults to 3 and accepts an integer from 1 through 16; it controls the
+maximum number of VM boots allowed concurrently.
 .TP
 .BI config " get " key
 Print a configuration value.

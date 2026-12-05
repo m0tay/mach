@@ -15,7 +15,16 @@ import (
 const (
 	preparedAgentStartupTimeout = 45 * time.Second
 	managedAgentStartupTimeout  = 3 * time.Minute
+	// AgentStartupTimeoutExitCode lets the controller distinguish a guest that
+	// never exposed its agent from VM configuration and process failures.
+	AgentStartupTimeoutExitCode = 75
 )
+
+var ErrAgentStartupTimeout = errors.New("guest agent startup timed out")
+
+func IsAgentStartupTimeout(err error) bool {
+	return errors.Is(err, ErrAgentStartupTimeout)
+}
 
 type bootOptions struct {
 	expectedAgent         string
