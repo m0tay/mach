@@ -74,6 +74,7 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 			return err
 		}
 	}
+	_, configErr := legacy.Load(root)
 
 	rpc := grpc.NewServer(grpc.MaxRecvMsgSize(maxMessageSize), grpc.MaxSendMsgSize(maxMessageSize),
 		grpc.UnaryInterceptor(requireDeadline),
@@ -82,7 +83,9 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 		root: root, startedAt: timestamppb.Now(), nativeWorkers: nativeWorkers,
 		fixtureWorkers: fixtureWorkers, ephemeral: make(chan struct{}, 8), dnsAddress: DNSAddress(),
 	}
-	if state, loadErr := legacy.Load(root); loadErr == nil && state.Config.DNSEnabled {
+	if configErr != nil {
+		s.events.publish("controller.config_error", "config", configErr.Error(), timestamppb.Now())
+	} else if state, loadErr := legacy.Load(root); loadErr == nil && state.Config.DNSEnabled {
 		s.dnsMu.Lock()
 		startErr := s.startDNSLocked()
 		s.dnsMu.Unlock()
@@ -124,6 +127,9 @@ func requireDeadline(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next
 }
 
 func (s *server) Status(context.Context, *api.StatusRequest) (*api.StatusResponse, error) {
+	if _, err := s.load(); err != nil {
+		return nil, err
+	}
 	return &api.StatusResponse{
 		Version: version.Version, State: "ready", SocketPath: SocketPath(s.root), StartedAt: s.startedAt,
 		ManagedVmCreation: s.managedVMCreation(),
@@ -131,6 +137,9 @@ func (s *server) Status(context.Context, *api.StatusRequest) (*api.StatusRespons
 }
 
 func (s *server) Doctor(ctx context.Context, _ *api.DoctorRequest) (*api.DoctorResponse, error) {
+	if _, err := s.load(); err != nil {
+		return nil, err
+	}
 	if !s.probeMu.TryLock() {
 		return nil, status.Error(codes.Unavailable, "a native worker probe is already running")
 	}

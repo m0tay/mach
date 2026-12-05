@@ -81,12 +81,27 @@ type State struct {
 	Machines []Machine
 }
 
+var ErrConfigPathOutsideRoot = errors.New("configured path is outside state root")
+
 // Load reads the metadata snapshot. YAML takes precedence over JSON. An
 // invalid descriptor is reported so callers cannot mistake an incomplete
 // inventory for an empty one.
 func Load(root string) (State, error) {
 	state := State{Config: Config{Rosetta: true, DataDir: root, MachinesDir: filepath.Join(root, "machines")}}
 	if err := readMetadata(root, "config", &state.Config); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return State{}, err
+	}
+	if state.Config.DataDir == "" {
+		state.Config.DataDir = root
+	}
+	if state.Config.MachinesDir == "" {
+		state.Config.MachinesDir = filepath.Join(root, "machines")
+	}
+	var err error
+	if state.Config.DataDir, err = configuredPath(root, state.Config.DataDir, "data_dir"); err != nil {
+		return State{}, err
+	}
+	if state.Config.MachinesDir, err = configuredPath(root, state.Config.MachinesDir, "machines_dir"); err != nil {
 		return State{}, err
 	}
 
@@ -126,6 +141,52 @@ func Load(root string) (State, error) {
 		state.Machines = append(state.Machines, machine)
 	}
 	return state, nil
+}
+
+func configuredPath(root, configured, field string) (string, error) {
+	if configured == "" {
+		return configured, nil
+	}
+	candidate := configured
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(root, candidate)
+	}
+	candidate = filepath.Clean(candidate)
+	resolvedRoot, err := evalExistingPath(root)
+	if err != nil {
+		return "", err
+	}
+	resolvedCandidate, err := evalExistingPath(candidate)
+	if err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(resolvedRoot, resolvedCandidate)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("%w: config.yaml %s %s is outside state root %s; refusing to use another installation's %s (edit or remove %s)",
+			ErrConfigPathOutsideRoot, field, candidate, resolvedRoot, strings.TrimSuffix(field, "_dir"), field)
+	}
+	return candidate, nil
+}
+
+func evalExistingPath(path string) (string, error) {
+	var suffix []string
+	for current := filepath.Clean(path); ; current = filepath.Dir(current) {
+		resolved, err := filepath.EvalSymlinks(current)
+		if err == nil {
+			for index := len(suffix) - 1; index >= 0; index-- {
+				resolved = filepath.Join(resolved, suffix[index])
+			}
+			return resolved, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", err
+		}
+		suffix = append(suffix, filepath.Base(current))
+	}
 }
 
 func readMetadata(dir, stem string, value any) error {

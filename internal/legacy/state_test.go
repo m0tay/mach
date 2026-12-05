@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -76,6 +77,73 @@ func TestLoadConfigFormatPrecedence(t *testing.T) {
 	}
 }
 
+func TestLoadConfiguredMachinesDirStaysInsideRoot(t *testing.T) {
+	root := t.TempDir()
+	inside := filepath.Join(root, "custom-machines")
+	if err := os.Mkdir(inside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(root, "config.yaml"), []byte("machines_dir: custom-machines\n"))
+	state, err := Load(root)
+	if err != nil || state.Config.MachinesDir != inside {
+		t.Fatalf("relative machines_dir: %q, %v", state.Config.MachinesDir, err)
+	}
+
+	absolute := filepath.Join(root, "absolute-machines")
+	if err := os.Mkdir(absolute, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(root, "config.yaml"), []byte("machines_dir: "+absolute+"\n"))
+	state, err = Load(root)
+	if err != nil || state.Config.MachinesDir != absolute {
+		t.Fatalf("absolute machines_dir: %q, %v", state.Config.MachinesDir, err)
+	}
+}
+
+func TestLoadRejectsConfiguredPathOutsideRoot(t *testing.T) {
+	root := t.TempDir()
+	external := t.TempDir()
+	writeFixture(t, filepath.Join(root, "config.yaml"), []byte("machines_dir: "+external+"\n"))
+	_, err := Load(root)
+	if !errors.Is(err, ErrConfigPathOutsideRoot) {
+		t.Fatalf("error = %v, want ErrConfigPathOutsideRoot", err)
+	}
+	if !strings.Contains(err.Error(), external) || !strings.Contains(err.Error(), root) {
+		t.Fatalf("error = %v, want both configured path and state root", err)
+	}
+
+	link := filepath.Join(root, "machines-link")
+	if err := os.Symlink(external, link); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(root, "config.yaml"), []byte("machines_dir: "+link+"\n"))
+	_, err = Load(root)
+	if !errors.Is(err, ErrConfigPathOutsideRoot) {
+		t.Fatalf("symlink error = %v, want ErrConfigPathOutsideRoot", err)
+	}
+}
+
+func TestLoadUsesDefaultDirectories(t *testing.T) {
+	root := t.TempDir()
+	state, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Config.DataDir != root || state.Config.MachinesDir != filepath.Join(root, "machines") {
+		t.Fatalf("default directories: data=%q machines=%q", state.Config.DataDir, state.Config.MachinesDir)
+	}
+}
+
+func TestLoadRejectsConfiguredDataDirOutsideRoot(t *testing.T) {
+	root := t.TempDir()
+	external := t.TempDir()
+	writeFixture(t, filepath.Join(root, "config.yaml"), []byte("data_dir: "+external+"\n"))
+	_, err := Load(root)
+	if !errors.Is(err, ErrConfigPathOutsideRoot) {
+		t.Fatalf("error = %v, want ErrConfigPathOutsideRoot", err)
+	}
+}
+
 func writeFixture(t *testing.T, path string, content []byte) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -83,5 +151,16 @@ func writeFixture(t *testing.T, path string, content []byte) {
 	}
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoadMissingRootReturnsEmptyState(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "not-created-yet")
+	state, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load(missing root) = %v", err)
+	}
+	if len(state.Machines) != 0 || state.Config.MachinesDir != filepath.Join(root, "machines") {
+		t.Fatalf("state = %+v", state.Config)
 	}
 }
