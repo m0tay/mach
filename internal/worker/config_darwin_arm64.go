@@ -33,7 +33,7 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		var fromCString func(objcID, objcSelector, string) objcID
 		var fromObject func(objcID, objcSelector, objcID) objcID
 		var addObject func(objcID, objcSelector, objcID)
-		var attachDisk func(objcID, objcSelector, objcID, bool, *objcID) objcID
+		var attachDisk func(objcID, objcSelector, objcID, bool, int64, int64, *objcID) objcID
 		var createVariableStore func(objcID, objcSelector, objcID, uint64, *objcID) objcID
 		var validate func(objcID, objcSelector, *objcID) bool
 		var utf8 func(objcID, objcSelector) string
@@ -103,7 +103,9 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 		}
 		var failure objcID
 		diskClass := objcID(native.getClass("VZDiskImageStorageDeviceAttachment"))
-		disk := attachDisk(send(diskClass, sel("alloc")), sel("initWithURL:readOnly:error:"), url, !options.writable, &failure)
+		caching, synchronization := diskAttachmentModes()
+		attachSelector := sel("initWithURL:readOnly:cachingMode:synchronizationMode:error:")
+		disk := attachDisk(send(diskClass, sel("alloc")), attachSelector, url, !options.writable, caching, synchronization, &failure)
 		runtime.KeepAlive(&failure)
 		if disk == 0 {
 			return describe("attach raw disk", failure)
@@ -127,7 +129,7 @@ func withConfiguration(path string, cpus, memory uint64, options bootOptions, us
 			seedText := fromCString(objcID(native.getClass("NSString")), sel("stringWithUTF8String:"), seedPath)
 			seedURL := fromObject(objcID(native.getClass("NSURL")), sel("fileURLWithPath:"), seedText)
 			failure = 0
-			seedDisk := attachDisk(send(diskClass, sel("alloc")), sel("initWithURL:readOnly:error:"), seedURL, true, &failure)
+			seedDisk := attachDisk(send(diskClass, sel("alloc")), attachSelector, seedURL, true, caching, synchronization, &failure)
 			runtime.KeepAlive(&failure)
 			if seedDisk == 0 {
 				return describe("attach cloud-init seed", failure)
