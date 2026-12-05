@@ -184,7 +184,7 @@ Open:
 - An intermittent first-boot hang (empty console, so before cloud-init; the guest agent never listens) was seen only while several VMs booted concurrently; 21 sequential fresh boots on old and new builds were clean. It needs a deliberate concurrent-boot reproduction.
 - Performance: status, `vm ls`, and boot gates pass; transfer throughput (about 50–65% of Rust), idle controller RSS after bursts, and warm-exec host overhead (55 ms p95; a 5 ms run-loop slice reached 18 ms but needs an idle-CPU-safe design) remain open and are deferred.
 - Blocked on the user: AppKit menu interaction in an isolated account, and entitled vmnet forwarding (needs an approved signing identity).
-- Release: `just version-set 0.16.0`, `just release` (renders the Go Formula/Cask), tag, and publish.
+- Release: v0.16.0 prepared and tagged locally only (`ac3752c`, annotated tag `v0.16.0`, archive sha256 `ddccf3f4bb8406450ae093c6bdcc487406eb77dcafca7276b4a135fcedb2dce7`), installed under `~/.local` by `just install`. Not pushed or published to GitHub; the rendered Homebrew definitions point at a release URL that does not exist yet.
 
 ### Parallel execution
 
