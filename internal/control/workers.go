@@ -309,6 +309,7 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 	}
 	registry.byID[id] = worker
 	s.events.publish("worker.started", machine.GetName(), worker.logPath, timestamppb.Now())
+	registry.mu.Unlock()
 	go func() {
 		err := cmd.Wait()
 		_ = closeWatchdog()
