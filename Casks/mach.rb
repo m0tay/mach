@@ -1,6 +1,6 @@
 cask "mach" do
   version "0.16.0"
-  sha256 "ddccf3f4bb8406450ae093c6bdcc487406eb77dcafca7276b4a135fcedb2dce7"
+  sha256 "9fe4632c8da8556582d5c791435b51a90021af7a721bb7577f7e1fab5c899f04"
 
   url "https://github.com/m0tay/mach/releases/download/v0.16.0/mach-0.16.0-aarch64-apple-darwin.tar.gz"
   name "Mach"
