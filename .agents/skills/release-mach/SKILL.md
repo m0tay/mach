@@ -22,6 +22,6 @@ Run the release as an evidence-producing sequence. Do not treat a local archive 
 
 ## Go port staging
 
-Preparation is not release. Go staging uses `just package-go`, `just verify-go-package`, and `just install-go-staged` (`scripts/stage_go_install.sh`) with a temporary DESTDIR under `/private/tmp`. Never run `just install` in Go work; it overwrites the Rust fallback. The Go cutover to v0.16.0 happens only after the `docs/GO_PORT_PLAN.md` gates pass. Details: [references/release-checklist.md](references/release-checklist.md).
+Preparation is not release. Go staging uses `just package-go`, `just verify-go-package`, and `just install-go-staged` (`scripts/stage_go_install.sh`) with a temporary DESTDIR under `/private/tmp`. Never run `just install` in Go work; it overwrites the Rust fallback. The Go cutover uses `just release-go` (`./install.sh --go`: packages the Go archive and rewrites the Homebrew definitions without installing); `just install` stays the Rust path until then. The Go cutover to v0.16.0 happens only after the `docs/GO_PORT_PLAN.md` gates pass. Details: [references/release-checklist.md](references/release-checklist.md).
 
 Stop and report a blocker if publication or authentication fails. Local packaging is not a substitute for remote verification.
