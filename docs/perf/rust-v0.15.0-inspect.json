@@ -1,0 +1,36 @@
+{
+  "name": "rustperf1",
+  "id": "5b708709-7e9f-4d35-b745-e001cb558418",
+  "distro": "debian",
+  "arch": "aarch64",
+  "state": "running",
+  "pid": 57152,
+  "created_at": "2026-12-05T10:10:49.972808+00:00",
+  "hardware": {
+    "cpus": 2,
+    "memory_mb": 2048,
+    "memory_human": "2.0 GiB",
+    "disk_gb": 20,
+    "disk_human": "20 GiB"
+  },
+  "network": {
+    "ip_address": "192.168.65.28",
+    "mac_address": "52:54:00:12:84:18",
+    "domain": "rustperf1.mach.local",
+    "ssh_command": "ssh root@192.168.65.28",
+    "ssh_port": 22
+  },
+  "features": {
+    "rosetta": "active (x86_64 emulation enabled)",
+    "virtiofs_users": "mounted (/Users -> 1:1 host sharing)",
+    "docker_socket": null,
+    "isolated": false,
+    "is_system": false
+  },
+  "storage": {
+    "machine_dir": "/private/tmp/mg/pr/machines/rustperf1",
+    "disk_path": "/private/tmp/mg/pr/machines/rustperf1/disk.raw",
+    "cidata_path": "/private/tmp/mg/pr/machines/rustperf1/cidata.iso",
+    "efi_vars_path": "/private/tmp/mg/pr/machines/rustperf1/efi_vars.bin"
+  }
+}
