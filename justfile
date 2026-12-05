@@ -79,7 +79,7 @@ test-go-live-isolated:
 test-go-concurrent-boot-live:
     ./tests/test_go_concurrent_boot_live.sh
 
-# Exercise SSH-to-Virtio bootstrap with a task-owned Rust-like Debian fixture.
+# Exercise SSH-to-Virtio bootstrap with a task-owned legacy Debian fixture.
 test-go-legacy-bootstrap:
     ./tests/test_go_legacy_bootstrap.sh
 
@@ -99,7 +99,7 @@ test-go-apple-container-live:
 test-go-package-install:
     ./tests/test_go_package_install_live.sh
 
-# Verify Go migration and rollback on a cloned Rust VM disk.
+# Verify Go migration and rollback on a cloned legacy VM disk.
 test-go-migration machine-directory:
     ./tests/test_go_migration.sh "$1"
 

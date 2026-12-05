@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture staged Go warm command timings against a signed Rust baseline."""
+"""Capture staged Go warm command timings against the checked-in baseline."""
 
 import argparse
 import hashlib
@@ -9,7 +9,10 @@ import statistics
 from pathlib import Path
 import subprocess
 
-from rust_port_baseline import ROOT, benchmark_host, invoke, timings
+from benchmark_common import ROOT, benchmark_host, invoke, timings
+
+
+DEFAULT_BASELINE = next(ROOT.glob("docs/perf/*-v0.15.0-baseline.json"))
 
 
 GUEST_EXECS = 200
@@ -36,7 +39,7 @@ def main():
     parser.add_argument("--bin-dir", required=True, type=Path)
     parser.add_argument("--benchmark-home", required=True, type=Path)
     parser.add_argument("--machine", required=True)
-    parser.add_argument("--rust-report", required=True, type=Path)
+    parser.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if platform.system() != "Darwin" or platform.machine() != "arm64" or int(platform.mac_ver()[0].split(".")[0]) < 26:
@@ -46,15 +49,15 @@ def main():
         parser.error("--benchmark-home must contain a dedicated Mach configuration")
     if args.output.resolve().is_relative_to(ROOT):
         parser.error("--output must be outside the checkout")
-    with args.rust_report.open() as file:
+    with args.baseline.open() as file:
         baseline = json.load(file)
     host = benchmark_host()
     if baseline.get("benchmark_host") != host:
-        parser.error("Rust report must record matching host model, OS build, and architecture")
+        parser.error("baseline must record matching host model, OS build, and architecture")
     labels = ("status", "vm_list", "warm_true_end_to_end")
     counts = [len(baseline.get("timings", {}).get(label, {}).get("samples_ms", [])) for label in labels]
     if not all(counts) or len(set(counts)) != 1:
-        parser.error("Rust report must have the same positive number of samples for each benchmark")
+        parser.error("baseline must have the same positive number of samples for each benchmark")
 
     mach, ctl = (args.bin_dir.resolve() / name for name in ("mach", "machctl"))
     for binary in (mach, ctl):
@@ -68,12 +71,12 @@ def main():
     machine = {key: int(vm[key]) for key in ("cpus", "memory_mib", "disk_gib")}
     machine["distro"] = vm["distro"]
     if baseline.get("benchmark_machine") != machine:
-        parser.error("Rust and Go benchmark VM distro and resources must match")
+        parser.error("baseline and Go benchmark VM distro and resources must match")
     report = {
         "benchmark_host": host,
         "benchmark_machine": machine,
         "binary_sha256": {binary.name: hashlib.sha256(binary.read_bytes()).hexdigest() for binary in (mach, ctl)},
-        "rust_binary_sha256": baseline["binary_sha256"],
+        "baseline_binary_sha256": baseline["binary_sha256"],
         "timings": {},
         "comparison": {},
     }
@@ -85,10 +88,10 @@ def main():
         ):
             sample = timings(binary, command, home, counts[0])
             report["timings"][label] = sample
-            rust_p95 = baseline["timings"][label]["p95_ms"]
-            comparison = {"rust_p95_ms": rust_p95, "go_p95_ms": sample["p95_ms"]}
+            baseline_p95 = baseline["timings"][label]["p95_ms"]
+            comparison = {"baseline_p95_ms": baseline_p95, "go_p95_ms": sample["p95_ms"]}
             if label in ("status", "vm_list"):
-                comparison["meets_rust_p95"] = sample["p95_ms"] <= rust_p95
+                comparison["meets_baseline_p95"] = sample["p95_ms"] <= baseline_p95
                 comparison["under_25_ms"] = sample["p95_ms"] < 25
             if label == "warm_true_end_to_end":
                 guest_ms = guest_true_ms(mach, args.machine, home)

@@ -22,6 +22,4 @@ snap /private/tmp/mach-go-live-host-$(date +%s)   # baseline; repeat for post-ru
 
 Expected differences are process PIDs and timestamps only. Any new `com.machvm.go.controller` or `com.machvm.go.menu` job, `LaunchAgents` plist, resolver file, Docker/kube context change, or `~/.mach` change is a finding. Check a single job with `launchctl print gui/$(id -u)/<label>` (read-only).
 
-Do not run an installed Rust-era `mach`/`machctl` while snapshotting or validating: it starts the Rust menu (`machctl menu`) and creates `~/.mach/run/menu.pid`. If a run started it, stop only that PID after checking its command line.
-
 Adjust the binary paths if Mach is installed elsewhere (`~/.local/bin`, Homebrew).

@@ -34,7 +34,7 @@ mach.darwinModules.default
 {
   programs.mach = {
     enable = true;
-    controller.enable = true;  # socket-activated machd launchd agent; mach needs it
+    controller.enable = true;  # default; socket-activated machd launchd agent
     menu.enable = false;       # AppKit menu bar worker
     # stateDir = "/Users/me/.mach-go";                       # default ~/.mach
     # environment.MACH_DNS_ADDRESS = "127.0.0.1:38120";      # default 127.0.0.1:5354
@@ -43,9 +43,9 @@ mach.darwinModules.default
 }
 ```
 
-The module registers the same `com.machvm.go.controller` and `com.machvm.go.menu` agents as `machctl system install`, pointing at the Nix store, so `darwin-rebuild switch` keeps them current. Do not also run `machctl system install` or `system uninstall`. `controller.enable` is off by default: never run a Rust-era Mach daemon and this release against the same `stateDir`, and override the DNS and proxy addresses while a Rust daemon still holds them. A non-default `stateDir` is exported to shells as `MACH_HOME`. The flake's `vendorHash` must be refreshed when Go imports change; `just nix-check` prints the expected value.
+The module registers the same `com.machvm.go.controller` and `com.machvm.go.menu` agents as `machctl system install`, pointing at the Nix store, so `darwin-rebuild switch` keeps them current. Do not also run `machctl system install` or `system uninstall`. `controller.enable` defaults to on, because `mach` and `machctl` need the controller. A non-default `stateDir` is exported to shells as `MACH_HOME`. The flake's `vendorHash` must be refreshed when Go imports change; `just nix-check` prints the expected value.
 
-Mach keeps its state under `~/.mach`. Disks and Docker/K3s state from a Rust-era installation are user data and are never changed in place; import them explicitly (see `machctl docker import` and `machctl system migrate`).
+Mach keeps its state under `~/.mach`. Disks and Docker/K3s state from a Rust-era (v0.15 and older) installation are user data and are never changed in place; import them explicitly (see `machctl docker import` and `machctl system migrate`).
 
 ### First use
 

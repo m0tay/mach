@@ -43,8 +43,7 @@ in
       defaultText = lib.literalExpression ''"/Users/''${config.programs.mach.user}/.mach"'';
       example = "/Users/me/.mach-go";
       description = ''
-        Mach state root (MACH_HOME). Never point Rust-era Mach (v0.15 and older)
-        and this Go release at the same root. When this differs from the
+        Mach state root (MACH_HOME). When this differs from the
         default, MACH_HOME is exported to shells so mach and machctl find it.
       '';
     };
@@ -57,19 +56,17 @@ in
         MACH_PROXY_ADDRESS = "127.0.0.1:38080";
       };
       description = ''
-        Extra controller environment. Override MACH_DNS_ADDRESS (default
-        127.0.0.1:5354) and MACH_PROXY_ADDRESS (default 127.0.0.1:28080) while a
-        Rust Mach daemon still owns those ports.
+        Extra controller environment, including MACH_DNS_ADDRESS (default
+        127.0.0.1:5354) and MACH_PROXY_ADDRESS (default 127.0.0.1:28080).
       '';
     };
 
     controller.enable = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = true;
       description = ''
         Register the socket-activated machd controller launchd agent. mach and
-        machctl need it; it is off by default so enabling the package alone
-        never starts a Go controller beside an existing Rust installation.
+        machctl need it.
       '';
     };
 

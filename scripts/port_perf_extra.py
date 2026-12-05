@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure VM boot, file transfer throughput and idle resources for Rust and Go, then compare."""
+"""Measure VM boot, file transfer throughput and idle resources, then compare."""
 
 import argparse
 import hashlib
@@ -13,7 +13,7 @@ import tempfile
 import time
 import uuid
 
-from rust_port_baseline import ROOT, benchmark_host, invoke
+from benchmark_common import ROOT, benchmark_host, invoke
 
 MIB = 1024 * 1024
 BOOT_LIMIT = 1.05
@@ -47,15 +47,8 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def commands(impl, ctl, machine):
+def commands(ctl, machine):
     """Return the start/stop/push/pull builders; each returns (argv, stdin_path, stdout_path)."""
-    if impl == "rust":
-        return {
-            "start": lambda: [ctl, "start", machine],
-            "stop": lambda: [ctl, "stop", machine],
-            "push": lambda src, dst: ([ctl, "push", "-m", machine, str(src), dst], None, None),
-            "pull": lambda src, dst: ([ctl, "pull", "-m", machine, src, str(dst)], None, None),
-        }
     return {
         "start": lambda: [ctl, "vm", "start", machine],
         "stop": lambda: [ctl, "vm", "stop", machine],
@@ -192,23 +185,19 @@ def measure_idle(pids, seconds):
     return result
 
 
-def vm_info(ctl, home, machine, impl):
-    argv = ["inspect", machine, "--json"] if impl == "rust" else ["vm", "inspect", machine, "--json"]
+def vm_info(ctl, home, machine):
+    argv = ["vm", "inspect", machine, "--json"]
     result = invoke(ctl, argv, home)
     result.check_returncode()
     vm = json.loads(result.stdout)
     vm = vm.get("machine", vm)
     if vm.get("state") != "running":
         raise SystemExit("the benchmark VM must be running")
-    if impl == "rust":
-        hw = vm["hardware"]
-        return {"distro": vm["distro"], "cpus": hw["cpus"], "memory_mib": hw["memory_mb"], "disk_gib": hw["disk_gb"]}
     return {"distro": vm["distro"], **{k: int(vm[k]) for k in ("cpus", "memory_mib", "disk_gib")}}
 
 
 def measure(args, parser):
-    if args.impl == "go":
-        GUEST_USER[:] = ["-u", "root"]
+    GUEST_USER[:] = ["-u", "root"]
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         parser.error("a macOS Apple Silicon host is required")
     home = args.benchmark_home.resolve()
@@ -222,11 +211,11 @@ def measure(args, parser):
     mach, ctl = (args.bin_dir.resolve() / name for name in ("mach", "machctl"))
     for binary in (mach, ctl):
         subprocess.run(["/usr/bin/codesign", "--verify", binary], check=True)
-    cmds = commands(args.impl, str(ctl), args.machine)
+    cmds = commands(str(ctl), args.machine)
     report = {
-        "impl": args.impl,
+        "impl": "go",
         "benchmark_host": benchmark_host(),
-        "benchmark_machine": vm_info(ctl, home, args.machine, args.impl),
+        "benchmark_machine": vm_info(ctl, home, args.machine),
         "binary_sha256": {b.name: hashlib.sha256(b.read_bytes()).hexdigest() for b in (mach, ctl)},
     }
     with args.output.open("x") as output:
@@ -247,40 +236,40 @@ def measure(args, parser):
     print(args.output)
 
 
-def compare_reports(rust, go):
+def compare_reports(baseline, go):
     for key in ("benchmark_host", "benchmark_machine"):
-        if rust.get(key) != go.get(key):
-            raise ValueError(f"{key} differs between Rust and Go reports")
+        if baseline.get(key) != go.get(key):
+            raise ValueError(f"{key} differs between baseline and Go reports")
     gates = {}
-    r, g = rust["boot"]["median_ready_ms"], go["boot"]["median_ready_ms"]
+    r, g = baseline["boot"]["median_ready_ms"], go["boot"]["median_ready_ms"]
     ratio = g / r
-    gates["boot_ready"] = {"rust": r, "go": g, "ratio": ratio, "pass": ratio <= BOOT_LIMIT}
+    gates["boot_ready"] = {"baseline": r, "go": g, "ratio": ratio, "pass": ratio <= BOOT_LIMIT}
     for direction in ("push", "pull"):
         key = f"median_{direction}_mib_per_s"
-        r, g = rust["transfer"][key], go["transfer"][key]
+        r, g = baseline["transfer"][key], go["transfer"][key]
         ratio = g / r
-        gates[f"transfer_{direction}"] = {"rust": r, "go": g, "ratio": ratio, "pass": ratio >= TRANSFER_FLOOR}
+        gates[f"transfer_{direction}"] = {"baseline": r, "go": g, "ratio": ratio, "pass": ratio >= TRANSFER_FLOOR}
     if "idle" in go:
         cpu = go["idle"]["total_cumulative_cpu_percent"]
         rss = go["idle"]["total_median_rss_mib"]
-        rust_idle = rust.get("idle", {})
+        baseline_idle = baseline.get("idle", {})
         gates["idle_cpu_percent"] = {
-            "rust": rust_idle.get("total_cumulative_cpu_percent"), "go": cpu,
+            "baseline": baseline_idle.get("total_cumulative_cpu_percent"), "go": cpu,
             "ratio": None, "pass": cpu < IDLE_CPU_PERCENT}
         gates["idle_rss_mib"] = {
-            "rust": rust_idle.get("total_median_rss_mib"), "go": rss,
+            "baseline": baseline_idle.get("total_median_rss_mib"), "go": rss,
             "ratio": None, "pass": rss < IDLE_RSS_MIB}
     else:
-        gates["idle"] = {"rust": None, "go": None, "ratio": None, "pass": False}
+        gates["idle"] = {"baseline": None, "go": None, "ratio": None, "pass": False}
     return gates
 
 
 def compare(args, parser):
     if args.output.resolve().is_relative_to(ROOT):
         parser.error("--output must be outside the checkout")
-    rust, go = (json.loads(p.read_text()) for p in (args.rust, args.go))
+    baseline, go = (json.loads(p.read_text()) for p in (args.baseline, args.go))
     try:
-        gates = compare_reports(rust, go)
+        gates = compare_reports(baseline, go)
     except ValueError as error:
         parser.error(str(error))
     with args.output.open("x") as output:
@@ -288,7 +277,7 @@ def compare(args, parser):
         output.write("\n")
     for name, gate in gates.items():
         fmt = lambda v: "-" if v is None else f"{v:.3f}"
-        print(f"{name:20} rust={fmt(gate['rust']):>12} go={fmt(gate['go']):>12} "
+        print(f"{name:20} baseline={fmt(gate['baseline']):>12} go={fmt(gate['go']):>12} "
               f"ratio={fmt(gate['ratio']):>7} {'PASS' if gate['pass'] else 'FAIL'}")
     if not all(g["pass"] for g in gates.values()):
         raise SystemExit(1)
@@ -298,7 +287,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     m = sub.add_parser("measure")
-    m.add_argument("--impl", choices=("rust", "go"), required=True)
+    m.add_argument("--impl", choices=("go",), required=True)
     m.add_argument("--bin-dir", type=Path, required=True)
     m.add_argument("--benchmark-home", type=Path, required=True)
     m.add_argument("--machine", required=True)
@@ -309,7 +298,8 @@ def main():
     m.add_argument("--idle-seconds", type=int, default=60)
     m.add_argument("--idle-pids", default="")
     c = sub.add_parser("compare")
-    c.add_argument("--rust", type=Path, required=True)
+    c.add_argument("--baseline", type=Path,
+                   default=next(ROOT.glob("docs/perf/*-v0.15.0-extra.json")))
     c.add_argument("--go", type=Path, required=True)
     c.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()

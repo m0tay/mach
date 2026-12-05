@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prove the rendered Go Homebrew formula installs and works, without touching
-# the Rust cask, ~/.mach, /opt/homebrew/bin links, or launchd.
+# Prove the rendered Go Homebrew formula installs and works without touching
+# ~/.mach, /opt/homebrew/bin links, or launchd.
 set -euo pipefail
 
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
@@ -26,20 +26,6 @@ installed=0
 
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_ENV_HINTS=1
 
-# Fallback snapshot: the Rust cask binaries and cask list must not change.
-snapshot() {
-    local link
-    for link in /opt/homebrew/bin/mach /opt/homebrew/bin/machctl; do
-        if [[ -e $link ]]; then
-            printf '%s -> %s %s\n' "$link" "$(readlink "$link" || true)" \
-                "$(shasum -a 256 "$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$link")" | awk '{print $1}')"
-        else
-            printf '%s absent\n' "$link"
-        fi
-    done
-    brew list --cask 2>/dev/null | sort
-}
-
 cleanup() {
     local result=$?
     trap - EXIT
@@ -53,13 +39,6 @@ cleanup() {
     if (( tap_created )); then
         brew untap --force "$tap" >/dev/null 2>&1 || echo "Could not untap $tap" >&2
     fi
-    if [[ -f $scratch/before.txt ]]; then
-        snapshot >"$scratch/after-cleanup.txt" 2>&1 || true
-        if ! diff -u "$scratch/before.txt" "$scratch/after-cleanup.txt" >&2; then
-            echo "Rust cask state changed" >&2
-            result=1
-        fi
-    fi
     if [[ $result -eq 0 ]]; then
         find "$scratch" -xdev -depth -delete
     else
@@ -71,7 +50,6 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-snapshot >"$scratch/before.txt"
 version=$(tr -d '[:space:]' <VERSION)
 
 mkdir "$scratch/archive"
@@ -97,7 +75,7 @@ assert src.startswith("class Mach < Formula\n"), "unexpected formula header"
 src = src.replace("class Mach < Formula", "class MachGoPkgtest < Formula", 1)
 marker = '  license "MIT"\n'
 assert marker in src, "license line missing"
-src = src.replace(marker, marker + '  keg_only "test install beside the Rust cask"\n', 1)
+src = src.replace(marker, marker + '  keg_only "test install in a throwaway tap"\n', 1)
 open(sys.argv[2], "w").write(src)
 PY
 
@@ -151,6 +129,4 @@ kill -TERM "$controller_pid"
 wait "$controller_pid" 2>/dev/null || true
 controller_pid=
 
-snapshot >"$scratch/after.txt"
-diff -u "$scratch/before.txt" "$scratch/after.txt" || fail "Rust cask state changed"
 echo "Go package install checks passed for mach $version"

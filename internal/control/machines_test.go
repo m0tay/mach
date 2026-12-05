@@ -47,7 +47,7 @@ func TestControllerOwnsMachineMetadataLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.DeleteMachine(context.Background(), &api.DeleteMachineRequest{Name: "fixture-one"}); status.Code(err) != codes.Aborted {
-		t.Fatalf("delete machine with active Rust PID: %v", err)
+		t.Fatalf("delete machine with active PID: %v", err)
 	}
 	if err := os.Remove(pidPath); err != nil {
 		t.Fatal(err)

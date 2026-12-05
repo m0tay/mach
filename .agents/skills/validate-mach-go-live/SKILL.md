@@ -34,7 +34,7 @@ Also available: `just test-go-legacy-bootstrap` and `just test-go-migration <sto
 - Never assume a configured resolver, port, tunnel, or service is healthy; probe the relevant path. Treat guest commands as having access to shared host files under `/Users`, and do not claim untested distributions or host configurations are covered.
 - Suites use a private `MACH_HOME` under `/tmp/mach-go-*`; never point them at `~/.mach`.
 - No `pkill` or `killall`. Check a PID's command line (`ps -p PID -o command=`) before `kill PID`.
-- Set `MACH_DNS_ADDRESS` to a task-owned port; the default `127.0.0.1:5354` can collide with a running controller or a Rust-era daemon.
+- Set `MACH_DNS_ADDRESS` to a task-owned port; the default `127.0.0.1:5354` can collide with the user's running controller.
 - Do not load launchd jobs (`com.machvm.go.controller`, `com.machvm.go.menu`) during validation.
 - Preserve failure logs before deleting. Delete with `find <exact-dir> -xdev -depth -delete`, task-owned dirs only.
 - A passing compile or unit test is not live proof; state which suite actually ran.

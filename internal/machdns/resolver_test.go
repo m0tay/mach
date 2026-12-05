@@ -31,7 +31,7 @@ func TestReadResolver(t *testing.T) {
 		name, body string
 		want       ResolverState
 	}{
-		{"rust", "nameserver 127.0.0.1\nport 5354\n", ResolverConfigured},
+		{"legacy", "nameserver 127.0.0.1\nport 5354\n", ResolverConfigured},
 		{"comments and blanks", "# mach\n\nnameserver 127.0.0.1\n\n  port   5354  \n", ResolverConfigured},
 		{"no trailing newline", "nameserver 127.0.0.1\nport 5354", ResolverConfigured},
 		{"other port", "nameserver 127.0.0.1\nport 5355\n", ResolverStale},

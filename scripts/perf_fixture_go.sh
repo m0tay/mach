@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Disposable Go benchmark fixture: a signed scratch controller in a private
-# MACH_HOME with one running Debian VM matching the Rust baseline VM.
+# MACH_HOME with one running Debian VM matching the checked-in baseline VM.
 #
 #   scripts/perf_fixture_go.sh up   ROOT NAME   (ROOT must not exist)
 #   scripts/perf_fixture_go.sh down ROOT NAME

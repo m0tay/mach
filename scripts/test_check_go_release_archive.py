@@ -60,7 +60,7 @@ class ArchiveCheckTest(unittest.TestCase):
             checker.validate_archive(path)
 
     def test_rejects_wrong_binary_formats(self):
-        path = self.archive(lambda entries, _: entries.__setitem__("machd", (b"rust", 0o755)))
+        path = self.archive(lambda entries, _: entries.__setitem__("machd", (b"invalid", 0o755)))
         with self.assertRaisesRegex(checker.ArchiveError, "Mach-O"):
             checker.validate_archive(path)
 
