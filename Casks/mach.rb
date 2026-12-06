@@ -1,8 +1,8 @@
 cask "mach" do
-  version "0.19.0"
-  sha256 "ebe242d8443f20261fcadc75cae5119a33377ac003b441186389f87f99939af7"
+  version "0.20.0"
+  sha256 "0a3a1e72cd2e3da40cdb96e2b6196bcced1bbfbe2ce3c779585f26f5cf84c8de"
 
-  url "https://github.com/m0tay/mach/releases/download/v0.19.0/mach-0.19.0-aarch64-apple-darwin.tar.gz"
+  url "https://github.com/m0tay/mach/releases/download/v0.20.0/mach-0.20.0-aarch64-apple-darwin.tar.gz"
   name "Mach"
   desc "Supersonic Linux virtualization & container engine for Apple Silicon"
   homepage "https://github.com/m0tay/mach"
