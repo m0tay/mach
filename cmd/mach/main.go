@@ -21,6 +21,7 @@ import (
 
 	"github.com/m0tay/mach/internal/control"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"github.com/m0tay/mach/internal/logx"
 	"github.com/m0tay/mach/internal/machdns"
 	"github.com/m0tay/mach/internal/menu"
 	"github.com/m0tay/mach/internal/version"
@@ -41,6 +42,8 @@ const (
 	exitUnavailable   = 5
 	maxDockerLogLines = 10000
 )
+
+var invocationRequestID string
 
 func init() {
 	// VZVirtualMachine's default dispatch queue is the native main queue.
@@ -71,13 +74,46 @@ func main() {
 }
 
 func run(ctx context.Context, name string, args []string, stdout, stderr io.Writer) int {
+	started := time.Now()
+	requestID := ""
+	machine := ""
+	closeLog := func() error { return nil }
+	if name == "mach" || name == "machctl" {
+		if root, err := stateRoot(); err == nil {
+			_, closeLog = logx.Setup(root, logx.ClientFile, name, version.Version)
+		}
+		ctx, requestID = logx.WithRequestID(ctx, os.Getenv("MACH_REQUEST_ID"))
+		invocationArgs := args
+		if name == "mach" {
+			invocationArgs = []string{name}
+			if start, err := parsePortal(args, currentWorkingDirectory(), os.LookupEnv); err == nil {
+				machine = start.GetMachine()
+			}
+		}
+		logx.From(ctx).Debug("invocation", "args", invocationArgs, "cwd", currentWorkingDirectory())
+		defer func() {
+			_ = closeLog()
+		}()
+		invocationRequestID = requestID
+		defer func() { invocationRequestID = "" }()
+	}
+	return runWithLogging(ctx, name, args, stdout, stderr, started, requestID, machine)
+}
+
+func runWithLogging(ctx context.Context, name string, args []string, stdout, stderr io.Writer, started time.Time, requestID, machine string) int {
+	setExit := func(code int) int {
+		if name == "mach" || name == "machctl" {
+			logx.From(ctx).Info("exit", "code", code, "duration_ms", time.Since(started).Seconds()*1000, "machine", machine)
+		}
+		return code
+	}
 	if name != "machd" && len(args) == 1 && (args[0] == "--version" || name == "machctl" && args[0] == "version") {
 		fmt.Fprintf(stdout, "%s %s\n", name, version.Version)
-		return 0
+		return setExit(0)
 	}
 	switch name {
 	case "machctl":
-		return runAdmin(ctx, args, stdout, stderr)
+		return setExit(runAdmin(ctx, args, stdout, stderr))
 	case "machd":
 		if len(args) == 2 && args[0] == "worker-docker-relay" && args[1] != "" {
 			root, err := stateRoot()
@@ -269,11 +305,13 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 		if slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 			style := styleFor(stdout, false)
 			fmt.Fprintln(stdout, style.Bold("Usage:")+" mach [-m MACHINE] [-u USER] [-C DIRECTORY] [-e KEY[=VALUE]] [--] [COMMAND...]")
-			return 0
+			return setExit(0)
 		}
-		return runPortal(ctx, args, os.Stdin, stdout, stderr)
+		return setExit(runPortal(ctx, args, os.Stdin, stdout, stderr))
 	}
 }
+
+func currentWorkingDirectory() string { cwd, _ := os.Getwd(); return cwd }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	style := styleFor(stdout, false)
@@ -389,6 +427,12 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if err != nil {
 		printError(stderr, err.Error())
 		return exitFailure
+	}
+	if adminArgs.command == "system logs" && adminArgs.file != "" {
+		return runFileLogs(ctx, root, adminArgs, stdout, stderr)
+	}
+	if adminArgs.command == "system bundle" {
+		return runSystemBundle(ctx, root, adminArgs.path, stdout, stderr)
 	}
 	conn, err := control.Connect(root)
 	if err != nil {
@@ -619,6 +663,10 @@ type adminCommand struct {
 	previous        bool
 	path            string
 	lines           uint32
+	file            string
+	level           string
+	request         string
+	since           time.Duration
 	shareUsers      bool
 }
 
@@ -639,6 +687,28 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.configValue = arg
 		case arg == "--follow" && result.command == "system logs" && !result.follow:
 			result.follow = true
+		case arg == "--file" && result.command == "system logs" && result.file == "" && index+1 < len(args):
+			index++
+			result.file = args[index]
+			if result.file != "controller" && result.file != "client" && result.file != "stderr" {
+				return adminCommand{}, false
+			}
+		case arg == "--level" && result.command == "system logs" && result.level == "" && index+1 < len(args):
+			index++
+			result.level = strings.ToLower(args[index])
+			if !slogLevelValid(result.level) {
+				return adminCommand{}, false
+			}
+		case arg == "--request" && result.command == "system logs" && result.request == "" && index+1 < len(args):
+			index++
+			result.request = args[index]
+		case arg == "--since" && result.command == "system logs" && result.since == 0 && index+1 < len(args):
+			index++
+			var parseErr error
+			result.since, parseErr = time.ParseDuration(args[index])
+			if parseErr != nil || result.since < 0 {
+				return adminCommand{}, false
+			}
 		case arg == "--follow" && result.command == "vm logs" && !result.follow && !result.previous:
 			result.follow, result.console = true, true
 		case arg == "--previous" && result.command == "vm logs" && !result.previous && !result.follow:
@@ -653,6 +723,13 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			index++
 			value, err := strconv.ParseUint(args[index], 10, 32)
 			if err != nil || value == 0 || value > maxDockerLogLines {
+				return adminCommand{}, false
+			}
+			result.lines = uint32(value)
+		case arg == "--lines" && result.command == "system logs" && result.lines == 0 && index+1 < len(args):
+			index++
+			value, parseErr := strconv.ParseUint(args[index], 10, 32)
+			if parseErr != nil || value == 0 {
 				return adminCommand{}, false
 			}
 			result.lines = uint32(value)
@@ -707,6 +784,8 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.distro = arg
 		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm inspect" || result.command == "vm start" || result.command == "vm stop" || result.command == "vm restart" || result.command == "vm rm" || result.command == "vm logs" || result.command == "vm default"):
 			result.name = arg
+		case len(arg) > 0 && arg[0] != '-' && result.command == "system bundle" && result.path == "":
+			result.path = arg
 		default:
 			return adminCommand{}, false
 		}

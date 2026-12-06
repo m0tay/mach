@@ -27,8 +27,18 @@ uses the controller's structured response fields.
 .B system status
 Print version, state, controller pid, uptime, state root, controller socket, running and total VM counts (including system VMs), and boot concurrency.
 .TP
-.B system logs [--follow]
-Print controller logs, optionally continuing to follow them.
+.B system logs [--file controller|client|stderr] [--lines N] [--follow] [--level LEVEL] [--request ID] [--since DURATION] [--json]
+Print controller events, or read structured controller, client, or stderr
+logs. File output is oldest-first, filtered and tailed to 200 lines by
+default;
+.B --follow
+continues across rotation and
+.B --json
+prints raw lines.
+.TP
+.B system bundle [PATH]
+Write a sanitized compressed diagnostic bundle, defaulting to
+.B ./mach-debug-TIMESTAMP.tar.gz .
 .TP
 .B system doctor
 Print a CHECK, RESULT, DETAIL table covering virtualization, controller, host and per-VM CPU and memory, state root, free disk space, Docker socket, and DNS. RESULT is ok, warn, fail, or off; a next: line follows for each row that is not ok. Exits 1 if any check fails.

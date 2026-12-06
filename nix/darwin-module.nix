@@ -184,7 +184,7 @@ in
         # them; a failure warns instead of failing the switch.
         system.activationScripts.postActivation.text = ''
           install -d -m 0700 -o ${lib.escapeShellArg cfg.user} -g staff \
-            ${lib.escapeShellArg cfg.stateDir} ${lib.escapeShellArg "${cfg.stateDir}/run"}
+            ${lib.escapeShellArg cfg.stateDir} ${lib.escapeShellArg "${cfg.stateDir}/run"} ${lib.escapeShellArg "${cfg.stateDir}/logs"}
         ''
         + lib.concatStrings (
           lib.mapAttrsToList (name: value: ''
@@ -200,6 +200,8 @@ in
           Program = machd;
           ProgramArguments = [ "machd" ];
           EnvironmentVariables = environment;
+          StandardErrorPath = "${cfg.stateDir}/logs/machd.stderr.log";
+          StandardOutPath = "${cfg.stateDir}/logs/machd.stderr.log";
           Sockets.Control = {
             SockPathName = "${cfg.stateDir}/run/machd.sock";
             SockPathMode = 384; # 0600

@@ -61,6 +61,7 @@ var completionFlagDescriptions = map[string]string{
 	"--image": "local image file", "--isolated": "no /Users share", "--force": "even if running", "--system": "include system VMs",
 	"--json": "JSON output", "--follow": "keep streaming", "--console": "guest console log", "--previous": "previous boot",
 	"--lines": "line count", "--rollback": "undo the last migration", "--share-users": "share host users", "--package": "package file",
+	"--file": "log file to read", "--level": "minimum log level", "--request": "request ID", "--since": "only recent logs",
 	"--verify-only": "only verify the service", "--help": "show help",
 }
 

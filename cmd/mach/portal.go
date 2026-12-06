@@ -284,6 +284,10 @@ func portalSignal(sig os.Signal, terminal bool, fd int) *api.ExecRequest {
 }
 
 func portalError(stderr io.Writer, err error) int {
-	printError(stderr, status.Convert(err).Message())
+	message := status.Convert(err).Message()
+	if (status.Code(err) == codes.DeadlineExceeded || status.Code(err) == codes.Unavailable) && invocationRequestID != "" {
+		message += "; see: machctl system logs --file controller --request " + invocationRequestID
+	}
+	printError(stderr, message)
 	return exitCodeForError(err)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/m0tay/mach/internal/logx"
 )
 
 const refreshEvery = 2 * time.Second
@@ -32,13 +34,15 @@ type loadedMsg struct {
 	err     error
 }
 type resourceMsg struct {
-	index int
-	rows  []Row
-	err   error
+	index    int
+	rows     []Row
+	err      error
+	duration time.Duration
 }
 type actionMsg struct {
 	verb, label, name, text string
 	err                     error
+	duration                time.Duration
 }
 type shellMsg struct{ err error }
 type jobOutputMsg struct {
@@ -57,9 +61,10 @@ type completionCacheEntry struct {
 }
 type clearStatusMsg struct{}
 type viewState struct {
-	resource Resource
-	table    *table
-	err      error
+	resource        Resource
+	table           *table
+	err             error
+	lastLoggedError string
 }
 
 type commandJob struct {
@@ -123,6 +128,7 @@ func NewModel(ctx context.Context, b Backend, version string) Model {
 	return Model{ctx: ctx, b: b, version: version, width: 80, height: 24, busy: make(map[string]string), completionCache: make(map[string]completionCacheEntry), jobs: make(map[int]*commandJob), resources: []Resource{r}, views: []viewState{{resource: r, table: newTable("vm", r.Columns())}}}
 }
 func Run(ctx context.Context, b Backend, version string, opts Options) error {
+	defer logx.Recover("tui")
 	m := NewModel(ctx, b, version)
 	m.shell = opts.Shell
 	for _, r := range opts.Resources {
@@ -143,7 +149,11 @@ func clearStatus() tea.Cmd {
 func (m Model) load() tea.Cmd {
 	i := m.current
 	r := m.resources[i]
-	return func() tea.Msg { rows, err := r.List(m.ctx); return resourceMsg{i, rows, err} }
+	return func() tea.Msg {
+		started := time.Now()
+		rows, err := r.List(m.ctx)
+		return resourceMsg{i, rows, err, time.Since(started)}
+	}
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -184,8 +194,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			v := &m.views[x.index]
 			if x.err != nil {
 				v.err = x.err
+				if v.lastLoggedError != x.err.Error() {
+					slog.Default().With("component", "tui").Error("view list failed", "view", v.resource.Name(), "error", x.err, "duration_ms", x.duration.Seconds()*1000)
+					v.lastLoggedError = x.err.Error()
+				}
 			} else {
 				v.err = nil
+				v.lastLoggedError = ""
 				v.table.setRows(x.rows)
 			}
 			if x.index == 0 {
@@ -196,6 +211,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if x.label == "" {
 			x.label = x.verb
 		}
+		outcome := "success"
+		if x.err != nil {
+			outcome = "error"
+		}
+		slog.Default().With("component", "tui").Info("row action", "view", m.resources[m.current].Name(), "label", x.label, "row_id", x.name, "outcome", outcome, "duration_ms", x.duration.Seconds()*1000)
 		if x.err != nil {
 			m.setStatus(x.err.Error(), true)
 		} else {
@@ -420,6 +440,9 @@ func (m Model) startJob(args []string) (tea.Model, tea.Cmd) {
 		m.setStatus("command execution unavailable", true)
 		return m, clearStatus()
 	}
+	_, requestID := logx.WithRequestID(m.ctx, logx.RequestID(m.ctx))
+	cmd.Env = append(cmd.Env, "MACH_REQUEST_ID="+requestID)
+	slog.Default().With("component", "tui").Info("job start", "args", args, "request_id", requestID)
 	out, in, err := os.Pipe()
 	if err != nil {
 		m.setStatus(err.Error(), true)
@@ -487,6 +510,11 @@ func (m Model) jobOutput(x jobOutputMsg) (tea.Model, tea.Cmd) {
 		if job.exitCode == 0 && x.err != nil {
 			job.exitCode = 1
 		}
+		attrs := []any{"args", job.args, "exit_code", job.exitCode, "duration_ms", time.Since(job.started).Seconds() * 1000}
+		if job.exitCode != 0 || x.err != nil {
+			attrs = append(attrs, "output_tail", lastOutputLines(job.output, 20))
+		}
+		slog.Default().With("component", "tui").Info("job end", attrs...)
 		if m.mode == modeLogs && m.logJob == x.id {
 			m.logs, m.paneTitle = job.output, m.jobTitle(job)
 		}
@@ -499,6 +527,14 @@ func (m Model) jobOutput(x jobOutputMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.load(), clearStatus())
 	}
 	return m, readJobMessage(job)
+}
+
+func lastOutputLines(text string, count int) string {
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	if len(lines) > count {
+		lines = lines[len(lines)-count:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func capJobOutput(s string) string {
@@ -610,14 +646,16 @@ func (m Model) runAction(a Action, row Row) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, func() tea.Msg {
+		started := time.Now()
 		text, err := a.Run(m.ctx, row)
-		return actionMsg{label: a.Label, name: row.ID, text: text, err: err}
+		return actionMsg{label: a.Label, name: row.ID, text: text, err: err, duration: time.Since(started)}
 	}
 }
 func (m Model) describe(row Row) (tea.Model, tea.Cmd) {
 	return m, func() tea.Msg {
+		started := time.Now()
 		text, err := m.resources[m.current].Describe(m.ctx, row)
-		return actionMsg{label: "describe", name: row.ID, text: text, err: err}
+		return actionMsg{label: "describe", name: row.ID, text: text, err: err, duration: time.Since(started)}
 	}
 }
 func (m *Model) activeTable() *table { return m.views[m.current].table }

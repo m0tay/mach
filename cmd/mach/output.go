@@ -91,6 +91,9 @@ func adminErrorMessage(command, root string, err error) string {
 	if next != "" {
 		line += "; run '" + next + "'"
 	}
+	if (status.Code(err) == codes.DeadlineExceeded || status.Code(err) == codes.Unavailable) && invocationRequestID != "" {
+		line += "; see: machctl system logs --file controller --request " + invocationRequestID
+	}
 	return line
 }
 
