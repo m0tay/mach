@@ -223,8 +223,10 @@ func (s *server) cacheGuestConn(id string, conn *grpc.ClientConn) (*grpc.ClientC
 	return conn, true
 }
 
-// dropGuestConn forgets a cached connection that failed, so the next caller
-// reconnects and re-verifies the guest.
+// dropGuestConn forgets a cached connection that is no longer connected, so
+// the next caller reconnects and re-verifies the guest. A connection that is
+// still Ready is kept: other streams (such as Docker relays) share it, and a
+// stream-level Unavailable does not mean the connection itself died.
 func (s *server) dropGuestConn(ctx context.Context, name string) {
 	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: name})
 	if err != nil {
@@ -233,7 +235,7 @@ func (s *server) dropGuestConn(ctx context.Context, name string) {
 	r := &s.workers
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if w := r.byID[result.GetMachine().GetId()]; w != nil && w.guestConn != nil {
+	if w := r.byID[result.GetMachine().GetId()]; w != nil && w.guestConn != nil && w.guestConn.GetState() != connectivity.Ready {
 		_ = w.guestConn.Close()
 		w.guestConn = nil
 	}
