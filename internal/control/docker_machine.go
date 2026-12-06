@@ -90,7 +90,9 @@ func selectLegacyDockerMachine(root string, machines []legacy.Machine) (legacy.M
 			return legacy.Machine{}, errors.New("legacy Docker infrastructure directory escapes the controller state root")
 		}
 		if err := verifyDockerImportProvenance(root, machine); err != nil {
-			return legacy.Machine{}, err
+			if provisionErr := verifyEngineProvision(machine); provisionErr != nil {
+				return legacy.Machine{}, err
+			}
 		}
 		return machine, nil
 	}
