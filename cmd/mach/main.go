@@ -23,6 +23,7 @@ import (
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/machdns"
 	"github.com/m0tay/mach/internal/menu"
+	"github.com/m0tay/mach/internal/tui"
 	"github.com/m0tay/mach/internal/version"
 	"github.com/m0tay/mach/internal/worker"
 	"golang.org/x/term"
@@ -288,6 +289,28 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 	if args[0] == "completion" {
 		return runCompletion(args[1:], stdout, stderr)
+	}
+	if slices.Equal(args, []string{"tui"}) {
+		if !tuiStdoutIsTerminal(stdout) {
+			fmt.Fprintln(stderr, "machctl tui needs a terminal")
+			return exitUsage
+		}
+		root, err := stateRoot()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitFailure
+		}
+		conn, err := control.Connect(root)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUnavailable
+		}
+		defer conn.Close()
+		if err := tui.Run(ctx, controllerBackend{conn: conn}, version.Version); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitFailure
+		}
+		return 0
 	}
 
 	if len(args) >= 2 && args[0] == "docker" && args[1] == "relay" {
