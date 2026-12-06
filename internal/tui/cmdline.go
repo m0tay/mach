@@ -1,0 +1,286 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+)
+
+// ViewName describes a resource name accepted by the command line.
+type ViewName struct {
+	Name    string
+	Aliases []string
+	Desc    string
+}
+
+// BuiltinKind identifies a command which is handled by the dashboard itself.
+type BuiltinKind int
+
+const (
+	BuiltinNone BuiltinKind = iota
+	BuiltinQuit
+	BuiltinHelp
+)
+
+// Result is the parsed result of a command-line view switch.
+type Result struct {
+	Canonical string
+	Filter    string
+	Builtin   BuiltinKind
+}
+
+// Candidate is one completion or candidate-popup entry.
+type Candidate struct {
+	Text string
+	Desc string
+}
+
+// resolve parses input as a view command and its optional row filter.
+func resolve(input string, views []ViewName) (Result, error) {
+	words := strings.Fields(input)
+	if len(words) == 0 {
+		return Result{}, fmt.Errorf("empty view name")
+	}
+	name := words[0]
+	lower := strings.ToLower(name)
+	result := Result{Filter: strings.Join(words[1:], " ")}
+	switch lower {
+	case "q", "quit":
+		result.Builtin = BuiltinQuit
+		return result, nil
+	case "h", "help":
+		result.Builtin = BuiltinHelp
+		return result, nil
+	}
+
+	var exact []string
+	var matches []string
+	for _, view := range views {
+		if strings.EqualFold(view.Name, name) {
+			exact = append(exact, view.Name)
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(view.Name), lower) {
+			matches = append(matches, view.Name)
+		}
+		for _, alias := range view.Aliases {
+			if strings.EqualFold(alias, name) || strings.HasPrefix(strings.ToLower(alias), lower) {
+				matches = append(matches, view.Name)
+				break
+			}
+		}
+	}
+	if len(exact) == 1 {
+		result.Canonical = exact[0]
+		return result, nil
+	}
+	if len(exact) > 1 {
+		return Result{}, ambiguity(name, exact)
+	}
+	matches = uniqueStrings(matches)
+	if len(matches) == 1 {
+		result.Canonical = matches[0]
+		return result, nil
+	}
+	if len(matches) > 1 {
+		return Result{}, ambiguity(name, matches)
+	}
+	if hint := nearestView(name, views); hint != "" {
+		return Result{}, fmt.Errorf("unknown view %q; did you mean %s?", name, hint)
+	}
+	return Result{}, fmt.Errorf("unknown view %q", name)
+}
+
+func ambiguity(name string, matches []string) error {
+	return fmt.Errorf("ambiguous view %q: %s", name, strings.Join(matches, ", "))
+}
+
+// candidates returns entries for the first word of input. It returns no
+// entries once a filter has started.
+func candidates(input string, views []ViewName) []Candidate {
+	if strings.ContainsAny(input, " \t\r\n") {
+		return nil
+	}
+	needle := strings.ToLower(input)
+	var out []Candidate
+	for _, view := range views {
+		if strings.EqualFold(view.Name, input) {
+			out = append(out, Candidate{Text: view.Name, Desc: view.Desc})
+		}
+	}
+	for _, view := range views {
+		if strings.HasPrefix(strings.ToLower(view.Name), needle) && !strings.EqualFold(view.Name, input) {
+			out = append(out, Candidate{Text: view.Name, Desc: view.Desc})
+		}
+	}
+	for _, view := range views {
+		for _, alias := range view.Aliases {
+			if strings.HasPrefix(strings.ToLower(alias), needle) && !strings.EqualFold(alias, view.Name) {
+				out = append(out, Candidate{Text: alias + " → " + view.Name, Desc: view.Desc})
+			}
+		}
+	}
+	return out
+}
+
+func completionWords(input string, views []ViewName) []string {
+	needle := strings.ToLower(input)
+	var words []string
+	for _, view := range views {
+		if strings.HasPrefix(strings.ToLower(view.Name), needle) {
+			words = append(words, view.Name)
+		}
+	}
+	for _, view := range views {
+		for _, alias := range view.Aliases {
+			if strings.HasPrefix(strings.ToLower(alias), needle) {
+				words = append(words, alias)
+			}
+		}
+	}
+	return words
+}
+
+// completer implements prefix completion followed by forward/backward cycling.
+type completer struct {
+	input  string
+	output string
+	words  []string
+	index  int
+	active bool
+}
+
+// complete handles one Tab press. backwards is true for Shift-Tab.
+func (c *completer) complete(input string, views []ViewName, backwards bool) (string, int) {
+	words := completionWords(input, views)
+	if !c.active || (input != c.input && input != c.output) {
+		c.input, c.output, c.words, c.index, c.active = input, input, words, -1, true
+		if len(words) == 0 {
+			return input, -1
+		}
+		prefix := commonPrefix(words)
+		c.output = prefix
+		return prefix, -1
+	}
+	if len(c.words) == 0 {
+		return input, -1
+	}
+	if backwards {
+		c.index = (c.index - 1 + len(c.words)) % len(c.words)
+	} else {
+		c.index = (c.index + 1) % len(c.words)
+	}
+	c.output = c.words[c.index]
+	return c.output, c.index
+}
+
+// reset makes the next Tab a fresh completion.
+func (c *completer) reset() { *c = completer{} }
+
+// history stores the last 50 distinct-consecutive commands.
+type history struct {
+	entries []string
+	pos     int
+	draft   string
+}
+
+// add appends a command, ignoring a consecutive duplicate.
+func (h *history) add(command string) {
+	if command == "" || (len(h.entries) > 0 && h.entries[len(h.entries)-1] == command) {
+		h.pos = len(h.entries)
+		return
+	}
+	h.entries = append(h.entries, command)
+	if len(h.entries) > 50 {
+		h.entries = h.entries[len(h.entries)-50:]
+	}
+	h.pos = len(h.entries)
+}
+
+// up returns the previous command, saving draft on the first move.
+func (h *history) up(draft string) string {
+	if len(h.entries) == 0 {
+		return draft
+	}
+	if h.pos == len(h.entries) {
+		h.draft = draft
+	}
+	if h.pos > 0 {
+		h.pos--
+	}
+	return h.entries[h.pos]
+}
+
+// down returns the next command, restoring the saved draft at the end.
+func (h *history) down() string {
+	if h.pos < len(h.entries)-1 {
+		h.pos++
+		return h.entries[h.pos]
+	}
+	h.pos = len(h.entries)
+	return h.draft
+}
+
+func nearestView(input string, views []ViewName) string {
+	best, distance := "", 1<<30
+	for _, view := range views {
+		for _, name := range append([]string{view.Name}, view.Aliases...) {
+			d := editDistance(strings.ToLower(input), strings.ToLower(name))
+			if d < distance || (d == distance && (best == "" || name < best)) {
+				best, distance = view.Name, d
+			}
+		}
+	}
+	if distance <= max(2, len(input)/3) {
+		return best
+	}
+	return ""
+}
+
+func editDistance(a, b string) int {
+	row := make([]int, len(b)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i, ra := range a {
+		prev := row[0]
+		row[0] = i + 1
+		for j, rb := range b {
+			old := row[j+1]
+			cost := 0
+			if ra != rb {
+				cost = 1
+			}
+			row[j+1] = min(row[j+1]+1, row[j]+1, prev+cost)
+			prev = old
+		}
+	}
+	return row[len(b)]
+}
+
+func commonPrefix(words []string) string {
+	if len(words) == 0 {
+		return ""
+	}
+	prefix := words[0]
+	for _, word := range words[1:] {
+		for !strings.HasPrefix(strings.ToLower(word), strings.ToLower(prefix)) {
+			prefix = prefix[:len(prefix)-1]
+			if prefix == "" {
+				return ""
+			}
+		}
+	}
+	return prefix
+}
+
+func uniqueStrings(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := values[:0]
+	for _, value := range values {
+		if !seen[value] {
+			seen[value] = true
+			out = append(out, value)
+		}
+	}
+	return out
+}
