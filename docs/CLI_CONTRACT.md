@@ -1,0 +1,85 @@
+# CLI contract from v1.0
+
+Mach follows Semantic Versioning. Within v1.x, the interfaces below remain
+compatible: existing flags, commands, exit statuses, and JSON field names will
+not be removed or renamed. New commands and JSON fields may be added.
+
+## `mach` portal
+
+| Stable flags | Meaning |
+| --- | --- |
+| `-m MACHINE` | Select a VM. |
+| `-u USER` | Select the guest user. |
+| `-C DIR` | Set the guest working directory. |
+| `-e NAME[=VALUE]` | Set or inherit a guest environment variable. |
+| `--` | End portal options. |
+
+With no guest command, `mach` opens a shell. After its portal flags (or after
+`--`), every argument is passed to the guest unchanged. `mach` does not route
+host administration commands; use `machctl` for those.
+
+## `machctl` commands
+
+| Noun | Stable verbs |
+| --- | --- |
+| `vm` | `create`, `ls`, `inspect`, `start`, `stop`, `restart`, `rm`, `default`, `logs`, `run`, `clone`, `rename`, `upload`, `download`, `export`, `import` |
+| `docker` | `enable`, `disable`, `start`, `stop`, `restart`, `import`, `status`, `logs` |
+| `k8s` | `status` |
+| `network` | `status` |
+| `dns` | `enable`, `disable`, `status` |
+| `config` | `list`, `get`, `set` |
+| `system` | `status`, `logs`, `doctor`, `start`, `stop`, `restart`, `install`, `uninstall`, `migrate` |
+| `container` | `setup`, `dns`, `start`, `stop`, `status`, `doctor` |
+| `completion` | `bash`, `fish`, `zsh` |
+| `version` | (no verb) |
+
+## Status and streams
+
+| Exit status | Meaning |
+| ---: | --- |
+| 0 | success |
+| 1 | failure |
+| 2 | usage error |
+| 3 | not found |
+| 4 | conflict or failed precondition |
+| 5 | unavailable, timeout, or unsupported service |
+
+Stdout contains command data. Stderr contains diagnostics, warnings, prompts,
+and errors. `mach` preserves the guest command's exit status (0--255).
+
+## `--json`
+
+JSON uses protobuf field names (snake case). Integer fields marked `string`
+are JSON strings because they are 64-bit protobuf integers. `vm logs` and
+`system logs` emit one JSON object per line; the others emit one object.
+
+| Command | Top-level JSON fields |
+| --- | --- |
+| `vm ls`, `network status` | `machines` (`array<machine>`) |
+| `vm inspect` | `machine` (`machine`) |
+| `vm default` | `machine` (`machine`) |
+| `vm create`, `vm rm`, `vm clone`, `vm rename`, `vm export`, `vm import` | `operation` (`operation`) |
+| `vm logs` | `data` (`base64 string`), one object per chunk |
+| `docker status`, `k8s status`, `container status`, `container doctor` | `engine` (`engine`) |
+| `docker logs` | `text` (`string`) |
+| `system status` | `version` (`string`), `state` (`string`), `socket_path` (`string`), `started_at` (RFC 3339 `string`), `managed_vm_creation` (`boolean`) |
+| `system doctor` | `minimum_cpus`, `maximum_cpus`, `minimum_memory_bytes`, `maximum_memory_bytes` (all `string`) |
+| `system logs` | `sequence` (`string`), `occurred_at` (RFC 3339 `string`), `kind`, `resource`, `message` (all `string`), one object per event |
+| `config list`, `config get` | `entries` (`array<config_entry>`) |
+| `config set` | `entry` (`config_entry`) |
+| `dns status` | `enabled` (`boolean`), `reachable` (`boolean`), `address` (`string`), `resolver` (`string`) |
+
+| Object | Fields |
+| --- | --- |
+| `machine` | `id`, `name`, `distro`, `architecture`, `state`, `ip_address` (`string`); `cpus`, `pid` (`number`); `memory_mib`, `disk_gib` (`string`); `isolated`, `system`, `default_machine` (`boolean`); `vmnet` (`vmnet`) |
+| `vmnet` | `subnet`, `guest_ip`, `mac_address` (`string`); `shared` (`boolean`); `forwards` (`array<string>`) |
+| `engine` | `name`, `kind`, `version`, `state`, `diagnostic` (`string`); `primary`, `compatible` (`boolean`); `clusters` (`array<cluster>`) |
+| `cluster` | `id`, `state` (`string`) |
+| `config_entry` | `key`, `value` (`string`) |
+| `operation` | `id`, `resource`, `state`, `error` (`string`) |
+
+## Not stable
+
+Human table and key/value layout; diagnostic and message wording; `docs/`
+internals; the gRPC/protobuf `v1alpha1` API; and socket paths other than
+`~/.mach/run/docker.sock` are not stable interfaces.
