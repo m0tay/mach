@@ -3,6 +3,7 @@ package control
 import (
 	"errors"
 	"io"
+	"os"
 	"path"
 	"strings"
 
@@ -29,6 +30,17 @@ func (s *server) Transfer(stream grpc.BidiStreamingServer[api.TransferRequest, a
 		start.GetMode() > 0o777 || (!start.GetUpload() && start.GetMode() != 0) {
 		return status.Error(codes.InvalidArgument, "transfer requires a header with an absolute guest path and a valid upload mode")
 	}
+	var file *os.File
+	if token := start.GetHostFdToken(); token != "" {
+		var ok bool
+		if s.fds != nil {
+			file, ok = s.fds.Take(token)
+		}
+		if !ok {
+			return status.Error(codes.FailedPrecondition, "host file token is unknown or expired")
+		}
+		defer file.Close()
+	}
 	client, cleanup, err := s.machineGuestClient(stream.Context(), start.GetMachine())
 	if err != nil {
 		return err
@@ -41,7 +53,11 @@ func (s *server) Transfer(stream grpc.BidiStreamingServer[api.TransferRequest, a
 	header := &guest.TransferHeader{Path: start.GetPath(), Upload: start.GetUpload(), Mode: start.GetMode()}
 	err = transfer.Send(&guest.TransferRequest{Payload: &guest.TransferRequest_Header{Header: header}})
 	if err == nil && start.GetUpload() {
-		err = relayUpload(stream, transfer)
+		if file != nil {
+			err = sendFileToGuest(file, transfer.Send)
+		} else {
+			err = relayUpload(stream, transfer)
+		}
 	}
 	if errors.Is(err, io.EOF) {
 		_, err = transfer.Recv()
@@ -54,6 +70,9 @@ func (s *server) Transfer(stream grpc.BidiStreamingServer[api.TransferRequest, a
 	}
 	if err := transfer.CloseSend(); err != nil && !errors.Is(err, io.EOF) {
 		return err
+	}
+	if file != nil {
+		return writeGuestToFile(transfer.Recv, file, start.GetUpload())
 	}
 	for {
 		response, err := transfer.Recv()
@@ -69,6 +88,48 @@ func (s *server) Transfer(stream grpc.BidiStreamingServer[api.TransferRequest, a
 		}
 		if err := stream.Send(&api.TransferResponse{Data: data.Data}); err != nil {
 			return err
+		}
+	}
+}
+
+func sendFileToGuest(r io.Reader, send func(*guest.TransferRequest) error) error {
+	buf := make([]byte, transferChunk)
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			// gRPC serializes the message before Send returns, so buf is reusable.
+			if sendErr := send(&guest.TransferRequest{Payload: &guest.TransferRequest_Data{Data: buf[:n]}}); sendErr != nil {
+				return sendErr
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func writeGuestToFile(recv func() (*guest.TransferResponse, error), w io.Writer, upload bool) error {
+	for {
+		response, err := recv()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		data, ok := response.GetPayload().(*guest.TransferResponse_Data)
+		if !ok || upload || len(data.Data) > transferChunk {
+			return status.Error(codes.Internal, "unexpected guest transfer response")
+		}
+		n, err := w.Write(data.Data)
+		if err != nil {
+			return err
+		}
+		if n != len(data.Data) {
+			return io.ErrShortWrite
 		}
 	}
 }

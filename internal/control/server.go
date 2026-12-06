@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/m0tay/mach/internal/fdpass"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
 	"github.com/m0tay/mach/internal/version"
@@ -49,6 +50,7 @@ type server struct {
 	bootGate       *bootGate
 	ephemeral      chan struct{}
 	ephemeralDone  sync.WaitGroup
+	fds            *fdpass.Registry
 }
 
 func Serve(ctx context.Context, root string) error {
@@ -88,6 +90,15 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	s := &server{
 		root: root, startedAt: timestamppb.Now(), nativeWorkers: nativeWorkers,
 		fixtureWorkers: fixtureWorkers, bootGate: newBootGate(bootLimit), ephemeral: make(chan struct{}, 8), dnsAddress: DNSAddress(),
+	}
+	s.fds = fdpass.NewRegistry(30 * time.Second)
+	defer s.fds.Close()
+	fdl, err := listenLocal(FDSocketPath(root))
+	if err != nil {
+		s.events.publish("transfer.fd_unavailable", "machd", err.Error(), timestamppb.Now())
+	} else {
+		defer fdl.Close()
+		go fdpass.ServeListener(fdl, s.fds)
 	}
 	if configErr != nil {
 		s.events.publish("controller.config_error", "config", configErr.Error(), timestamppb.Now())

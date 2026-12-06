@@ -24,6 +24,10 @@ func SocketPath(root string) string {
 	return filepath.Join(root, "run", "machd.sock")
 }
 
+func FDSocketPath(root string) string {
+	return filepath.Join(root, "run", "machd-fd.sock")
+}
+
 func verifyPeer(conn *net.UnixConn, controller bool) error {
 	raw, err := conn.SyscallConn()
 	if err != nil {
