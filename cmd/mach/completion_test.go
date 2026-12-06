@@ -14,6 +14,9 @@ func TestAdminCompletion(t *testing.T) {
 		if code != 0 || diagnostics.Len() != 0 || !strings.Contains(out.String(), "restart") || !strings.Contains(out.String(), "clone") {
 			t.Fatalf("%s completion: exit=%d out=%q diagnostics=%q", shell, code, out.String(), diagnostics.String())
 		}
+		if strings.Contains(out.String(), "tui") {
+			t.Fatalf("%s completion advertised removed tui command", shell)
+		}
 		if shell != "bash" {
 			continue
 		}
@@ -27,6 +30,19 @@ printf '%s\n' "${COMPREPLY[@]}"
 		if err != nil || string(result) != "rename\nrestart\n" {
 			t.Fatalf("Bash vm completion: %q, %v", result, err)
 		}
+	}
+}
+
+func TestAdminHelpAndRemovedTUI(t *testing.T) {
+	for _, args := range [][]string{{"help"}, {"-h"}, {"--help"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(t.Context(), "machctl", args, &stdout, &stderr); code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), "interactive dashboard") {
+			t.Fatalf("%v: exit=%d stdout=%q stderr=%q", args, code, stdout.String(), stderr.String())
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), "machctl", []string{"tui"}, &stdout, &stderr); code != exitUsage || !strings.Contains(stderr.String(), `unknown command "tui"`) {
+		t.Fatalf("removed tui: exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 }
 

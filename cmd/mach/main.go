@@ -23,7 +23,6 @@ import (
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/machdns"
 	"github.com/m0tay/mach/internal/menu"
-	"github.com/m0tay/mach/internal/tui"
 	"github.com/m0tay/mach/internal/version"
 	"github.com/m0tay/mach/internal/worker"
 	"golang.org/x/term"
@@ -278,7 +277,14 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	style := styleFor(stdout, false)
-	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
+	if len(args) == 0 {
+		if !tuiStdoutIsTerminal(stdout) {
+			fmt.Fprintln(stderr, adminUsageFor(style))
+			return exitUsage
+		}
+		return runTUI(ctx, stdout, stderr)
+	}
+	if slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		fmt.Fprintln(stdout, adminUsageFor(style))
 		return 0
 	}
@@ -290,29 +296,6 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if args[0] == "completion" {
 		return runCompletion(args[1:], stdout, stderr)
 	}
-	if slices.Equal(args, []string{"tui"}) {
-		if !tuiStdoutIsTerminal(stdout) {
-			fmt.Fprintln(stderr, "machctl tui needs a terminal")
-			return exitUsage
-		}
-		root, err := stateRoot()
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitFailure
-		}
-		conn, err := control.Connect(root)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitUnavailable
-		}
-		defer conn.Close()
-		if err := tui.Run(ctx, controllerBackend{conn: conn}, controllerVersion(ctx, conn, version.Version), tui.Options{Resources: tuiResources(ctx, conn, root)}); err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitFailure
-		}
-		return 0
-	}
-
 	if len(args) >= 2 && args[0] == "docker" && args[1] == "relay" {
 		if len(args) != 3 || args[2] == "" || os.Getenv("MACH_HOME") == "" {
 			printError(stderr, "Usage: MACH_HOME=FIXTURE_DIRECTORY machctl docker relay MACHINE")

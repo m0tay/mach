@@ -20,6 +20,9 @@ host administration commands; use `machctl` for those.
 
 ## `machctl` commands
 
+With no command, `machctl` opens the interactive dashboard. Use `machctl help`
+for the command overview.
+
 | Noun | Stable verbs |
 | --- | --- |
 | `vm` | `create`, `ls`, `inspect`, `start`, `stop`, `restart`, `rm`, `default`, `logs`, `run`, `clone`, `rename`, `upload`, `download`, `export`, `import` |

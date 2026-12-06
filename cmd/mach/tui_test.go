@@ -194,12 +194,54 @@ func TestControllerVersion(t *testing.T) {
 	}
 }
 
-func TestTUIRequiresTerminal(t *testing.T) {
+func TestBareAdminRequiresTerminal(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run(t.Context(), "machctl", []string{"tui"}, &stdout, &stderr); code != exitUsage {
+	if code := run(t.Context(), "machctl", nil, &stdout, &stderr); code != exitUsage {
 		t.Fatalf("exit = %d, want %d", code, exitUsage)
 	}
-	if got, want := stderr.String(), "machctl tui needs a terminal\n"; got != want {
-		t.Errorf("stderr = %q, want %q", got, want)
+	if !strings.Contains(stderr.String(), "interactive dashboard") {
+		t.Errorf("stderr = %q, want usage overview", stderr.String())
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want empty", stdout.String())
+	}
+}
+
+func TestTUICommands(t *testing.T) {
+	commands := tuiCommands(nil)
+	seen := make(map[string]tui.Command, len(commands))
+	for _, command := range commands {
+		seen[strings.Join(command.Path, " ")] = command
+	}
+	for _, name := range []string{"docker start", "vm stop", "config set"} {
+		if _, ok := seen[name]; !ok {
+			t.Errorf("TUI command list omitted %s", name)
+		}
+	}
+	for _, name := range tuiCommandExclusions {
+		if _, ok := seen[name]; ok {
+			t.Errorf("TUI command list included excluded %s", name)
+		}
+	}
+	if command := seen["vm stop"]; command.Args == nil || tuiArgumentKind(command.Usage, command.Path) != "MACHINE" {
+		t.Error("vm stop should complete MACHINE arguments")
+	}
+	if command := seen["config set"]; command.Args == nil {
+		t.Error("config set should complete config keys")
+	}
+}
+
+func TestTUICommandExecReturnsOutputAndExitStatus(t *testing.T) {
+	self := filepath.Join(t.TempDir(), "machctl-helper")
+	if err := os.WriteFile(self, []byte("#!/bin/sh\nprintf 'helper output %s\\n' \"$1\"\nexit 7\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldExecutable := tuiExecutable
+	tuiExecutable = func() (string, error) { return self, nil }
+	t.Cleanup(func() { tuiExecutable = oldExecutable })
+
+	output, err := tuiCommandExec(t.Context(), []string{"version"})
+	if !strings.Contains(output, "helper output version") || err == nil || !strings.Contains(err.Error(), "exit status 7") {
+		t.Fatalf("output=%q err=%v", output, err)
 	}
 }

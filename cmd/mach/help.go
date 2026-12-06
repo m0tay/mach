@@ -13,6 +13,7 @@ var adminUsage = adminUsageFor(styler{})
 func adminUsageFor(style styler) string {
 	var out strings.Builder
 	out.WriteString("Usage: machctl GROUP COMMAND [ARGS]\n")
+	out.WriteString("       machctl with no command opens the interactive dashboard\n")
 	out.WriteString("       machctl help GROUP     all flags for one group\n")
 	var group []adminCommandMetadata
 	flush := func() {

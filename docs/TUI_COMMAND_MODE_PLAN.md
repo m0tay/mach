@@ -2,7 +2,7 @@
 
 ## Goal
 
-`machctl tui` becomes a k9s-style console for everything Mach runs. Typing `:` and a resource name switches the main table to that resource. `Tab` completes view names and aliases, each view has keys for its own actions, and `d` describes the selected row.
+`machctl` with no command becomes a k9s-style console for everything Mach runs. Typing `:` and a resource name switches the main table to that resource. `Tab` completes view names and aliases, each view has keys for its own actions, and `d` describes the selected row.
 
 ```
 :vm            VMs (today's view)                 s x r D, enter shell, l logs
