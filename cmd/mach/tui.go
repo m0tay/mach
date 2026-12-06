@@ -6,7 +6,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"strings"
+	"os/signal"
+	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/m0tay/mach/internal/control"
@@ -158,130 +160,63 @@ func lastLines(text string, lines int) string {
 
 const controlRequestTimeout = 5 * time.Second
 
-// These commands need stdin/a terminal, can stream indefinitely, or are
-// lifecycle/import operations that do not belong in the dashboard prompt.
-var tuiCommandExclusions = []string{
-	"completion", "vm upload", "vm download", "vm export", "vm import", "vm run",
-	"vm logs", "docker import", "system logs", "system uninstall", "container setup", "container dns",
-}
-
 var tuiExecutable = os.Executable
 
-func tuiCommands(conn *grpc.ClientConn) []tui.Command {
-	excluded := make(map[string]struct{}, len(tuiCommandExclusions))
-	for _, command := range tuiCommandExclusions {
-		excluded[command] = struct{}{}
-	}
-	commands := make([]tui.Command, 0, len(publicAdminCommands))
-	for _, metadata := range publicAdminCommands {
-		name := metadata.group
-		if metadata.verb != "" {
-			name += " " + metadata.verb
-		}
-		_, skipName := excluded[name]
-		_, skipGroup := excluded[metadata.group]
-		if skipName || skipGroup || metadata.usage == "" {
-			continue
-		}
-		path := strings.Fields(name)
-		command := tui.Command{Path: path, Usage: metadata.usage, Desc: metadata.desc}
-		if kind := tuiArgumentKind(metadata.usage, path); kind != "" {
-			command.Args = func(ctx context.Context, i int) []string {
-				if i != 0 {
-					return nil
-				}
-				return tuiMachineNames(ctx, conn)
-			}
-		} else if name == "config get" || name == "config set" {
-			command.Args = func(ctx context.Context, i int) []string {
-				if i != 0 {
-					return nil
-				}
-				return tuiConfigKeys(ctx, conn)
-			}
-		} else if name == "vm create" {
-			command.Args = func(_ context.Context, i int) []string {
-				if i == 0 {
-					return []string{"debian", "ubuntu"}
-				}
-				return nil
+// machctlPath is the path the dashboard was started through. The dashboard
+// only runs as "machctl", so this is the machctl link that makes the child
+// dispatch as machctl; fall back to the executable itself.
+func machctlPath() string {
+	if filepath.Base(os.Args[0]) == "machctl" {
+		if path, err := exec.LookPath(os.Args[0]); err == nil {
+			if abs, err := filepath.Abs(path); err == nil {
+				return abs
 			}
 		}
-		commands = append(commands, command)
 	}
-	return commands
+	self, _ := tuiExecutable()
+	return self
 }
 
-func tuiArgumentKind(usage string, path []string) string {
-	fields := strings.Fields(usage)
-	if len(fields) <= len(path) {
-		return ""
-	}
-	for _, token := range fields[len(path):] {
-		token = strings.Trim(token, "[]")
-		switch token {
-		case "MACHINE", "OLD", "SOURCE":
-			return token
+func tuiShell(conn *grpc.ClientConn) tui.Shell {
+	groups := make([]string, 0)
+	seen := make(map[string]bool)
+	for _, command := range publicAdminCommands {
+		if !seen[command.group] {
+			seen[command.group] = true
+			groups = append(groups, command.group)
 		}
 	}
-	return ""
-}
-
-func tuiMachineNames(ctx context.Context, conn *grpc.ClientConn) []string {
-	request, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	response, err := api.NewMachineServiceClient(conn).ListMachines(request, &api.ListMachinesRequest{})
-	if err != nil {
-		return nil
+	groups = append(groups, "help")
+	self := machctlPath()
+	return tui.Shell{
+		Groups: groups,
+		Complete: func(ctx context.Context, args []string) []tui.Completion {
+			return completeMachctl(ctx, controllerCompletionSource{conn: conn}, args)
+		},
+		Usage: machctlUsage,
+		Command: func(args []string) *exec.Cmd {
+			script := `trap ':' INT
+printf '\033[H\033[2J\033[3m$ machctl'
+printf ' %s' "$@"
+printf '\033[0m\n'
+"$0" "$@"
+status=$?
+printf '[exit %d] press enter to return\n' "$status"
+IFS= read -r _
+exit "$status"
+`
+			commandArgs := append([]string{"-c", script, self}, args...)
+			return exec.Command("/bin/sh", commandArgs...)
+		},
 	}
-	names := make([]string, 0, len(response.GetMachines()))
-	for _, machine := range response.GetMachines() {
-		names = append(names, machine.GetName())
-	}
-	return names
-}
-
-func tuiConfigKeys(ctx context.Context, conn *grpc.ClientConn) []string {
-	request, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	response, err := api.NewSystemServiceClient(conn).GetConfig(request, &api.GetConfigRequest{})
-	if err != nil {
-		return nil
-	}
-	keys := make([]string, 0, len(response.GetEntries()))
-	for _, entry := range response.GetEntries() {
-		keys = append(keys, entry.GetKey())
-	}
-	return keys
-}
-
-func tuiCommandExec(ctx context.Context, args []string) (string, error) {
-	request, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	self, err := tuiExecutable()
-	if err != nil {
-		return "", err
-	}
-	cmd := exec.CommandContext(request, self, args...)
-	cmd.Args[0] = "machctl"
-	stdin, err := os.Open(os.DevNull)
-	if err != nil {
-		return "", err
-	}
-	defer stdin.Close()
-	cmd.Stdin = stdin
-	cmd.Env = append(os.Environ(), "NO_COLOR=1")
-	output, err := cmd.CombinedOutput()
-	if err == nil {
-		return string(output), nil
-	}
-	if exitErr, ok := err.(*exec.ExitError); ok {
-		return string(output), fmt.Errorf("machctl exited with exit status %d", exitErr.ExitCode())
-	}
-	return string(output), err
 }
 
 func runTUI(ctx context.Context, stdout, stderr io.Writer) int {
+	// In the dashboard Ctrl-C is a key, so SIGINT only arrives while a ":"
+	// command owns the terminal; it must stop that command, not the dashboard.
+	// main still catches SIGINT, so it doesn't kill the process; keep SIGTERM.
+	ctx, stop := signal.NotifyContext(context.WithoutCancel(ctx), syscall.SIGTERM)
+	defer stop()
 	root, err := stateRoot()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -295,8 +230,7 @@ func runTUI(ctx context.Context, stdout, stderr io.Writer) int {
 	defer conn.Close()
 	if err := tui.Run(ctx, controllerBackend{conn: conn}, controllerVersion(ctx, conn, version.Version), tui.Options{
 		Resources: tuiResources(ctx, conn, root),
-		Commands:  tuiCommands(conn),
-		Exec:      tuiCommandExec,
+		Shell:     tuiShell(conn),
 	}); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitFailure

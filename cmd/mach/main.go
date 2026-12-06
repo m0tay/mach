@@ -288,6 +288,24 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		fmt.Fprintln(stdout, adminUsageFor(style))
 		return 0
 	}
+	if len(args) > 0 && args[0] == "__complete" {
+		completionArgs := args[1:]
+		var source completionSource
+		if completionNeedsSource(completionArgs) {
+			root, err := stateRoot()
+			if err == nil {
+				conn, connectErr := control.Connect(root)
+				if connectErr == nil {
+					defer conn.Close()
+					source = controllerCompletionSource{conn: conn}
+				}
+			}
+		}
+		for _, candidate := range completeMachctl(ctx, source, completionArgs) {
+			fmt.Fprintf(stdout, "%s\t%s\n", candidate.Value, candidate.Desc)
+		}
+		return 0
+	}
 	if help, ok := adminCommandHelpFor(args, style); ok {
 		fmt.Fprintln(stdout, help)
 		return 0

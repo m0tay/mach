@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -11,24 +10,8 @@ func TestAdminCompletion(t *testing.T) {
 	for _, shell := range []string{"bash", "fish", "zsh"} {
 		var out, diagnostics bytes.Buffer
 		code := run(t.Context(), "machctl", []string{"completion", shell}, &out, &diagnostics)
-		if code != 0 || diagnostics.Len() != 0 || !strings.Contains(out.String(), "restart") || !strings.Contains(out.String(), "clone") {
+		if code != 0 || diagnostics.Len() != 0 || !strings.Contains(out.String(), "__complete") {
 			t.Fatalf("%s completion: exit=%d out=%q diagnostics=%q", shell, code, out.String(), diagnostics.String())
-		}
-		if strings.Contains(out.String(), "tui") {
-			t.Fatalf("%s completion advertised removed tui command", shell)
-		}
-		if shell != "bash" {
-			continue
-		}
-		script := out.String() + `
-COMP_WORDS=(machctl vm re)
-COMP_CWORD=2
-_machctl_complete
-printf '%s\n' "${COMPREPLY[@]}"
-`
-		result, err := exec.CommandContext(t.Context(), "bash", "-c", script).CombinedOutput()
-		if err != nil || string(result) != "rename\nrestart\n" {
-			t.Fatalf("Bash vm completion: %q, %v", result, err)
 		}
 	}
 }
@@ -58,12 +41,6 @@ func TestPublicCommandMetadataDrivesUsageAndCompletion(t *testing.T) {
 			}
 			if help, ok := adminCommandHelp([]string{command.group, "--help"}); !ok || !strings.Contains(help, command.usage) {
 				t.Errorf("group help omitted %q", command.usage)
-			}
-		}
-		for _, shell := range []string{"bash", "fish", "zsh"} {
-			script := completionScript(shell)
-			if !strings.Contains(script, command.group) || command.verb != "" && !strings.Contains(script, command.verb) {
-				t.Errorf("%s completion omitted %s %s", shell, command.group, command.verb)
 			}
 		}
 	}
