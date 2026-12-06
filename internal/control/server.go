@@ -275,6 +275,9 @@ func (s *server) snapshot(config legacy.Config, m legacy.Machine) *api.Machine {
 	if state == "unknown" {
 		state = "stopped"
 	}
+	if state == "running" && ipAddress == "" {
+		ipAddress = s.probeWorkerIP(m.ID)
+	}
 	return &api.Machine{
 		Id: m.ID, Name: m.Config.Name, Distro: m.Config.Distro, Architecture: m.Config.Architecture,
 		Cpus: m.Config.CPUs, MemoryMib: m.Config.MemoryMiB, DiskGib: m.Config.DiskGiB,

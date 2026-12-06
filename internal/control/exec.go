@@ -183,6 +183,77 @@ func relayExecInput(source grpc.BidiStreamingServer[api.ExecRequest, api.ExecRes
 	}
 }
 
+// guestIPRefreshWindow bounds how long the controller keeps asking a ready
+// guest for its address. The agent starts before networking, so a fast boot can
+// become ready before DHCP finishes; without a refresh the VM would report no
+// IP until its next start.
+const guestIPRefreshWindow = time.Minute
+
+func (s *server) refreshWorkerIP(worker *managedWorker, id string) {
+	conn, err := connectSocket(GuestSocketPath(s.root, id))
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), guestIPRefreshWindow)
+	defer cancel()
+	go func() {
+		select {
+		case <-worker.done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if ip := pollGuestIP(ctx, guest.NewGuestServiceClient(conn), id, 500*time.Millisecond); ip != "" {
+		s.workers.setIPAddress(id, worker, ip)
+	}
+}
+
+// probeWorkerIP asks a ready guest with no recorded address for one, so
+// inspect does not trail the guest's DHCP lease by a refresh tick.
+func (s *server) probeWorkerIP(id string) string {
+	s.workers.mu.Lock()
+	worker := s.workers.byID[id]
+	s.workers.mu.Unlock()
+	if worker == nil {
+		return ""
+	}
+	conn, err := connectSocket(GuestSocketPath(s.root, id))
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	health, err := probeGuest(ctx, guest.NewGuestServiceClient(conn), id)
+	if err != nil || len(health.GetIpAddresses()) == 0 {
+		return ""
+	}
+	ip := health.GetIpAddresses()[0]
+	if !s.workers.setIPAddress(id, worker, ip) {
+		_, ip = s.workers.snapshot(id)
+	}
+	return ip
+}
+
+// pollGuestIP returns the guest's first reported address, or "" when ctx ends.
+func pollGuestIP(ctx context.Context, client guest.GuestServiceClient, id string, interval time.Duration) string {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		if health, err := probeGuest(ctx, client, id); err == nil && len(health.GetIpAddresses()) > 0 {
+			return health.GetIpAddresses()[0]
+		} else if status.Code(err) == codes.FailedPrecondition {
+			return ""
+		}
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-tick.C:
+		}
+	}
+}
+
 func probeGuest(ctx context.Context, client guest.GuestServiceClient, id string) (*guest.HealthResponse, error) {
 	healthCtx, cancel := context.WithTimeout(ctx, RequestTimeout)
 	defer cancel()
@@ -225,6 +296,9 @@ func (s *server) waitForWorker(ctx context.Context, client guest.GuestServiceCli
 				} else {
 					if err := s.workerReady(machine.GetId(), machine.GetName(), worker, ipAddress); err != nil {
 						return err
+					}
+					if ipAddress == "" {
+						go s.refreshWorkerIP(worker, machine.GetId())
 					}
 				}
 				return nil

@@ -144,7 +144,13 @@ done
 "$ctl" vm ls --json >"$scratch/ls.json"
 [[ $(json_field "$scratch/ls.json" '[m["state"] for m in d["machines"] if m["name"]=="'"$machine"'"]') == "['running']" ]] || fail "created VM not running in vm ls --json"
 "$ctl" vm ls | grep -Fq "$machine" || fail "vm ls lacks $machine"
-"$ctl" vm inspect "$machine" --json >"$scratch/inspect.json"
+# The agent can be ready before guest DHCP finishes; the controller then
+# records the address shortly after, so allow it a bounded wait.
+for ((attempt = 0; attempt < 60; attempt++)); do
+    "$ctl" vm inspect "$machine" --json >"$scratch/inspect.json"
+    [[ $(json_field "$scratch/inspect.json" 'd["machine"]["ip_address"]') != "" ]] && break
+    sleep 0.5
+done
 python3 - "$scratch/inspect.json" "$machine" <<'PY' || fail "vm inspect --json shape"
 import ipaddress, json, sys
 m = json.load(open(sys.argv[1]))["machine"]

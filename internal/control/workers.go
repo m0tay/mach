@@ -518,6 +518,18 @@ func (r *workerRegistry) snapshot(id string) (string, string) {
 	}
 }
 
+// setIPAddress records a late-discovered guest address for the current,
+// non-stopping worker of id. It reports whether the address was recorded.
+func (r *workerRegistry) setIPAddress(id string, worker *managedWorker, ip string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.byID[id] != worker || worker.stopping || !worker.ready || worker.ipAddress != "" {
+		return false
+	}
+	worker.ipAddress = ip
+	return true
+}
+
 func (s *server) workerReady(id, name string, worker *managedWorker, ipAddress string) error {
 	r := &s.workers
 	r.mu.Lock()
