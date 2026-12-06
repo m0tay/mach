@@ -81,9 +81,9 @@ func NewModel(ctx context.Context, b Backend, version string) Model {
 	r := newVMResource(b)
 	return Model{ctx: ctx, b: b, version: version, width: 80, height: 24, busy: make(map[string]string), resources: []Resource{r}, views: []viewState{{resource: r, table: newTable("vm", r.Columns())}}}
 }
-func Run(ctx context.Context, b Backend, version string, extra ...Resource) error {
+func Run(ctx context.Context, b Backend, version string, opts Options) error {
 	m := NewModel(ctx, b, version)
-	for _, r := range extra {
+	for _, r := range opts.Resources {
 		m.resources = append(m.resources, r)
 		m.views = append(m.views, viewState{resource: r, table: newTable(r.Name(), r.Columns())})
 	}

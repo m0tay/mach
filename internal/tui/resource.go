@@ -54,3 +54,29 @@ type Action struct {
 	Run         func(ctx context.Context, row Row) (string, error)
 	Interactive func(row Row) *exec.Cmd
 }
+
+// Command is a machctl verb that the ":" prompt can run, such as
+// "docker start" or "vm stop [MACHINE]". ":docker" alone still switches to the
+// docker view; ":docker start" runs the command when Path matches.
+type Command struct {
+	// Path is the command words, such as {"docker", "start"}.
+	Path []string
+	// Usage is the full form shown in the popup, such as "vm stop [MACHINE]".
+	Usage string
+	// Desc is the one-line description.
+	Desc string
+	// Args returns completion values for argument i (0-based, after Path), or
+	// nil when that argument has no completion.
+	Args func(ctx context.Context, i int) []string
+}
+
+// Options configures Run.
+type Options struct {
+	// Resources are the views after the built-in VM view.
+	Resources []Resource
+	// Commands are the machctl verbs the ":" prompt can run.
+	Commands []Command
+	// Exec runs a command line (Path followed by its arguments) and returns
+	// its combined output, which opens in the text pane.
+	Exec func(ctx context.Context, args []string) (string, error)
+}
