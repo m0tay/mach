@@ -137,20 +137,19 @@ wait_for_state 300 k8s reachable
 echo "k3s ready elapsed: $((SECONDS - k3s_ready_started))s"
 
 if command -v kubectl >/dev/null; then
-    "$portal" -u root -m mach-system cat /etc/rancher/k3s/k3s.yaml >"$KUBECONFIG"
-    python3 - "$KUBECONFIG" <<'PY'
-from pathlib import Path
-import sys
-
-path = Path(sys.argv[1])
-path.write_text(path.read_text().replace("https://127.0.0.1:6443", "https://127.0.0.1:26443"))
-PY
-    kubectl --kubeconfig "$KUBECONFIG" config rename-context default mach
+    # docker enable must have written the mach context into $KUBECONFIG itself.
+    kubectl config get-contexts mach >/dev/null || { echo "docker enable did not write kube context mach" >&2; exit 1; }
+    [[ $(kubectl config view -o jsonpath='{.clusters[?(@.name=="mach")].cluster.server}') == https://127.0.0.1:26443 ]] ||
+        { echo "kube context mach does not point at the K3s relay" >&2; exit 1; }
+    "$ctl" k8s kubeconfig >"$scratch/standalone.kubeconfig"
     deadline=$((SECONDS + 180))
     until kubectl --context mach get nodes --no-headers 2>/dev/null | awk '$2 == "Ready" { found=1 } END { exit !found }'; do
         (( SECONDS < deadline )) || { echo "K3s node did not become Ready" >&2; exit 1; }
         sleep 2
     done
+    kubectl --kubeconfig "$scratch/standalone.kubeconfig" --context mach get nodes --no-headers | grep -q ' Ready ' ||
+        { echo "machctl k8s kubeconfig output is not usable" >&2; exit 1; }
+    echo "kube context mach: written by docker enable, node Ready"
 else
     echo "kubectl is not installed; skipping K3s node readiness check"
 fi
