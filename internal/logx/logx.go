@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -38,6 +39,9 @@ const (
 	ClientFile     = "client.log"
 	StderrFile     = "machd.stderr.log"
 )
+
+// Ms is d in milliseconds rounded to 0.1 ms, for duration_ms attributes.
+func Ms(d time.Duration) float64 { return math.Round(float64(d)/1e5) / 10 }
 
 // RequestIDKey is the gRPC metadata key carrying the request ID.
 const RequestIDKey = "x-mach-request-id"
@@ -182,7 +186,7 @@ func outgoing(ctx context.Context) (context.Context, string) {
 	return metadata.NewOutgoingContext(ctx, md), id
 }
 func rpcLog(ctx context.Context, side, method, id string, start time.Time, err *error) {
-	attrs := []any{"rpc", side, "method", method, "duration_ms", time.Since(start).Seconds() * 1000}
+	attrs := []any{"rpc", side, "method", method, "duration_ms", Ms(time.Since(start))}
 	if deadline, ok := ctx.Deadline(); ok {
 		attrs = append(attrs, "deadline", deadline)
 	}

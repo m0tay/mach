@@ -349,7 +349,7 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 			kind = "worker.stopped"
 		}
 		s.events.publish(kind, machine.GetName(), message, timestamppb.Now())
-		logx.From(ctx).Info("worker exited", "machine", machine.GetName(), "exit_code", worker.exitCode, "duration_ms", time.Since(started).Seconds()*1000, "unexpected", !worker.stopping && err != nil)
+		logx.From(ctx).Info("worker exited", "machine", machine.GetName(), "exit_code", worker.exitCode, "duration_ms", logx.Ms(time.Since(started)), "unexpected", !worker.stopping && err != nil)
 		registry.mu.Unlock()
 		worker.releaseBootSlot()
 	}()

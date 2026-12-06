@@ -30,7 +30,13 @@ type server struct {
 	api.UnimplementedSystemServiceServer
 	api.UnimplementedMachineServiceServer
 	api.UnimplementedEngineServiceServer
-	metadataMu     sync.RWMutex
+	metadataMu sync.RWMutex
+	// pendingCreates holds names reserved by creates still copying their disk
+	// outside metadataMu; guarded by metadataMu.
+	pendingCreates map[string]struct{}
+	// imageMu serialises prepared-image downloads, so concurrent creates of
+	// one distro download it once without holding metadataMu.
+	imageMu        sync.Mutex
 	probeMu        sync.Mutex
 	engineMu       sync.RWMutex
 	dnsMu          sync.Mutex
@@ -58,7 +64,7 @@ func Serve(ctx context.Context, root string) (err error) {
 	_, closeLog := logx.Setup(root, logx.ControllerFile, "machd", version.Version)
 	defer closeLog()
 	defer logx.Recover("control.Serve")
-	logx.From(ctx).Info("controller starting", "root", root, "socket", SocketPath(root), "launchd", runtime.GOOS == "darwin")
+	logx.From(ctx).Info("controller starting", "root", root, "socket", SocketPath(root))
 	err = serve(ctx, root, false)
 	logx.From(ctx).Info("controller stopped", "reason", errorString(err))
 	return err

@@ -103,7 +103,7 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 func runWithLogging(ctx context.Context, name string, args []string, stdout, stderr io.Writer, started time.Time, requestID, machine string) int {
 	setExit := func(code int) int {
 		if name == "mach" || name == "machctl" {
-			logx.From(ctx).Info("exit", "code", code, "duration_ms", time.Since(started).Seconds()*1000, "machine", machine)
+			logx.From(ctx).Info("exit", "code", code, "duration_ms", logx.Ms(time.Since(started)), "machine", machine)
 		}
 		return code
 	}

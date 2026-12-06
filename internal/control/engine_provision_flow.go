@@ -24,7 +24,7 @@ func (s *server) provisionEngine(ctx context.Context) (resultErr error) {
 	logx.From(ctx).Info("engine provisioning started", "engine", "docker")
 	s.events.publish("engine.provisioning", "docker", "", timestamppb.Now())
 	defer func() {
-		logx.From(ctx).Info("engine provisioning finished", "engine", "docker", "duration_ms", time.Since(started).Seconds()*1000, "error", resultErr)
+		logx.From(ctx).Info("engine provisioning finished", "engine", "docker", "duration_ms", logx.Ms(time.Since(started)), "error", resultErr)
 		if resultErr != nil {
 			s.events.publish("engine.provision_failed", "docker", resultErr.Error(), timestamppb.Now())
 			return

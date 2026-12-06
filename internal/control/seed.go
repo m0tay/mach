@@ -326,7 +326,9 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 		return err
 	}
 	err := os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(id), 0o600)
-	logx.From(ctx).Info("seed build", "directory", directory, "duration_ms", time.Since(started).Seconds()*1000, "error", err)
+	if err != nil {
+		logx.From(ctx).Error("seed build failed", "directory", directory, "duration_ms", logx.Ms(time.Since(started)), "error", err)
+	}
 	return err
 }
 

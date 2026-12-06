@@ -76,7 +76,7 @@ func ensurePreparedImage(ctx context.Context, root, distro string) (string, erro
 func downloadCloudImage(ctx context.Context, target string, image cloudImage) (resultErr error) {
 	started := time.Now()
 	defer func() {
-		logx.From(ctx).Info("download", "url", image.URL, "bytes", fileSize(target), "duration_ms", time.Since(started).Seconds()*1000, "checksum", resultErr == nil)
+		logx.From(ctx).Info("download", "url", image.URL, "bytes", fileSize(target), "duration_ms", logx.Ms(time.Since(started)), "checksum", resultErr == nil)
 	}()
 	temporary, err := os.CreateTemp(filepath.Dir(target), ".image-*.raw")
 	if err != nil {

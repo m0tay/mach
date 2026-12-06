@@ -195,7 +195,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if x.err != nil {
 				v.err = x.err
 				if v.lastLoggedError != x.err.Error() {
-					slog.Default().With("component", "tui").Error("view list failed", "view", v.resource.Name(), "error", x.err, "duration_ms", x.duration.Seconds()*1000)
+					slog.Default().With("component", "tui").Error("view list failed", "view", v.resource.Name(), "error", x.err, "duration_ms", logx.Ms(x.duration))
 					v.lastLoggedError = x.err.Error()
 				}
 			} else {
@@ -215,7 +215,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if x.err != nil {
 			outcome = "error"
 		}
-		slog.Default().With("component", "tui").Info("row action", "view", m.resources[m.current].Name(), "label", x.label, "row_id", x.name, "outcome", outcome, "duration_ms", x.duration.Seconds()*1000)
+		slog.Default().With("component", "tui").Info("row action", "view", m.resources[m.current].Name(), "label", x.label, "row_id", x.name, "outcome", outcome, "duration_ms", logx.Ms(x.duration))
 		if x.err != nil {
 			m.setStatus(x.err.Error(), true)
 		} else {
@@ -510,7 +510,7 @@ func (m Model) jobOutput(x jobOutputMsg) (tea.Model, tea.Cmd) {
 		if job.exitCode == 0 && x.err != nil {
 			job.exitCode = 1
 		}
-		attrs := []any{"args", job.args, "exit_code", job.exitCode, "duration_ms", time.Since(job.started).Seconds() * 1000}
+		attrs := []any{"args", job.args, "exit_code", job.exitCode, "duration_ms", logx.Ms(time.Since(job.started))}
 		if job.exitCode != 0 || x.err != nil {
 			attrs = append(attrs, "output_tail", lastOutputLines(job.output, 20))
 		}

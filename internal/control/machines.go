@@ -41,8 +41,16 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachineRequest, allowProtected bool) (response *api.CreateMachineResponse, resultErr error) {
 	_, finish := lifecycleBegin(ctx, "create", "name", req.GetName(), "distro", req.GetDistro(), "cpus", req.GetCpus(), "memory", req.GetMemoryMib(), "disk", req.GetDiskGib(), "image", req.GetImage(), "isolated", req.GetIsolated())
 	defer func() { finish(resultErr) }()
+	// metadataMu is held only to reserve the name and to commit the machine;
+	// the image download, seed and disk copy run unlocked so reads (vm ls,
+	// the dashboard) never wait minutes behind a create.
 	unlock := s.lockMetadata(ctx, "create")
-	defer unlock()
+	locked := true
+	defer func() {
+		if locked {
+			unlock()
+		}
+	}()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
@@ -70,7 +78,8 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 		name = strings.ToLower(req.GetDistro())
 		base := name
 		for suffix := 2; ; suffix++ {
-			available := true
+			_, available := s.pendingCreates[name]
+			available = !available
 			for _, existing := range state.Machines {
 				if strings.EqualFold(existing.Config.Name, name) {
 					available = false
@@ -94,6 +103,9 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 			return nil, status.Error(codes.AlreadyExists, "machine already exists")
 		}
 	}
+	if _, pending := s.pendingCreates[name]; pending {
+		return nil, status.Error(codes.AlreadyExists, "machine is already being created")
+	}
 	forwards := req.GetVmnetForwards()
 	if len(forwards) != 0 && !req.GetVmnetShared() {
 		return nil, status.Error(codes.InvalidArgument, "vmnet forwarding requires shared mode")
@@ -112,6 +124,40 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 			return nil, status.Error(codes.FailedPrecondition, "vmnet requires a new non-isolated managed cloud fixture")
 		}
 	}
+	id, err := randomID()
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	directory := filepath.Join(state.Config.MachinesDir, name)
+	if err := os.MkdirAll(filepath.Dir(directory), 0o700); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return nil, status.Error(codes.AlreadyExists, "machine directory already exists")
+		}
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	committed := false
+	if s.pendingCreates == nil {
+		s.pendingCreates = map[string]struct{}{}
+	}
+	s.pendingCreates[name] = struct{}{}
+	defer func() {
+		// Runs before the unlock defer above: release the reservation and
+		// remove a half-made machine under the lock.
+		if !locked {
+			unlock = s.lockMetadata(ctx, "create cleanup")
+			locked = true
+		}
+		delete(s.pendingCreates, name)
+		if !committed {
+			_ = os.RemoveAll(directory)
+		}
+	}()
+	unlock()
+	locked = false
+
 	if managedImage {
 		agent, err = bundledGuestAgent()
 		if err != nil {
@@ -120,11 +166,13 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	}
 	if source == "" {
 		stepStarted := time.Now()
+		s.imageMu.Lock()
 		source, err = ensurePreparedImage(ctx, s.root, req.GetDistro())
+		s.imageMu.Unlock()
 		if err != nil {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
-		lifecycleStep(ctx, "create", "image resolve", stepStarted, "file", source, "cache", true)
+		lifecycleStep(ctx, "create", "image resolve", stepStarted, "file", source)
 	}
 	source, err = filepath.Abs(source)
 	if err != nil {
@@ -145,26 +193,6 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	// A configured default may be smaller than a newer image. Keep the full image.
 	expandDisk := diskGiB >= minimumGiB
 	diskGiB = max(diskGiB, minimumGiB)
-	id, err := randomID()
-	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
-	}
-	directory := filepath.Join(state.Config.MachinesDir, name)
-	if err := os.MkdirAll(filepath.Dir(directory), 0o700); err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
-	}
-	if err := os.Mkdir(directory, 0o700); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return nil, status.Error(codes.AlreadyExists, "machine directory already exists")
-		}
-		return nil, status.Error(codes.Internal, err.Error())
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = os.RemoveAll(directory)
-		}
-	}()
 	if agent != nil {
 		stepStarted := time.Now()
 		mac := ""
@@ -196,7 +224,7 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	}
 	disk := filepath.Join(directory, "disk.raw")
 	stepStarted := time.Now()
-	if err := cloneOrCopy(source, disk); err != nil {
+	if err := createDiskCopy(source, disk); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if expandDisk {
@@ -205,6 +233,15 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 		}
 	}
 	lifecycleStep(ctx, "create", "disk copy or clone", stepStarted, "source", source, "destination", disk, "size", diskGiB)
+	unlock = s.lockMetadata(ctx, "create commit")
+	locked = true
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	fresh, err := legacy.Load(s.root)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
 	machine := legacy.Machine{
 		ID: id, Directory: directory, CreatedAt: time.Now().UTC(), State: legacy.RecordedState{Name: "stopped"},
 		Config: legacy.MachineConfig{Name: name, Distro: strings.ToLower(req.GetDistro()), Architecture: "aarch64", CPUs: cpus,
@@ -218,7 +255,7 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	lifecycleStep(ctx, "create", "metadata write", time.Now())
-	if state.Config.DefaultMachine == "" && !machine.IsSystem() {
+	if fresh.Config.DefaultMachine == "" && !machine.IsSystem() {
 		stepStarted := time.Now()
 		if err := patchConfigDefault(s.root, name); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
@@ -607,6 +644,10 @@ func randomID() (string, error) {
 	value[8] = value[8]&0x3f | 0x80
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", value[:4], value[4:6], value[6:8], value[8:10], value[10:]), nil
 }
+
+// createDiskCopy is the create path's disk copy; tests replace it to hold a
+// create in its unlocked phase.
+var createDiskCopy = cloneOrCopy
 
 func cloneOrCopy(source, target string) error {
 	if err := worker.CloneDisk(source, target); err == nil {
