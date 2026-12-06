@@ -64,6 +64,7 @@ func TestMenuRunnerReleasesOwnedMenu(t *testing.T) {
 			return 0
 		},
 		sendObject: func(uintptr, uintptr, uintptr) {},
+		sendInt:    func(uintptr, uintptr, int64) uintptr { return 0 },
 		sendText:   func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr { return 20 },
 		fromText:   func(uintptr, uintptr, string) uintptr { return 30 },
 	}
@@ -71,5 +72,31 @@ func TestMenuRunnerReleasesOwnedMenu(t *testing.T) {
 	(&menuRunner{app: app}).render(Snapshot{}, "")
 	if len(released) != 1 || released[0] != initializedMenu {
 		t.Fatalf("released objects: %v", released)
+	}
+}
+
+func TestMenuRunnerStopSchedulesMainThreadStop(t *testing.T) {
+	const application, selector, stop = uintptr(1), uintptr(2), uintptr(3)
+	var gotObject, gotSelector, gotStop uintptr
+	var gotWait bool
+	runner := &menuRunner{app: &appKit{
+		class: func(string) uintptr { return application },
+		sel: func(name string) uintptr {
+			switch name {
+			case "performSelectorOnMainThread:withObject:waitUntilDone:":
+				return selector
+			case "stop:":
+				return stop
+			}
+			return 0
+		},
+		send: func(object, _ uintptr) uintptr { return object },
+		sendObjectBool: func(object, calledSelector, stopSelector, _ uintptr, wait bool) {
+			gotObject, gotSelector, gotStop, gotWait = object, calledSelector, stopSelector, wait
+		},
+	}}
+	runner.stop()
+	if gotObject != application || gotSelector != selector || gotStop != stop || gotWait {
+		t.Fatalf("scheduled stop = (%d, %d, %d, %v)", gotObject, gotSelector, gotStop, gotWait)
 	}
 }
