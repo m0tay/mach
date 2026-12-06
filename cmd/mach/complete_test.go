@@ -98,7 +98,7 @@ func TestCompletionScriptsParse(t *testing.T) {
 
 func TestTUIShellCommandUsesArguments(t *testing.T) {
 	command := tuiShell(nil).Command([]string{"vm", "stop", "name with spaces"})
-	if command.Path != "/bin/sh" || !slices.Equal(command.Args[4:], []string{"vm", "stop", "name with spaces"}) {
+	if !slices.Equal(command.Args, []string{"machctl", "vm", "stop", "name with spaces"}) || !slices.Contains(command.Env, "NO_COLOR=1") {
 		t.Fatalf("command = %#v", command.Args)
 	}
 }

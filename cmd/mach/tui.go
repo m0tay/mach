@@ -195,18 +195,13 @@ func tuiShell(conn *grpc.ClientConn) tui.Shell {
 		},
 		Usage: machctlUsage,
 		Command: func(args []string) *exec.Cmd {
-			script := `trap ':' INT
-printf '\033[H\033[2J\033[3m$ machctl'
-printf ' %s' "$@"
-printf '\033[0m\n'
-"$0" "$@"
-status=$?
-printf '[exit %d] press enter to return\n' "$status"
-IFS= read -r _
-exit "$status"
-`
-			commandArgs := append([]string{"-c", script, self}, args...)
-			return exec.Command("/bin/sh", commandArgs...)
+			// Runs in the background with piped output; the dashboard streams
+			// it into a pane. self is the machctl link, so it dispatches as
+			// machctl; NO_COLOR keeps the pane free of escape codes.
+			cmd := exec.Command(self, args...)
+			cmd.Args[0] = "machctl"
+			cmd.Env = append(os.Environ(), "NO_COLOR=1")
+			return cmd
 		},
 	}
 }

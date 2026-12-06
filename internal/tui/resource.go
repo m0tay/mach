@@ -64,10 +64,10 @@ type Options struct {
 }
 
 // Shell makes ":" a machctl prompt. A line whose first word is in Groups runs
-// as "machctl <words...>" exactly as a shell would (flags, --help, streaming
-// output, stdin), except that a lone word that is also a view name or alias
-// (":vm", ":docker") switches view instead. Any other line is
-// ":view [filter]".
+// "machctl <words...>" with the same arguments a shell would pass, in the
+// background: the dashboard stays usable and the output streams into a pane.
+// A lone word that is also a view name or alias (":vm", ":docker") switches
+// view instead. Any other line is ":view [filter]".
 type Shell struct {
 	// Groups are the first words routed to machctl, such as "vm", "docker",
 	// "help" and "version".
@@ -78,8 +78,8 @@ type Shell struct {
 	// Usage returns the full usage line of the command that args names, such
 	// as "machctl vm create DISTRO [--name NAME] ...", or "" if none matches.
 	Usage func(args []string) string
-	// Command returns the process that runs args with the terminal handed
-	// over, and pauses for enter before the dashboard comes back.
+	// Command returns the unstarted process for args. The dashboard sets its
+	// stdout and stderr (stdin stays empty), starts it, and can interrupt it.
 	Command func(args []string) *exec.Cmd
 }
 
