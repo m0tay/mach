@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const refreshEvery = 2 * time.Second
@@ -146,17 +147,20 @@ func (m Model) handleKey(k tea.Key) (tea.Model, tea.Cmd) {
 		switch key {
 		case "enter":
 			m.filter, m.mode = m.filterInput, modeList
-			m.selected = 0
+			m.filterInput = ""
+			m.clampSelection()
 		case "esc":
-			m.filter, m.filterInput, m.mode = "", "", modeList
-			m.selected = 0
+			m.filterInput, m.mode = "", modeList
+			m.clampSelection()
 		case "backspace":
 			if n := len(m.filterInput); n > 0 {
 				m.filterInput = m.filterInput[:n-1]
 			}
+			m.clampSelection()
 		default:
 			if k.Text != "" {
 				m.filterInput += k.Text
+				m.clampSelection()
 			}
 		}
 		return m, nil
@@ -186,6 +190,11 @@ func (m Model) handleKey(k tea.Key) (tea.Model, tea.Cmd) {
 	switch key {
 	case "?":
 		m.help = true
+	case "esc":
+		if m.filter != "" {
+			m.filter = ""
+			m.clampSelection()
+		}
 	case "/":
 		m.mode, m.filterInput = modeFilter, m.filter
 	case "j", "down":
@@ -286,6 +295,9 @@ func (m Model) indexOf(name string) int {
 func (m Model) visible() []VM {
 	out := make([]VM, 0, len(m.vms))
 	needle := strings.ToLower(m.filter)
+	if m.mode == modeFilter {
+		needle = strings.ToLower(m.filterInput)
+	}
 	for _, v := range m.vms {
 		if (!m.showSystem && v.System) || !strings.Contains(strings.ToLower(v.Name), needle) {
 			continue
@@ -315,13 +327,14 @@ func (m Model) view() string {
 		}
 	}
 	header := m.bold("mach "+m.version) + strings.Repeat(" ", max(1, w-lipgloss.Width("mach "+m.version)-len(fmt.Sprintf("%d running / %d VMs", running, len(m.vms))))) + m.dim(fmt.Sprintf("%d running / %d VMs", running, len(m.vms)))
-	lines := []string{truncate(header, w), m.bold("NAME                 STATE       DISTRO       CPUS  MEMORY    IP")}
+	columns := tableColumns(w)
+	lines := []string{header, m.bold(renderColumns(columns, "NAME", "STATE", "DISTRO", "CPUS", "MEMORY", "IP"))}
 	for i, v := range m.visible() {
 		state := v.State
 		if b := m.busy[v.Name]; b != "" {
 			state = b
 		}
-		row := fmt.Sprintf("%-20s %s %-12s %-5d %-9s %s", v.Name, pad(m.stateStyle(state), 11), v.Distro, v.CPUs, fmt.Sprintf("%d MiB", v.MemoryMiB), v.IP)
+		row := renderColumns(columns, v.Name, m.stateStyle(state), v.Distro, fmt.Sprintf("%d", v.CPUs), fmt.Sprintf("%d MiB", v.MemoryMiB), v.IP)
 		if i == m.selected {
 			row = m.selectedStyle(row)
 		}
@@ -339,9 +352,11 @@ func (m Model) view() string {
 		lines = append(lines, strings.Join(p, " · "))
 	}
 	if m.mode == modeFilter {
-		lines = append(lines, "filter: "+m.filterInput)
+		lines = append(lines, "filter: "+m.filterInput+" (enter applies, esc cancels)")
 	} else if m.mode == modeConfirmDelete {
 		lines = append(lines, "Delete "+m.confirmName+"? type y to confirm")
+	} else if m.filter != "" {
+		lines = append(lines, "filter: "+m.filter+" (esc clears)")
 	}
 	for len(lines) < max(1, h-2) {
 		lines = append(lines, "")
@@ -354,10 +369,16 @@ func (m Model) view() string {
 			lines = append(lines, m.dim(m.status))
 		}
 	}
-	return strings.Join(lines[:min(len(lines), h)], "\n")
+	return strings.Join(fitLines(lines[:min(len(lines), h)], w), "\n")
 }
 
 func (m Model) hints() string {
+	if m.width < 40 {
+		return m.cyan("?") + " help  " + m.cyan("q") + " quit"
+	}
+	if m.width < 80 {
+		return m.cyan("j/k") + " move  " + m.cyan("/") + " filter  " + m.cyan("?") + " help  " + m.cyan("q") + " quit"
+	}
 	return m.cyan("j/k") + " move  " + m.cyan("/") + " filter  " + m.cyan("s/x/r") + " action  " + m.cyan("enter") + " shell  " + m.cyan("l") + " logs  " + m.cyan("?") + " help  " + m.cyan("q") + " quit"
 }
 func (m Model) logsView(w, h int) string {
@@ -370,14 +391,14 @@ func (m Model) logsView(w, h int) string {
 		out = append(out, "")
 	}
 	out = append(out, m.cyan("j/k")+" scroll  "+m.cyan("g/G")+" top/bottom  "+m.cyan("q")+" back")
-	return strings.Join(out[:min(len(out), h)], "\n")
+	return strings.Join(fitLines(out[:min(len(out), h)], w), "\n")
 }
 func (m Model) helpView(w, h int) string {
 	s := []string{m.bold("Mach dashboard help"), "", m.cyan("j/k arrows g/G ctrl-d/u") + " navigate", m.cyan("/") + " filter by name; enter applies, esc clears", m.cyan("s x r D") + " start, stop, restart, delete (y confirms)", m.cyan("enter o l") + " shell, logs", m.cyan("S R ? q") + " system VMs, refresh, help, quit"}
 	for len(s) < h {
 		s = append(s, "")
 	}
-	return strings.Join(s[:min(len(s), h)], "\n")
+	return strings.Join(fitLines(s[:min(len(s), h)], w), "\n")
 }
 func truncate(s string, w int) string {
 	if w <= 0 {
@@ -386,7 +407,44 @@ func truncate(s string, w int) string {
 	if lipgloss.Width(s) <= w {
 		return s
 	}
-	return s[:min(len(s), w)]
+	return ansi.Truncate(s, w, "…")
+}
+
+type tableColumn struct {
+	width int
+}
+
+func tableColumns(w int) []tableColumn {
+	columns := []tableColumn{{18}, {10}, {10}}
+	used := 18 + 1 + 10 + 1 + 10
+	for _, width := range []int{4, 8, 15} { // CPUS, MEMORY, then IP (fits a full IPv4 address).
+		if used+1+width <= w {
+			columns = append(columns, tableColumn{width})
+			used += 1 + width
+		}
+	}
+	if len(columns) == 3 && w > used {
+		columns[2].width += w - used
+	}
+	return columns
+}
+
+func renderColumns(columns []tableColumn, values ...string) string {
+	var b strings.Builder
+	for i, column := range columns {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(pad(truncate(values[i], column.width), column.width))
+	}
+	return b.String()
+}
+
+func fitLines(lines []string, width int) []string {
+	for i := range lines {
+		lines[i] = truncate(lines[i], width)
+	}
+	return lines
 }
 func pad(s string, width int) string { return s + strings.Repeat(" ", max(0, width-lipgloss.Width(s))) }
 func noColor() bool                  { return os.Getenv("NO_COLOR") != "" }

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 type fakeBackend struct {
@@ -71,8 +72,74 @@ func TestNavigationAndFilter(t *testing.T) {
 	}
 	m, _ = update(m, key("/"))
 	m, _ = update(m, special(tea.KeyEsc))
+	if len(m.visible()) != 1 || m.filter != "b" {
+		t.Fatal("escape should cancel to the previous filter")
+	}
+	m, _ = update(m, special(tea.KeyEsc))
+	if len(m.visible()) != 2 || m.filter != "" {
+		t.Fatal("list escape should clear filter")
+	}
+}
+
+func TestLiveFilterSelectionAndIndicator(t *testing.T) {
+	_, m := fixture()
+	m.selected = 2
+	m, _ = update(m, key("/"))
+	for _, text := range []string{"a", "l"} {
+		m, _ = update(m, key(text))
+	}
+	if got := len(m.visible()); got != 1 || m.selectedVMName() != "alpha" {
+		t.Fatalf("live filter got %d VMs, selected %q", got, m.selectedVMName())
+	}
+	if !strings.Contains(m.View().Content, "filter: al") {
+		t.Fatal("editing filter indicator missing")
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.mode != modeList || m.filter != "al" || !strings.Contains(m.View().Content, "filter: al (esc clears)") {
+		t.Fatal("applied filter state missing")
+	}
+	m, _ = update(m, special(tea.KeyEsc))
 	if len(m.visible()) != 2 {
-		t.Fatal("escape should clear filter")
+		t.Fatal("list escape did not clear applied filter")
+	}
+}
+
+func TestRenderWidthsAndANSITruncation(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	_, m := fixture()
+	for _, test := range []struct {
+		width  int
+		fields []string
+	}{
+		{120, []string{"CPUS", "MEMORY", "IP"}},
+		{60, []string{"CPUS", "MEMORY"}},
+		{40, nil},
+	} {
+		width := test.width
+		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
+		for _, line := range strings.Split(m.View().Content, "\n") {
+			if lipgloss.Width(line) > width {
+				t.Fatalf("width %d line is %d wide: %q", width, lipgloss.Width(line), line)
+			}
+		}
+		header := strings.Split(m.View().Content, "\n")[1]
+		for _, field := range test.fields {
+			if !strings.Contains(header, field) {
+				t.Fatalf("width %d header missing %s: %q", width, field, header)
+			}
+		}
+		for _, field := range []string{"IP", "MEMORY", "CPUS"} {
+			found := false
+			for _, want := range test.fields {
+				found = found || field == want
+			}
+			if !found && strings.Contains(header, field) {
+				t.Fatalf("width %d header unexpectedly contains %s: %q", width, field, header)
+			}
+		}
+	}
+	if got := truncate("\x1b[31mabcdefgh\x1b[0m", 5); got != "\x1b[31mabcd…\x1b[0m" {
+		t.Fatalf("ANSI truncation = %q", got)
 	}
 }
 func TestSystemToggleAndDelete(t *testing.T) {
