@@ -348,14 +348,14 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if len(args) >= 2 && args[0] == "vm" && args[1] == "create" {
 		for _, arg := range args[2:] {
 			if strings.HasPrefix(arg, "--vmnet") {
-				fmt.Fprintln(stderr, "machctl: "+control.VMNetUnsupportedMessage)
+				fmt.Fprintln(stderr, "machctl vm create: "+control.VMNetUnsupportedMessage)
 				return exitUsage
 			}
 		}
 	}
 	adminArgs, ok := parseAdminCommand(args)
 	if !ok {
-		fmt.Fprintln(stderr, "machctl: "+adminArgsProblem(args))
+		fmt.Fprintln(stderr, adminArgsProblem(args))
 		return exitUsage
 	}
 
@@ -480,7 +480,10 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return exitCodeForError(err)
 	}
 	if !adminArgs.json && !isDNSMutation(adminArgs.command) {
-		if handled, err := renderHuman(request, stdout, conn, root, adminArgs.command, response); handled {
+		if handled, err := renderHuman(request, stdout, stderr, conn, root, adminArgs.command, adminArgs.system, response); handled {
+			if errors.Is(err, errChecksFailed) {
+				return exitFailure
+			}
 			if err != nil {
 				fmt.Fprintln(stderr, adminErrorMessage(adminArgs.command, root, err))
 				return exitCodeForError(err)
@@ -810,7 +813,7 @@ func writeDNSStatus(out io.Writer, result dnsStatus, asJSON bool) error {
 	if asJSON {
 		return json.NewEncoder(out).Encode(result)
 	}
-	state, listener := "disabled", ""
+	state, listener := "disabled", result.Address
 	if result.Enabled {
 		state = "enabled"
 		listener = result.Address + " (unavailable)"
@@ -821,13 +824,13 @@ func writeDNSStatus(out io.Writer, result dnsStatus, asJSON bool) error {
 	var resolver string
 	switch machdns.ResolverState(result.Resolver) {
 	case machdns.ResolverConfigured:
-		resolver = "configured at " + resolverPath
+		resolver = "configured " + resolverPath
 	case machdns.ResolverAbsent:
-		resolver = "absent (" + resolverPath + " missing)"
+		resolver = "absent " + resolverPath
 	case machdns.ResolverStale:
-		resolver = "stale at " + resolverPath
+		resolver = "stale " + resolverPath
 	case machdns.ResolverForeign:
-		resolver = "foreign (" + resolverPath + " not managed by Mach)"
+		resolver = "foreign " + resolverPath
 	default:
 		resolver = "unknown"
 	}

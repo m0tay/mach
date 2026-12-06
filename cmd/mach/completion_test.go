@@ -32,14 +32,28 @@ printf '%s\n' "${COMPREPLY[@]}"
 
 func TestPublicCommandMetadataDrivesUsageAndCompletion(t *testing.T) {
 	for _, command := range publicAdminCommands {
-		if command.usage != "" && !strings.Contains(adminUsage, command.usage) {
-			t.Errorf("usage omitted %q", command.usage)
+		if command.usage != "" {
+			overview := command.usage
+			if command.short != "" {
+				overview = command.short
+			}
+			if !strings.Contains(adminUsage, overview) {
+				t.Errorf("overview omitted %q", overview)
+			}
+			if help, ok := adminCommandHelp([]string{command.group, "--help"}); !ok || !strings.Contains(help, command.usage) {
+				t.Errorf("group help omitted %q", command.usage)
+			}
 		}
 		for _, shell := range []string{"bash", "fish", "zsh"} {
 			script := completionScript(shell)
 			if !strings.Contains(script, command.group) || command.verb != "" && !strings.Contains(script, command.verb) {
 				t.Errorf("%s completion omitted %s %s", shell, command.group, command.verb)
 			}
+		}
+	}
+	for _, line := range strings.Split(adminUsage, "\n") {
+		if len(line) >= 80 {
+			t.Errorf("overview line is %d columns: %q", len(line), line)
 		}
 	}
 	if strings.Contains(adminUsage, "docker relay") {

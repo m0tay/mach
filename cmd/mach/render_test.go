@@ -38,7 +38,7 @@ func TestMachineTableAndBlock(t *testing.T) {
 	}
 	want := "NAME       STATE     DISTRO   CPUS   MEMORY   DISK     IP             DEFAULT\n" +
 		"debian     running   debian   2      2 GiB    20 GiB   192.168.64.5   yes\n" +
-		"ubuntu-2   stopped   ubuntu   4      4 GiB    40 GiB   -              -\n"
+		"ubuntu-2   stopped   ubuntu   4      4 GiB    40 GiB   -              no\n"
 	if out.String() != want {
 		t.Errorf("table:\n%q\nwant:\n%q", out.String(), want)
 	}

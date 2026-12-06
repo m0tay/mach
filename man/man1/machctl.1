@@ -25,13 +25,13 @@ uses the controller's structured response fields.
 .SH SYSTEM COMMANDS
 .TP
 .B system status
-Print version, state, uptime, state root, controller socket, running and total VM counts, and boot concurrency.
+Print version, state, controller pid, uptime, state root, controller socket, running and total VM counts (including system VMs), and boot concurrency.
 .TP
 .B system logs [--follow]
 Print controller logs, optionally continuing to follow them.
 .TP
 .B system doctor
-Print a CHECK, RESULT, DETAIL table covering virtualization, controller, per-VM CPU and memory limits, state root, Docker socket, and DNS.
+Print a CHECK, RESULT, DETAIL table covering virtualization, controller, host and per-VM CPU and memory, state root, free disk space, Docker socket, and DNS. RESULT is ok, warn, fail, or off; a next: line follows for each row that is not ok. Exits 1 if any check fails.
 .TP
 .B system start | stop | restart
 Control the installed per-user controller job.
@@ -56,7 +56,7 @@ is supplied.
 .TP
 .B vm inspect [machine]
 Print one machine as aligned key: value lines (name, id, state, distro, arch,
-cpus, memory, disk, ip, pid), defaulting to the configured default.
+cpus, memory, disk, ip, mac, path, share users, created), defaulting to the configured default.
 .TP
 .B vm start | stop | restart [machine]
 Change machine state, defaulting to the configured default.
@@ -154,7 +154,7 @@ Copy stopped legacy Docker infrastructure into Go-owned state without
 modifying the source.
 .TP
 .B docker status
-Print state, Docker socket path, context name, engine VM, and, when running,
+Print state, Docker socket path, Docker context (exists or missing), engine VM, and, when running,
 the engine version and container and image counts. Non-running states add a
 detail and the next command to run. Use the standard Docker CLI for workload
 operations.
@@ -163,7 +163,7 @@ operations.
 Print the recent Docker daemon journal from the infrastructure VM.
 .TP
 .B k8s status
-Print state, API endpoint, kube context name, and engine VM. Docker and K3s
+Print state, API endpoint, kube context name, and engine VM. Unhealthy states end with a next: line. Docker and K3s
 use separate image stores.
 .SH NETWORK AND CONFIGURATION COMMANDS
 .TP

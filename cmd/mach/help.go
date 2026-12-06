@@ -6,14 +6,16 @@ import (
 	"text/tabwriter"
 )
 
-// adminUsage is the full reference: one verb per line, grouped by noun.
+// adminUsage is the overview: one verb per line, grouped by noun, under 80
+// columns. 'machctl help GROUP' has the full flag lists.
 var adminUsage = func() string {
 	var out strings.Builder
 	out.WriteString("Usage: machctl GROUP COMMAND [ARGS]\n")
+	out.WriteString("       machctl help GROUP     all flags for one group\n")
 	var group []adminCommandMetadata
 	flush := func() {
 		if len(group) != 0 {
-			out.WriteString("\n" + group[0].group + "\n" + formatUsage(group))
+			out.WriteString("\n" + group[0].group + "\n" + formatUsage(group, true))
 			group = nil
 		}
 	}
@@ -27,16 +29,22 @@ var adminUsage = func() string {
 		group = append(group, command)
 	}
 	flush()
-	out.WriteString("\nRead commands accept --json. 'machctl help GROUP' shows one group.")
+	out.WriteString("\n--json: status, doctor, ls, inspect, list and get commands.\n")
+	out.WriteString("Exit status: 0 ok, 1 error, 2 usage, 3 not found, 4 conflict, 5 unavailable")
 	return out.String()
 }()
 
-// formatUsage aligns descriptions after the usage column.
-func formatUsage(commands []adminCommandMetadata) string {
+// formatUsage aligns descriptions after the usage column. The overview uses
+// each command's short form.
+func formatUsage(commands []adminCommandMetadata, overview bool) string {
 	var out strings.Builder
 	table := tabwriter.NewWriter(&out, 0, 8, 2, ' ', 0)
 	for _, command := range commands {
-		fmt.Fprintf(table, "  machctl %s\t%s\n", command.usage, command.desc)
+		usage := command.usage
+		if overview && command.short != "" {
+			usage = command.short
+		}
+		fmt.Fprintf(table, "  machctl %s\t%s\n", usage, command.desc)
 	}
 	table.Flush()
 	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
@@ -69,14 +77,14 @@ func adminCommandHelp(args []string) (string, bool) {
 	if len(selected) == 0 {
 		return "", false
 	}
-	return "Usage:\n" + strings.TrimRight(formatUsage(selected), "\n"), true
+	return "Usage:\n" + strings.TrimRight(formatUsage(selected, false), "\n"), true
 }
 
-// adminArgsProblem names what is wrong with arguments that were rejected, as
-// one diagnostic line that ends with the command to run next.
+// adminArgsProblem names what is wrong with rejected arguments as one line
+// that ends with the command to run next.
 func adminArgsProblem(args []string) string {
 	if len(args) == 0 {
-		return "run 'machctl help'"
+		return "machctl: run 'machctl help'"
 	}
 	var known []adminCommandMetadata
 	for _, command := range publicAdminCommands {
@@ -86,20 +94,20 @@ func adminArgsProblem(args []string) string {
 	}
 	switch {
 	case len(known) == 0:
-		return fmt.Sprintf("unknown command %q; run 'machctl help'", args[0])
+		return fmt.Sprintf("machctl: unknown command %q; run 'machctl help'", args[0])
 	case known[0].verb == "":
-		return "invalid arguments; usage: machctl " + known[0].usage
+		return "machctl " + args[0] + ": takes no arguments; run 'machctl help'"
 	case len(args) == 1:
-		return fmt.Sprintf("%s needs a command; run 'machctl help %s'", args[0], args[0])
+		return fmt.Sprintf("machctl %s: expected a command; run 'machctl help %s'", args[0], args[0])
 	}
 	for _, command := range known {
 		if command.verb == args[1] {
-			usage := command.usage
-			if usage == "" {
-				usage = args[0] + " " + args[1]
+			expected := strings.TrimSpace(strings.TrimPrefix(command.usage, args[0]+" "+args[1]))
+			if expected == "" {
+				expected = "no arguments"
 			}
-			return "invalid arguments; usage: machctl " + usage
+			return fmt.Sprintf("machctl %s %s: expected %s; run 'machctl help %s'", args[0], args[1], expected, args[0])
 		}
 	}
-	return fmt.Sprintf("unknown %s command %q; run 'machctl help %s'", args[0], args[1], args[0])
+	return fmt.Sprintf("machctl %s: unknown command %q; run 'machctl help %s'", args[0], args[1], args[0])
 }

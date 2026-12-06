@@ -102,7 +102,7 @@ expect 2 status "$ctl" vm rename old
 err=$("$ctl" frobnicate 2>&1 >/dev/null || true)
 [[ $err == "machctl: unknown command \"frobnicate\"; run 'machctl help'" ]] || fail "unknown command diagnostic: $err"
 err=$("$ctl" vm frobnicate 2>&1 >/dev/null || true)
-[[ $err == "machctl: unknown vm command \"frobnicate\"; run 'machctl help vm'" ]] || fail "unknown verb diagnostic: $err"
+[[ $err == "machctl vm: unknown command \"frobnicate\"; run 'machctl help vm'" ]] || fail "unknown verb diagnostic: $err"
 err=$("$ctl" vm create debian --vmnet 10.0.0.0/24 10.0.0.2 2>&1 >/dev/null || true)
 [[ $err == *"com.apple.vm.networking"* && $err == *"NAT"* ]] || fail "vmnet was not rejected up front: $err"
 expect 2 status "$ctl" vm create debian --vmnet-shared
@@ -151,9 +151,13 @@ done
 [[ $(json_field "$scratch/ls.json" '[m["state"] for m in d["machines"] if m["name"]=="'"$machine"'"]') == "['running']" ]] || fail "created VM not running in vm ls --json"
 ls_out=$("$ctl" vm ls)
 grep -Eq '^NAME +STATE +DISTRO +CPUS +MEMORY +DISK +IP +DEFAULT$' <<<"$ls_out" || fail "vm ls header: $ls_out"
-grep -Eq "^$machine +running +debian " <<<"$ls_out" || fail "vm ls lacks a running $machine row: $ls_out"
+grep -Eq "^$machine +running +debian .* yes$" <<<"$ls_out" || fail "vm ls lacks a running $machine row: $ls_out"
 inspect_out=$("$ctl" vm inspect "$machine")
 grep -Eq '^state: +running$' <<<"$inspect_out" || fail "vm inspect lacks state: running: $inspect_out"
+grep -Eq '^mac: +([0-9a-f]{2}:){5}[0-9a-f]{2}$' <<<"$inspect_out" || fail "vm inspect lacks mac: $inspect_out"
+grep -Eq '^path: +/' <<<"$inspect_out" || fail "vm inspect lacks path: $inspect_out"
+doctor_out=$("$ctl" system doctor)
+grep -Eq '^CHECK +RESULT +DETAIL$' <<<"$doctor_out" || fail "system doctor header: $doctor_out"
 # The agent can be ready before guest DHCP finishes; the controller then
 # records the address shortly after, so allow it a bounded wait.
 for ((attempt = 0; attempt < 60; attempt++)); do

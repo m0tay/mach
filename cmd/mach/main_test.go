@@ -111,7 +111,7 @@ func TestReadOnlyController(t *testing.T) {
 		{"vm create debian --vmnet 10.0.0.0/24 10.0.0.2", exitUsage, "com.apple.vm.networking", ""},
 		{"vm create debian --vmnet-shared", exitUsage, "VMs use NAT networking", ""},
 		{"bogus", exitUsage, `unknown command "bogus"; run 'machctl help'`, "Usage:"},
-		{"vm bogus", exitUsage, `unknown vm command "bogus"; run 'machctl help vm'`, ""},
+		{"vm bogus", exitUsage, `machctl vm: unknown command "bogus"; run 'machctl help vm'`, ""},
 		{"system status", 0, "vms:", ""},
 
 		{"network status --json", 0, `{"machines":[]}`, ""},
@@ -137,7 +137,7 @@ func TestReadOnlyController(t *testing.T) {
 		{"vm inspect missing", exitNotFound, "not found", ""},
 		{"vm start baseline-user", startCode, startMessage, ""},
 		{"vm stop baseline-user", exitNotFound, "no controller-owned worker", ""},
-		{"vm ls --unknown", exitUsage, "usage: machctl vm ls", ""},
+		{"vm ls --unknown", exitUsage, "machctl vm ls: expected [--system]", ""},
 		{"vm run --rm alpine", exitUsage, "Usage:", ""},
 		{"system migrate", 0, "schema: 2\n", ""},
 		{"system migrate", 0, "schema: 2 (unchanged)", ""},
@@ -498,8 +498,8 @@ func TestDNSCommands(t *testing.T) {
 
 	expect("dns status", 0, "state:    disabled\n", "")
 	expect("dns status --json", 0, `{"enabled":false,"reachable":false,"address":"`+address+`","resolver":"absent"}`, "")
-	expect("dns enable --json", exitUsage, "", "usage: machctl dns")
-	expect("dns disable --json", exitUsage, "", "usage: machctl dns")
+	expect("dns enable --json", exitUsage, "", "machctl dns")
+	expect("dns disable --json", exitUsage, "", "machctl dns")
 	expect("dns enable", 0, "dns: enabled\n", "")
 	expect("dns status", 0, "listener: "+address+" (reachable)", "")
 	expect("dns status --json", 0, `{"enabled":true,"reachable":true,"address":"`+address+`","resolver":"absent"}`, "")
@@ -545,17 +545,17 @@ func useResolverSeams(t *testing.T, path string, terminal bool) *[][]string {
 func TestWriteDNSStatusResolver(t *testing.T) {
 	useResolverSeams(t, "/etc/resolver/mach.local", false)
 	for state, want := range map[string]string{
-		"configured": "resolver: configured at /etc/resolver/mach.local\n",
-		"absent":     "resolver: absent (/etc/resolver/mach.local missing)\n",
-		"stale":      "resolver: stale at /etc/resolver/mach.local\n",
-		"foreign":    "resolver: foreign (/etc/resolver/mach.local not managed by Mach)\n",
+		"configured": "resolver: configured /etc/resolver/mach.local\n",
+		"absent":     "resolver: absent /etc/resolver/mach.local\n",
+		"stale":      "resolver: stale /etc/resolver/mach.local\n",
+		"foreign":    "resolver: foreign /etc/resolver/mach.local\n",
 		"unknown":    "resolver: unknown\n",
 	} {
 		var out bytes.Buffer
 		if err := writeDNSStatus(&out, dnsStatus{Address: "127.0.0.1:5354", Resolver: state}, false); err != nil {
 			t.Fatal(err)
 		}
-		if got := out.String(); got != "state:    disabled\n"+want+"next:     machctl dns enable\n" {
+		if got := out.String(); got != "state:    disabled\nlistener: 127.0.0.1:5354\n"+want+"next:     machctl dns enable\n" {
 			t.Errorf("%s: %q", state, got)
 		}
 		out.Reset()

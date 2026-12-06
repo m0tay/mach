@@ -17,7 +17,7 @@ import (
 // renderHuman prints the human form of the read commands that have one. It
 // reports whether it handled the response; unhandled responses fall through to
 // printResponse.
-func renderHuman(ctx context.Context, out io.Writer, conn *grpc.ClientConn, root, command string, response proto.Message) (bool, error) {
+func renderHuman(ctx context.Context, out, errOut io.Writer, conn *grpc.ClientConn, root, command string, system bool, response proto.Message) (bool, error) {
 	switch message := response.(type) {
 	case *api.StatusResponse:
 		return true, renderSystemStatus(ctx, out, conn, root, message)
@@ -34,15 +34,15 @@ func renderHuman(ctx context.Context, out io.Writer, conn *grpc.ClientConn, root
 		}
 	case *api.ListMachinesResponse:
 		if command == "network status" {
-			return true, renderNetworkStatus(ctx, out, conn, root)
+			return true, renderNetworkStatus(ctx, out, errOut, conn, root)
 		}
-		return true, printMachines(out, message.GetMachines())
+		return true, printMachinesHint(ctx, out, errOut, conn, message.GetMachines(), system)
 	case *api.GetMachineResponse:
 		if command == "vm default" {
 			_, err := fmt.Fprintln(out, message.GetMachine().GetName())
 			return true, err
 		}
-		return true, printMachine(out, message.GetMachine())
+		return true, printMachine(out, root, message.GetMachine())
 	case *api.SetDefaultMachineResponse:
 		_, err := fmt.Fprintf(out, "default: %s\n", message.GetMachine().GetName())
 		return true, err
@@ -77,7 +77,7 @@ func adminErrorMessage(command, root string, err error) string {
 	next := ""
 	switch code := status.Code(err); {
 	case code == codes.Unavailable && (strings.Contains(message, "dial unix") || strings.Contains(message, "connection error")):
-		return fmt.Sprintf("machctl: controller not reachable at %s; run 'machctl system start'", control.SocketPath(root))
+		return fmt.Sprintf("machctl %s: controller not reachable at %s; run 'machctl system start'", command, control.SocketPath(root))
 	case code == codes.NotFound && strings.HasPrefix(message, "machine "):
 		next = "machctl vm ls"
 	case code == codes.NotFound && strings.HasPrefix(message, "configuration key"):
