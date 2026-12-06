@@ -375,6 +375,13 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	request, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var response proto.Message
+	if adminArgs.command == "k8s kubeconfig" {
+		if err := writeKubeconfig(request, conn, root, stdout); err != nil {
+			fmt.Fprintln(stderr, adminErrorMessage(adminArgs.command, root, err))
+			return exitCodeForError(err)
+		}
+		return 0
+	}
 	switch adminArgs.command {
 	case "docker status", "k8s status":
 		engine := "docker"
@@ -471,8 +478,8 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 	}
 	if err == nil && isDockerMutation(adminArgs.command) {
-		handoff, cancelHandoff := context.WithTimeout(ctx, 30*time.Second)
-		err = updateDockerContext(handoff, adminArgs.command, root)
+		handoff, cancelHandoff := context.WithTimeout(ctx, 2*time.Minute+30*time.Second)
+		err = updateDockerContext(handoff, adminArgs.command, root, conn, stderr)
 		cancelHandoff()
 	}
 	if err != nil {

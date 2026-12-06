@@ -38,6 +38,7 @@ var publicAdminCommands = []adminCommandMetadata{
 	{group: "docker", verb: "status", usage: "docker status", controller: true, desc: "Docker engine state, socket, and counts"},
 	{group: "docker", verb: "logs", usage: "docker logs [--lines N]", controller: true, desc: "Docker engine log tail"},
 	{group: "k8s", verb: "status", usage: "k8s status", controller: true, desc: "K3s state and API endpoint"},
+	{group: "k8s", verb: "kubeconfig", usage: "k8s kubeconfig", controller: true, desc: "Write a standalone K3s kubeconfig"},
 	{group: "network", verb: "status", usage: "network status", controller: true, desc: "NAT addresses, DNS, proxy, published ports"},
 	{group: "dns", verb: "enable", usage: "dns enable", controller: true, desc: "Enable *.mach.local DNS"},
 	{group: "dns", verb: "disable", usage: "dns disable", controller: true, desc: "Disable *.mach.local DNS"},

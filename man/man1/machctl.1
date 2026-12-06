@@ -165,6 +165,9 @@ Print the recent Docker daemon journal from the infrastructure VM.
 .B k8s status
 Print state, API endpoint, kube context name, and engine VM. Unhealthy states end with a next: line. Docker and K3s
 use separate image stores.
+.TP
+.B k8s kubeconfig
+Write a standalone kubeconfig for the K3s API through Mach's host relay.
 .SH NETWORK AND CONFIGURATION COMMANDS
 .TP
 .B network status
