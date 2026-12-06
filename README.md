@@ -32,18 +32,22 @@ mach.inputs.nixpkgs.follows = "nixpkgs"; # nixpkgs must provide go_1_27
 # darwinSystem modules
 mach.darwinModules.default
 {
-  programs.mach = {
-    enable = true;
-    controller.enable = true;  # default; socket-activated machd launchd agent
-    menu.enable = false;       # AppKit menu bar worker
-    # stateDir = "/Users/me/.mach-go";                       # default ~/.mach
-    # environment.MACH_DNS_ADDRESS = "127.0.0.1:38120";      # default 127.0.0.1:5354
-    # environment.MACH_PROXY_ADDRESS = "127.0.0.1:38080";    # default 127.0.0.1:28080
-  };
+  programs.mach.enable = true;   # everything else has a working default
+
+  # Optional, shown with their defaults or an example:
+  # programs.mach.menu.enable = true;                      # menu bar item at login
+  # programs.mach.stateDir = "/Users/me/.mach";            # MACH_HOME
+  # programs.mach.dns.listenAddress = "127.0.0.1:5354";    # MACH_DNS_ADDRESS
+  # programs.mach.proxy.listenAddress = "127.0.0.1:28080"; # MACH_PROXY_ADDRESS
+  # programs.mach.settings = {        # each null by default: left to `machctl config`
+  #   bootConcurrency = 3; rosetta = true;
+  #   defaultCpus = 2; defaultMemoryMiB = 2048; defaultDiskGiB = 20;
+  # };
+  # programs.mach.environment = { };  # extra controller env, overrides the above
 }
 ```
 
-The module registers the same `com.machvm.go.controller` and `com.machvm.go.menu` agents as `machctl system install`, pointing at the Nix store, so `darwin-rebuild switch` keeps them current. Do not also run `machctl system install` or `system uninstall`. `controller.enable` defaults to on, because `mach` and `machctl` need the controller. A non-default `stateDir` is exported to shells as `MACH_HOME`. The flake's `vendorHash` must be refreshed when Go imports change; `just nix-check` prints the expected value.
+The module registers the same `com.machvm.go.controller` and `com.machvm.go.menu` agents as `machctl system install`, pointing at the Nix store, so `darwin-rebuild switch` keeps them current. Do not also run `machctl system install` or `system uninstall`. `controller.enable` defaults to on, because `mach` and `machctl` need the controller, and `menu.enable` follows it. Each non-null `settings` value is applied with `machctl config set` on every switch (a failure warns rather than failing activation), so it overrides runtime changes to that key; leave a key `null` to manage it with `machctl config`. A non-default `stateDir` is exported to shells as `MACH_HOME`. The flake's `vendorHash` must be refreshed when Go imports change; `just nix-check` prints the expected value.
 
 Mach keeps its state under `~/.mach`. Disks and Docker/K3s state from a Rust-era (v0.15 and older) installation are user data and are never changed in place; import them explicitly (see `machctl docker import` and `machctl system migrate`).
 
