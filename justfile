@@ -91,6 +91,14 @@ test-go-resolver-live:
 test-go-lease-live:
     ./tests/test_go_lease_recovery_live.sh
 
+# Upgrade a private controller from MACH_UPGRADE_FROM (default v0.18.0) while a VM runs.
+test-go-upgrade-live:
+    ./tests/test_go_upgrade_live.sh
+
+# Provision Docker and K3s from scratch in private state (downloads Docker and K3s).
+test-go-fresh-engine-live:
+    ./tests/test_go_fresh_engine_live.sh
+
 # Prove container.mach.local DNS and clusters through Mach (needs a terminal for sudo).
 test-go-apple-container-live:
     ./tests/test_go_apple_container_live.sh
