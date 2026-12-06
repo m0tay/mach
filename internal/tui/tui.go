@@ -3,7 +3,9 @@ package tui
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -39,6 +41,16 @@ type actionMsg struct {
 	err                     error
 }
 type shellMsg struct{ err error }
+type jobOutputMsg struct {
+	id   int
+	data string
+	done bool
+	err  error
+}
+type jobTickMsg struct{}
+
+var jobSpinner = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
 type completionCacheEntry struct {
 	at    time.Time
 	items []Completion
@@ -48,6 +60,21 @@ type viewState struct {
 	resource Resource
 	table    *table
 	err      error
+}
+
+type commandJob struct {
+	id         int
+	args       []string
+	cmd        *exec.Cmd
+	out        io.ReadCloser
+	output     string
+	running    bool
+	paneOpened bool
+	exitCode   int
+	err        error
+	started    time.Time
+	updates    chan jobOutputMsg
+	done       chan struct{}
 }
 
 type Model struct {
@@ -74,11 +101,18 @@ type Model struct {
 	confirmRow                Row
 	logsName, logs, paneTitle string
 	logOffset                 int
+	logFollow                 bool
+	logJob                    int
 	command                   string
 	commandHistory            history
 	completer                 completer
 	shell                     Shell
 	completionCache           map[string]completionCacheEntry
+	jobs                      map[int]*commandJob
+	nextJob                   int
+	lastJob                   int
+	statusUntil               time.Time
+	spinner                   int
 }
 
 func NewModel(ctx context.Context, b Backend, version string) Model {
@@ -86,7 +120,7 @@ func NewModel(ctx context.Context, b Backend, version string) Model {
 		ctx = context.Background()
 	}
 	r := newVMResource(b)
-	return Model{ctx: ctx, b: b, version: version, width: 80, height: 24, busy: make(map[string]string), completionCache: make(map[string]completionCacheEntry), resources: []Resource{r}, views: []viewState{{resource: r, table: newTable("vm", r.Columns())}}}
+	return Model{ctx: ctx, b: b, version: version, width: 80, height: 24, busy: make(map[string]string), completionCache: make(map[string]completionCacheEntry), jobs: make(map[int]*commandJob), resources: []Resource{r}, views: []viewState{{resource: r, table: newTable("vm", r.Columns())}}}
 }
 func Run(ctx context.Context, b Backend, version string, opts Options) error {
 	m := NewModel(ctx, b, version)
@@ -100,6 +134,9 @@ func Run(ctx context.Context, b Backend, version string, opts Options) error {
 }
 func (m Model) Init() tea.Cmd { return tea.Batch(m.load(), tick()) }
 func tick() tea.Cmd           { return tea.Tick(refreshEvery, func(time.Time) tea.Msg { return time.Now() }) }
+func jobTick() tea.Cmd {
+	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg { return jobTickMsg{} })
+}
 func clearStatus() tea.Cmd {
 	return tea.Tick(5*time.Second, func(time.Time) tea.Msg { return clearStatusMsg{} })
 }
@@ -115,6 +152,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = max(0, x.Width), max(0, x.Height)
 	case time.Time:
 		return m, tea.Batch(m.load(), tick())
+	case jobTickMsg:
+		if m.hasRunningJobs() {
+			m.spinner = (m.spinner + 1) % len(jobSpinner)
+			return m, jobTick()
+		}
+	case jobOutputMsg:
+		return m.jobOutput(x)
 	case loadedMsg:
 		m.vms, m.engines = x.vms, x.engines
 		if x.err != nil {
@@ -165,15 +209,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setStatus(x.label+" "+x.name, false)
 		}
 		return m, tea.Batch(m.load(), clearStatus())
-	case shellMsg:
-		if x.err != nil {
-			m.setStatus(x.err.Error(), true)
-		} else {
-			m.setStatus("done", false)
-		}
-		return m, tea.Batch(m.load(), clearStatus())
 	case clearStatusMsg:
-		m.clearStatus()
+		if m.statusUntil.IsZero() || time.Now().After(m.statusUntil) {
+			m.clearStatus()
+		}
 	case tea.KeyMsg:
 		m.clearStatus()
 		return m.handleKey(x.Key())
@@ -184,6 +223,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleKey(k tea.Key) (tea.Model, tea.Cmd) {
 	key := k.String()
 	if key == "ctrl+c" {
+		if m.mode == modeLogs {
+			m.interruptJob(m.logJob)
+			return m, nil
+		}
+		m.interruptJobs()
 		return m, tea.Quit
 	}
 	if m.help {
@@ -198,13 +242,20 @@ func (m Model) handleKey(k tea.Key) (tea.Model, tea.Cmd) {
 		case "q", "esc":
 			m.mode = modeList
 		case "j", "down":
+			m.logFollow = false
 			m.logOffset = min(lines-1, m.logOffset+1)
 		case "k", "up":
+			m.logFollow = false
 			m.logOffset = max(0, m.logOffset-1)
 		case "g":
+			m.logFollow = false
 			m.logOffset = 0
 		case "G":
+			m.logFollow = true
 			m.logOffset = max(0, lines-max(1, m.height-3))
+		case ":":
+			m.mode, m.command = modeCommand, ""
+			m.completer.reset()
 		}
 		return m, nil
 	}
@@ -246,6 +297,9 @@ func (m Model) handleKey(k tea.Key) (tea.Model, tea.Cmd) {
 	if key == "?" {
 		m.help = true
 		return m, nil
+	}
+	if key == "!" {
+		return m.reopenLastJob()
 	}
 	switch key {
 	case "j", "down":
@@ -315,12 +369,11 @@ func (m Model) commandKey(k tea.Key) (tea.Model, tea.Cmd) {
 		}
 		if m.shellLine(args) {
 			m.mode = modeList
-			m.setStatus("running: machctl "+strings.Join(args, " "), false)
 			if m.shell.Command == nil {
 				m.setStatus("command execution unavailable", true)
 				return m, clearStatus()
 			}
-			return m, tea.ExecProcess(m.shell.Command(args), func(err error) tea.Msg { return shellMsg{err: err} })
+			return m.startJob(args)
 		}
 		result, err := resolve(strings.Join(args, " "), m.viewNames())
 		if err != nil {
@@ -359,6 +412,147 @@ func (m Model) commandKey(k tea.Key) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+func (m Model) startJob(args []string) (tea.Model, tea.Cmd) {
+	cmd := m.shell.Command(args)
+	if cmd == nil {
+		m.setStatus("command execution unavailable", true)
+		return m, clearStatus()
+	}
+	out, in, err := os.Pipe()
+	if err != nil {
+		m.setStatus(err.Error(), true)
+		return m, clearStatus()
+	}
+	cmd.Stdout, cmd.Stderr = in, in
+	cmd.Stdin = strings.NewReader("")
+	if err := cmd.Start(); err != nil {
+		_ = out.Close()
+		_ = in.Close()
+		m.setStatus(err.Error(), true)
+		return m, clearStatus()
+	}
+	_ = in.Close()
+	m.nextJob++
+	job := &commandJob{id: m.nextJob, args: append([]string(nil), args...), cmd: cmd, out: out, running: true, started: time.Now(), updates: make(chan jobOutputMsg, 16), done: make(chan struct{})}
+	m.jobs[job.id], m.lastJob = job, job.id
+	go readJob(job, out)
+	return m, tea.Batch(readJobMessage(job), jobTick())
+}
+
+func readJob(job *commandJob, out io.ReadCloser) {
+	defer out.Close()
+	buf := make([]byte, 4096)
+	for {
+		n, err := out.Read(buf)
+		if n > 0 {
+			job.updates <- jobOutputMsg{id: job.id, data: string(buf[:n])}
+		}
+		if err != nil {
+			waitErr := job.cmd.Wait()
+			job.updates <- jobOutputMsg{id: job.id, done: true, err: waitErr}
+			close(job.done)
+			return
+		}
+	}
+}
+
+func readJobMessage(job *commandJob) tea.Cmd {
+	return func() tea.Msg { return <-job.updates }
+}
+
+func (m Model) jobOutput(x jobOutputMsg) (tea.Model, tea.Cmd) {
+	job := m.jobs[x.id]
+	if job == nil {
+		return m, nil
+	}
+	if x.data != "" {
+		job.output = capJobOutput(job.output + expandTabs(x.data, job.output))
+		// Open the pane only from the table; never yank the user out of a
+		// prompt, filter or another pane ("!" opens it later).
+		if x.id == m.lastJob && !job.paneOpened && m.mode == modeList && !m.help {
+			m.openJobPane(job)
+		}
+		if m.mode == modeLogs && m.logJob == x.id && m.logFollow {
+			m.logs = job.output
+			m.logOffset = m.logBottom()
+		}
+	}
+	if x.done {
+		job.running, job.err = false, x.err
+		if job.cmd.ProcessState != nil {
+			job.exitCode = job.cmd.ProcessState.ExitCode()
+		}
+		if job.exitCode == 0 && x.err != nil {
+			job.exitCode = 1
+		}
+		if m.mode == modeLogs && m.logJob == x.id {
+			m.logs, m.paneTitle = job.output, m.jobTitle(job)
+		}
+		if job.exitCode == 0 && x.err == nil {
+			m.setStatus("✓ machctl "+strings.Join(job.args, " "), false)
+		} else {
+			m.setStatus(fmt.Sprintf("✗ machctl %s · exit %d", strings.Join(job.args, " "), job.exitCode), true)
+		}
+		m.statusUntil = time.Now().Add(5 * time.Second)
+		return m, tea.Batch(m.load(), clearStatus())
+	}
+	return m, readJobMessage(job)
+}
+
+func capJobOutput(s string) string {
+	lines := strings.Split(s, "\n")
+	if len(lines) > 5000 {
+		lines = lines[len(lines)-5000:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m Model) hasRunningJobs() bool {
+	for _, j := range m.jobs {
+		if j.running {
+			return true
+		}
+	}
+	return false
+}
+func (m Model) jobTitle(j *commandJob) string {
+	title := "machctl " + strings.Join(j.args, " ")
+	if j.running {
+		return title + " · running…"
+	}
+	return fmt.Sprintf("%s · exit %d", title, j.exitCode)
+}
+func (m *Model) logBottom() int { return max(0, strings.Count(m.logs, "\n")+1-max(1, m.height-2)) }
+func (m *Model) openJobPane(j *commandJob) {
+	m.mode, m.logJob, m.logs, m.paneTitle, m.logFollow = modeLogs, j.id, j.output, m.jobTitle(j), true
+	m.logOffset = m.logBottom()
+	j.paneOpened = true
+}
+func (m Model) reopenLastJob() (tea.Model, tea.Cmd) {
+	if j := m.jobs[m.lastJob]; j != nil && j.output != "" {
+		m.openJobPane(j)
+	}
+	return m, nil
+}
+func (m *Model) interruptJob(id int) {
+	if j := m.jobs[id]; j != nil && j.running && j.cmd.Process != nil {
+		_ = j.cmd.Process.Signal(os.Interrupt)
+		go func() {
+			select {
+			case <-j.done:
+			case <-time.After(2 * time.Second):
+				_ = j.out.Close()
+				_ = j.cmd.Process.Kill()
+			}
+		}()
+	}
+}
+func (m *Model) interruptJobs() {
+	for id := range m.jobs {
+		m.interruptJob(id)
+	}
 }
 
 func (m Model) shellLine(words []string) bool {
@@ -541,6 +735,19 @@ func (m Model) bottomLines() []string {
 	}
 	if m.mode == modeCommand {
 		return m.commandLines()
+	}
+	if m.hasRunningJobs() {
+		var job *commandJob
+		for _, j := range m.jobs {
+			if j.running && (job == nil || j.id > job.id) {
+				job = j
+			}
+		}
+		line := m.cyan(jobSpinner[m.spinner%len(jobSpinner)]) + " machctl " + strings.Join(job.args, " ")
+		if hints := m.hints(); lipgloss.Width(line)+2+lipgloss.Width(hints) <= m.width {
+			line += strings.Repeat(" ", max(2, m.width-lipgloss.Width(line)-lipgloss.Width(hints))) + hints
+		}
+		return []string{line}
 	}
 	if m.status != "" {
 		if m.statusError {
@@ -728,11 +935,11 @@ func (m Model) logsView(w, h int) string {
 	for len(out) < max(1, h-1) {
 		out = append(out, "")
 	}
-	out = append(out, m.cyan("j/k")+" scroll  "+m.cyan("q")+" back")
+	out = append(out, m.cyan("j/k")+" scroll  "+m.cyan("G")+" follow  "+m.cyan("ctrl+c")+" stop  "+m.cyan("q")+" back")
 	return strings.Join(fitLines(out[:min(len(out), h)], w), "\n")
 }
 func (m Model) helpView(w, h int) string {
-	s := []string{m.bold("Mach dashboard help"), "", m.cyan("j/k arrows g/G ctrl-d/u") + " navigate", m.cyan("/") + " filter; " + m.cyan(":view [filter]") + " switches", m.cyan(":<machctl command>") + " runs it exactly as in a shell; Tab completes", m.cyan("↑/↓") + " command history", m.cyan("s x r D") + " VM actions (y confirms delete)", m.cyan("d") + " describe; " + m.cyan("enter o l") + " shell/logs", m.cyan("S R ? q") + " system VMs, refresh, help, quit"}
+	s := []string{m.bold("Mach dashboard help"), "", m.cyan("j/k arrows g/G ctrl-d/u") + " navigate", m.cyan("/") + " filter; " + m.cyan(":view [filter]") + " switches", m.cyan(":<machctl command>") + " runs in the background with output in a pane; Tab completes", m.cyan("↑/↓") + " command history", m.cyan("s x r D") + " VM actions (y confirms delete)", m.cyan("d") + " describe; " + m.cyan("enter o l") + " shell/logs", m.cyan("!") + " last output; ctrl+c in the pane stops the command", m.cyan("S R ? q") + " system VMs, refresh, help, quit"}
 	for len(s) < h {
 		s = append(s, "")
 	}
@@ -809,4 +1016,30 @@ func renderColumns(columns []tableColumn, values ...string) string {
 func pad(s string, width int) string { return s + strings.Repeat(" ", max(0, width-lipgloss.Width(s))) }
 func (m Model) selectedStyle(s string) string {
 	return m.style(s, func(x lipgloss.Style) lipgloss.Style { return x.Reverse(true) })
+}
+
+// expandTabs turns tabs into spaces at 8-column stops, so tabular machctl
+// output (system logs, config) stays aligned in the pane. prior is the text
+// already shown, used to find the column the new chunk starts at.
+func expandTabs(chunk, prior string) string {
+	if !strings.Contains(chunk, "\t") {
+		return chunk
+	}
+	col := len([]rune(prior[strings.LastIndex(prior, "\n")+1:]))
+	var b strings.Builder
+	for _, r := range chunk {
+		switch r {
+		case '\t':
+			n := 8 - col%8
+			b.WriteString(strings.Repeat(" ", n))
+			col += n
+		case '\n':
+			b.WriteRune(r)
+			col = 0
+		default:
+			b.WriteRune(r)
+			col++
+		}
+	}
+	return b.String()
 }
