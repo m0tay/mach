@@ -100,7 +100,12 @@ expect 2 status "$ctl" frobnicate
 expect 2 status "$ctl" vm frobnicate
 expect 2 status "$ctl" vm rename old
 err=$("$ctl" frobnicate 2>&1 >/dev/null || true)
-[[ $err == "Usage: machctl "* ]] || fail "unknown subcommand gave no usage hint: $err"
+[[ $err == "machctl: unknown command \"frobnicate\"; run 'machctl help'" ]] || fail "unknown command diagnostic: $err"
+err=$("$ctl" vm frobnicate 2>&1 >/dev/null || true)
+[[ $err == "machctl: unknown vm command \"frobnicate\"; run 'machctl help vm'" ]] || fail "unknown verb diagnostic: $err"
+err=$("$ctl" vm create debian --vmnet 10.0.0.0/24 10.0.0.2 2>&1 >/dev/null || true)
+[[ $err == *"com.apple.vm.networking"* && $err == *"NAT"* ]] || fail "vmnet was not rejected up front: $err"
+expect 2 status "$ctl" vm create debian --vmnet-shared
 expect 2 status "$portal" --bogus
 expect 2 status "$portal" -m
 pass "unknown machctl subcommands and bad mach options exit 2 with usage"
@@ -115,7 +120,8 @@ for ((attempt = 0; attempt < 100; attempt++)); do
     kill -0 "$controller_pid"
     sleep 0.1
 done
-"$ctl" system status >/dev/null
+sys_out=$("$ctl" system status)
+grep -Eq '^state: +ready$' <<<"$sys_out" || fail "system status lacks state: ready"
 "$ctl" system status --json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["version"] and d["state"], d' || fail "system status --json shape"
 "$ctl" config set rosetta false >/dev/null
 pass "foreground controller ready"
@@ -126,7 +132,7 @@ expect false "$ctl" config get rosetta
 expect true "$ctl" config get rosetta
 "$ctl" config set rosetta false >/dev/null
 expect false "$ctl" config get rosetta
-"$ctl" config list | grep -q '^rosetta'$'\t''false$' || fail "config list lacks rosetta"
+grep -Eq '^rosetta +false$' <<<"$("$ctl" config list)" || fail "config list lacks rosetta"
 "$ctl" config get rosetta --json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["entries"][0]["key"]=="rosetta", d' || fail "config get --json shape"
 [[ $(status "$ctl" config get no.such.key) -ne 0 ]] || fail "unknown config key succeeded"
 expect 3 status "$ctl" vm inspect no-such-vm
@@ -143,7 +149,11 @@ for ((attempt = 0; attempt < 240; attempt++)); do
 done
 "$ctl" vm ls --json >"$scratch/ls.json"
 [[ $(json_field "$scratch/ls.json" '[m["state"] for m in d["machines"] if m["name"]=="'"$machine"'"]') == "['running']" ]] || fail "created VM not running in vm ls --json"
-"$ctl" vm ls | grep -Fq "$machine" || fail "vm ls lacks $machine"
+ls_out=$("$ctl" vm ls)
+grep -Eq '^NAME +STATE +DISTRO +CPUS +MEMORY +DISK +IP +DEFAULT$' <<<"$ls_out" || fail "vm ls header: $ls_out"
+grep -Eq "^$machine +running +debian " <<<"$ls_out" || fail "vm ls lacks a running $machine row: $ls_out"
+inspect_out=$("$ctl" vm inspect "$machine")
+grep -Eq '^state: +running$' <<<"$inspect_out" || fail "vm inspect lacks state: running: $inspect_out"
 # The agent can be ready before guest DHCP finishes; the controller then
 # records the address shortly after, so allow it a bounded wait.
 for ((attempt = 0; attempt < 60; attempt++)); do
@@ -158,6 +168,8 @@ assert m["name"] == sys.argv[2] and m["distro"] == "debian" and m["state"] == "r
 assert m["system"] is False and m["architecture"] and m["cpus"] > 0 and int(m["memory_mib"]) > 0 and int(m["disk_gib"]) > 0, m
 ipaddress.IPv4Address(m["ip_address"])
 PY
+net_out=$("$ctl" network status)
+grep -Eq "^$machine +nat +[0-9.]+ +([0-9a-f]{2}:){5}[0-9a-f]{2}$" <<<"$net_out" || fail "network status lacks the NAT row for $machine: $net_out"
 [[ $(json_field "$scratch/inspect.json" 'd["machine"]["default_machine"]') == True ]] || fail "first VM is not the default"
 pass "vm create/ls/inspect --json shape; first VM is default"
 

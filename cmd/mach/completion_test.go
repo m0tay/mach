@@ -60,8 +60,8 @@ func TestAdminCommandHelpUsesPublicMetadata(t *testing.T) {
 	}{
 		{[]string{"help", "vm"}, []string{"machctl vm create", "machctl vm clone", "machctl vm run"}, "system status"},
 		{[]string{"vm", "--help"}, []string{"machctl vm create", "machctl vm upload"}, "docker relay"},
-		{[]string{"vm", "create", "--help"}, []string{"machctl vm create DISTRO [OPTIONS]"}, "machctl vm clone"},
-		{[]string{"help"}, []string{"machctl system status", "completion SHELL"}, "docker relay"},
+		{[]string{"vm", "create", "--help"}, []string{"machctl vm create DISTRO [--name NAME]", "--isolated]"}, "machctl vm clone"},
+		{[]string{"help"}, []string{"machctl system status", "completion bash|fish|zsh"}, "docker relay"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(t.Context(), "machctl", test.args, &stdout, &stderr); code != 0 || stderr.Len() != 0 {

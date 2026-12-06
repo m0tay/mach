@@ -107,7 +107,13 @@ func TestReadOnlyController(t *testing.T) {
 		want   string
 		absent string
 	}{
-		{"network status", 0, "No vmnet reservations configured", ""},
+		{"network status", 0, "dns:", "vmnet"},
+		{"vm create debian --vmnet 10.0.0.0/24 10.0.0.2", exitUsage, "com.apple.vm.networking", ""},
+		{"vm create debian --vmnet-shared", exitUsage, "VMs use NAT networking", ""},
+		{"bogus", exitUsage, `unknown command "bogus"; run 'machctl help'`, "Usage:"},
+		{"vm bogus", exitUsage, `unknown vm command "bogus"; run 'machctl help vm'`, ""},
+		{"system status", 0, "vms:", ""},
+
 		{"network status --json", 0, `{"machines":[]}`, ""},
 		{"config get default_memory_mib", 0, "3072", ""},
 		{"config list --json", 0, `"key":"default_disk_gib"`, ""},
@@ -116,10 +122,10 @@ func TestReadOnlyController(t *testing.T) {
 		{"system logs", 0, "controller.started", ""},
 		{"system logs --json", 0, `"kind":"controller.started"`, ""},
 		{"system status --json", 0, `"state":"ready"`, ""},
-		{"vm ls", 0, "baseline-user\tubuntu\tstopped", "mach-system"},
-		{"vm ls --system", 0, "mach-system\tubuntu\tstopped", ""},
+		{"vm ls", 0, "NAME", "mach-system"},
+		{"vm ls --system", 0, "mach-system", ""},
 		{"k8s status --json", 0, `"name":"k3s"`, ""},
-		{"k8s status", 0, "K3s compatibility (", "Apple container"},
+		{"k8s status", 0, "engine vm:", "Apple container"},
 		{"docker status --json", 0, `"state":"unavailable"`, ""},
 		{"vm inspect --json", 0, `"default_machine":true`, ""},
 		{"vm logs", 0, "new log", "old log"},
@@ -131,12 +137,12 @@ func TestReadOnlyController(t *testing.T) {
 		{"vm inspect missing", exitNotFound, "not found", ""},
 		{"vm start baseline-user", startCode, startMessage, ""},
 		{"vm stop baseline-user", exitNotFound, "no controller-owned worker", ""},
-		{"vm ls --unknown", exitUsage, "Usage:", ""},
+		{"vm ls --unknown", exitUsage, "usage: machctl vm ls", ""},
 		{"vm run --rm alpine", exitUsage, "Usage:", ""},
-		{"system migrate", 0, "Configuration uses schema 2", ""},
-		{"system migrate", 0, "Configuration already uses schema 2", ""},
-		{"system migrate --rollback", 0, "Configuration uses schema 1", ""},
-		{"system migrate --rollback", 0, "Configuration already uses schema 1", ""},
+		{"system migrate", 0, "schema: 2\n", ""},
+		{"system migrate", 0, "schema: 2 (unchanged)", ""},
+		{"system migrate --rollback", 0, "schema: 1\n", ""},
+		{"system migrate --rollback", 0, "schema: 1 (unchanged)", ""},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := run(ctx, "machctl", strings.Fields(tc.args), &stdout, &stderr)
@@ -228,10 +234,6 @@ func TestParseMachineMutationCommands(t *testing.T) {
 		created.image != "/tmp/base.raw" || created.cpus != 4 || created.memory != 4096 || created.disk != 30 || !created.isolated {
 		t.Fatalf("create parse: %+v, %v", created, ok)
 	}
-	shared, ok := parseAdminCommand(strings.Fields("vm create debian --vmnet-shared --vmnet 192.168.75.0/24 192.168.75.28"))
-	if !ok || !shared.vmnetShared || shared.vmnetSubnet != "192.168.75.0/24" || shared.vmnetGuestIP != "192.168.75.28" {
-		t.Fatalf("shared vmnet parse: %+v, %v", shared, ok)
-	}
 	removed, ok := parseAdminCommand(strings.Fields("vm rm dev --force"))
 	if !ok || removed.name != "dev" || !removed.force {
 		t.Fatalf("remove parse: %+v, %v", removed, ok)
@@ -258,7 +260,7 @@ func TestParseMachineMutationCommands(t *testing.T) {
 	if imported, ok := parseAdminCommand([]string{"vm", "import", "/tmp/dev.raw", "restored"}); !ok || imported.name != "restored" || imported.path != "/tmp/dev.raw" {
 		t.Fatalf("import parse: %+v, %v", imported, ok)
 	}
-	for _, invalid := range []string{"vm logs dev --previous --follow", "vm logs dev --follow --previous", "system logs --previous", "vm clone", "vm clone dev", "vm clone dev copy extra", "vm rename", "vm rename dev", "vm rename dev new extra", "vm export dev relative.raw", "vm import relative.raw dev", "vm import /tmp/dev.raw", "vm create", "vm create debian --cpus nope", "vm create debian --vmnet-shared", "vm rm", "vm default one two"} {
+	for _, invalid := range []string{"vm logs dev --previous --follow", "vm logs dev --follow --previous", "system logs --previous", "vm clone", "vm clone dev", "vm clone dev copy extra", "vm rename", "vm rename dev", "vm rename dev new extra", "vm export dev relative.raw", "vm import relative.raw dev", "vm import /tmp/dev.raw", "vm create", "vm create debian --cpus nope", "vm create debian --vmnet-shared", "vm create debian --vmnet 10.0.0.0/24 10.0.0.2", "vm rm", "vm default one two"} {
 		if parsed, ok := parseAdminCommand(strings.Fields(invalid)); ok {
 			t.Errorf("invalid command accepted: %q => %+v", invalid, parsed)
 		}
@@ -494,12 +496,12 @@ func TestDNSCommands(t *testing.T) {
 		}
 	}
 
-	expect("dns status", 0, "DNS disabled\n", "")
+	expect("dns status", 0, "state:    disabled\n", "")
 	expect("dns status --json", 0, `{"enabled":false,"reachable":false,"address":"`+address+`","resolver":"absent"}`, "")
-	expect("dns enable --json", exitUsage, "", "Usage:")
-	expect("dns disable --json", exitUsage, "", "Usage:")
-	expect("dns enable", 0, "DNS enabled\n", "")
-	expect("dns status", 0, "DNS enabled (reachable at "+address+")", "")
+	expect("dns enable --json", exitUsage, "", "usage: machctl dns")
+	expect("dns disable --json", exitUsage, "", "usage: machctl dns")
+	expect("dns enable", 0, "dns: enabled\n", "")
+	expect("dns status", 0, "listener: "+address+" (reachable)", "")
 	expect("dns status --json", 0, `{"enabled":true,"reachable":true,"address":"`+address+`","resolver":"absent"}`, "")
 
 	// A closed port while policy remains enabled is reported as unavailable.
@@ -510,12 +512,12 @@ func TestDNSCommands(t *testing.T) {
 	closedAddress := closed.Addr().String()
 	closed.Close()
 	t.Setenv("MACH_DNS_ADDRESS", closedAddress)
-	expect("dns status", exitUnavailable, "DNS enabled (unavailable at "+closedAddress+")", "DNS listener unavailable:")
+	expect("dns status", exitUnavailable, "listener: "+closedAddress+" (unavailable)", "DNS listener unavailable:")
 	expect("dns status --json", exitUnavailable, `"reachable":false`, "DNS listener unavailable:")
 	t.Setenv("MACH_DNS_ADDRESS", address)
 
-	expect("dns disable", 0, "DNS disabled\n", "")
-	expect("dns status", 0, "DNS disabled\n", "")
+	expect("dns disable", 0, "dns: disabled\n", "")
+	expect("dns status", 0, "state:    disabled\n", "")
 }
 
 func useResolverSeams(t *testing.T, path string, terminal bool) *[][]string {
@@ -543,17 +545,17 @@ func useResolverSeams(t *testing.T, path string, terminal bool) *[][]string {
 func TestWriteDNSStatusResolver(t *testing.T) {
 	useResolverSeams(t, "/etc/resolver/mach.local", false)
 	for state, want := range map[string]string{
-		"configured": "resolver configured at /etc/resolver/mach.local\n",
-		"absent":     "resolver not configured (/etc/resolver/mach.local missing)\n",
-		"stale":      "resolver stale at /etc/resolver/mach.local\n",
-		"foreign":    "resolver at /etc/resolver/mach.local is not managed by Mach\n",
-		"unknown":    "resolver state unknown\n",
+		"configured": "resolver: configured at /etc/resolver/mach.local\n",
+		"absent":     "resolver: absent (/etc/resolver/mach.local missing)\n",
+		"stale":      "resolver: stale at /etc/resolver/mach.local\n",
+		"foreign":    "resolver: foreign (/etc/resolver/mach.local not managed by Mach)\n",
+		"unknown":    "resolver: unknown\n",
 	} {
 		var out bytes.Buffer
 		if err := writeDNSStatus(&out, dnsStatus{Address: "127.0.0.1:5354", Resolver: state}, false); err != nil {
 			t.Fatal(err)
 		}
-		if got := out.String(); got != "DNS disabled\n"+want {
+		if got := out.String(); got != "state:    disabled\n"+want+"next:     machctl dns enable\n" {
 			t.Errorf("%s: %q", state, got)
 		}
 		out.Reset()

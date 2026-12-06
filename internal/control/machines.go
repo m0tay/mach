@@ -26,7 +26,13 @@ import (
 
 var machineName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$|^[a-z0-9]$`)
 
+// VMNetUnsupportedMessage explains why vmnet requests are refused.
+const VMNetUnsupportedMessage = "vmnet requires Apple's com.apple.vm.networking entitlement, which this build does not have; VMs use NAT networking"
+
 func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineRequest) (*api.CreateMachineResponse, error) {
+	if req.GetVmnetSubnet() != "" || req.GetVmnetGuestIp() != "" || req.GetVmnetShared() || len(req.GetVmnetForwards()) != 0 {
+		return nil, status.Error(codes.FailedPrecondition, VMNetUnsupportedMessage)
+	}
 	s.metadataMu.Lock()
 	defer s.metadataMu.Unlock()
 	if err := ctx.Err(); err != nil {

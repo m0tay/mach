@@ -6,7 +6,7 @@
 
 Mach is written in Go and uses Apple's Virtualization.framework through purego Objective-C bindings. It provides a transparent Linux command portal (`mach`), an administration tool (`machctl`), and optional Docker and Kubernetes services. Low overhead and interface parity with OrbStack are project goals; no reproducible performance comparison is published here.
 
-v0.16.0 is the Go cutover. Its acceptance gates and remaining open items are recorded in [docs/GO_PORT_PLAN.md](docs/GO_PORT_PLAN.md); it is built and tagged locally and not yet published, so install it from source. Optional vmnet networks need an Apple-approved signing identity; default NAT networking does not. The previous Rust implementation (v0.15.0) is no longer in this tree; its source is available from git history and the `v0.15.0` tag.
+v0.16.0 is the Go cutover. Its acceptance gates and remaining open items are recorded in [docs/GO_PORT_PLAN.md](docs/GO_PORT_PLAN.md); it is built and tagged locally and not yet published, so install it from source. VMs use NAT networking; vmnet needs Apple's restricted entitlement and is not offered. The previous Rust implementation (v0.15.0) is no longer in this tree; its source is available from git history and the `v0.15.0` tag.
 
 ### Installation
 
@@ -58,8 +58,24 @@ mach                         # Open a shell in the default VM (offers to create 
 mach uname -a                # Run a Linux command
 mach -m debian -u root whoami
 machctl vm create debian     # Create a Debian machine
-machctl vm ls                # Configured machines and their status
+machctl vm ls                # NAME STATE DISTRO CPUS MEMORY DISK IP DEFAULT
 ```
+
+```
+$ machctl vm ls
+NAME     STATE     DISTRO   CPUS   MEMORY   DISK     IP              DEFAULT
+debian   running   debian   2      2 GiB    20 GiB   192.168.64.12   yes
+$ machctl docker status
+state:      running
+socket:     /Users/you/.mach/run/docker.sock
+context:    mach
+engine vm:  mach-system (running, 192.168.64.3)
+version:    26.1.4
+containers: 2 running / 15 total
+images:     10
+```
+
+Read commands print aligned tables or `key: value` lines; add `--json` for the controller's structured response. Errors go to stderr as one line with the command to run next.
 
 First use may download a cloud image, create a disk, boot Linux, and wait for the guest agent. It requires network access and takes longer than connecting to an already running VM.
 

@@ -345,9 +345,17 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return runContainerSetup(ctx, args[2:], stdout, stderr)
 	}
 
+	if len(args) >= 2 && args[0] == "vm" && args[1] == "create" {
+		for _, arg := range args[2:] {
+			if strings.HasPrefix(arg, "--vmnet") {
+				fmt.Fprintln(stderr, "machctl: "+control.VMNetUnsupportedMessage)
+				return exitUsage
+			}
+		}
+	}
 	adminArgs, ok := parseAdminCommand(args)
 	if !ok {
-		fmt.Fprintln(stderr, adminUsage)
+		fmt.Fprintln(stderr, "machctl: "+adminArgsProblem(args))
 		return exitUsage
 	}
 
@@ -418,7 +426,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		response, err = api.NewSystemServiceClient(conn).Migrate(request, &api.MigrateRequest{Rollback: adminArgs.rollback})
 	case "vm ls", "network status":
 		response, err = api.NewMachineServiceClient(conn).ListMachines(request,
-			&api.ListMachinesRequest{IncludeSystem: adminArgs.system, VmnetOnly: adminArgs.command == "network status"})
+			&api.ListMachinesRequest{IncludeSystem: adminArgs.system, VmnetOnly: adminArgs.command == "network status" && adminArgs.json})
 	case "vm start":
 		response, err = api.NewMachineServiceClient(conn).StartMachine(request, &api.StartMachineRequest{Name: adminArgs.name})
 	case "vm stop":
@@ -437,8 +445,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case "vm create":
 		response, err = api.NewMachineServiceClient(conn).CreateMachine(request, &api.CreateMachineRequest{
 			Name: adminArgs.name, Distro: adminArgs.distro, Image: adminArgs.image, Cpus: adminArgs.cpus,
-			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated, VmnetSubnet: adminArgs.vmnetSubnet, VmnetGuestIp: adminArgs.vmnetGuestIP,
-			VmnetShared: adminArgs.vmnetShared, VmnetForwards: adminArgs.vmnetForwards,
+			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated,
 		})
 	case "vm clone":
 		response, err = api.NewMachineServiceClient(conn).CloneMachine(request,
@@ -469,12 +476,17 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		cancelHandoff()
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, status.Convert(err).Message())
+		fmt.Fprintln(stderr, adminErrorMessage(adminArgs.command, root, err))
 		return exitCodeForError(err)
 	}
-	if adminArgs.command == "network status" && !adminArgs.json && len(response.(*api.ListMachinesResponse).GetMachines()) == 0 {
-		fmt.Fprintln(stdout, "No vmnet reservations configured")
-		return 0
+	if !adminArgs.json && !isDNSMutation(adminArgs.command) {
+		if handled, err := renderHuman(request, stdout, conn, root, adminArgs.command, response); handled {
+			if err != nil {
+				fmt.Fprintln(stderr, adminErrorMessage(adminArgs.command, root, err))
+				return exitCodeForError(err)
+			}
+			return 0
+		}
 	}
 	if adminArgs.command == "config get" && !adminArgs.json {
 		for _, entry := range response.(*api.GetConfigResponse).GetEntries() {
@@ -485,7 +497,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return 0
 	}
 	if isDNSMutation(adminArgs.command) {
-		fmt.Fprintf(stdout, "DNS %sd\n", strings.TrimPrefix(adminArgs.command, "dns "))
+		fmt.Fprintf(stdout, "dns: %sd\n", strings.TrimPrefix(adminArgs.command, "dns "))
 		return syncResolver(ctx, adminArgs.command == "dns enable", stderr)
 	}
 	if err := printResponse(stdout, response, adminArgs.json); err != nil {
@@ -549,10 +561,6 @@ type adminCommand struct {
 	configKey       string
 	configValue     string
 	follow          bool
-	vmnetForwards   []string
-	vmnetShared     bool
-	vmnetSubnet     string
-	vmnetGuestIP    string
 	command         string
 	json            bool
 	system          bool
@@ -637,15 +645,6 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 				return adminCommand{}, false
 			}
 			result.disk = value
-		case arg == "--vmnet-forward" && result.command == "vm create" && index+1 < len(args):
-			index++
-			result.vmnetForwards = append(result.vmnetForwards, args[index])
-		case arg == "--vmnet-shared" && result.command == "vm create" && !result.vmnetShared:
-			result.vmnetShared = true
-		case arg == "--vmnet" && result.command == "vm create" && result.vmnetSubnet == "" &&
-			index+2 < len(args) && args[index+1] != "" && args[index+2] != "":
-			result.vmnetSubnet, result.vmnetGuestIP = args[index+1], args[index+2]
-			index += 2
 		case arg == "--isolated" && result.command == "vm create" && !result.isolated:
 			result.isolated = true
 		case arg == "--force" && result.command == "vm rm" && !result.force:
@@ -672,7 +671,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			return adminCommand{}, false
 		}
 	}
-	if result.command == "vm create" && (result.distro == "" || result.vmnetShared && result.vmnetSubnet == "" || len(result.vmnetForwards) != 0 && !result.vmnetShared) ||
+	if result.command == "vm create" && result.distro == "" ||
 		(result.command == "vm clone" || result.command == "vm rename") && (result.source == "" || result.name == "") || result.command == "vm rm" && result.name == "" ||
 		result.command == "docker import" && result.sourceDirectory == "" ||
 		(result.command == "vm export" || result.command == "vm import") && (result.name == "" || result.path == "") {
@@ -811,34 +810,32 @@ func writeDNSStatus(out io.Writer, result dnsStatus, asJSON bool) error {
 	if asJSON {
 		return json.NewEncoder(out).Encode(result)
 	}
-	if !result.Enabled {
-		if _, err := fmt.Fprintln(out, "DNS disabled"); err != nil {
-			return err
-		}
-	} else {
-		state := "unavailable"
+	state, listener := "disabled", ""
+	if result.Enabled {
+		state = "enabled"
+		listener = result.Address + " (unavailable)"
 		if result.Reachable {
-			state = "reachable"
-		}
-		if _, err := fmt.Fprintf(out, "DNS enabled (%s at %s)\n", state, result.Address); err != nil {
-			return err
+			listener = result.Address + " (reachable)"
 		}
 	}
-	var line string
+	var resolver string
 	switch machdns.ResolverState(result.Resolver) {
 	case machdns.ResolverConfigured:
-		line = "resolver configured at " + resolverPath
+		resolver = "configured at " + resolverPath
 	case machdns.ResolverAbsent:
-		line = "resolver not configured (" + resolverPath + " missing)"
+		resolver = "absent (" + resolverPath + " missing)"
 	case machdns.ResolverStale:
-		line = "resolver stale at " + resolverPath
+		resolver = "stale at " + resolverPath
 	case machdns.ResolverForeign:
-		line = "resolver at " + resolverPath + " is not managed by Mach"
+		resolver = "foreign (" + resolverPath + " not managed by Mach)"
 	default:
-		line = "resolver state unknown"
+		resolver = "unknown"
 	}
-	_, err := fmt.Fprintln(out, line)
-	return err
+	next := ""
+	if !result.Enabled {
+		next = "machctl dns enable"
+	}
+	return block(out, field{"state", state}, field{"listener", listener}, field{"resolver", resolver}, field{"next", next})
 }
 
 func engineStateRequest(command string) (engine, desired string, ok bool) {
@@ -862,48 +859,6 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 		return json.NewEncoder(out).Encode(json.RawMessage(data))
 	}
 	switch message := response.(type) {
-	case *api.StatusResponse:
-		_, err := fmt.Fprintf(out, "machd %s (%s)\n", message.GetVersion(), message.GetState())
-		return err
-	case *api.DoctorResponse:
-		_, err := fmt.Fprintf(out, "Virtualization.framework available\nCPUs: %d–%d\nMemory: %d–%d bytes\n",
-			message.GetMinimumCpus(), message.GetMaximumCpus(), message.GetMinimumMemoryBytes(), message.GetMaximumMemoryBytes())
-		return err
-	case *api.GetConfigResponse:
-		for _, entry := range message.GetEntries() {
-			if _, err := fmt.Fprintf(out, "%s\t%s\n", entry.GetKey(), entry.GetValue()); err != nil {
-				return err
-			}
-		}
-	case *api.SetConfigResponse:
-		_, err := fmt.Fprintf(out, "%s\t%s\n", message.GetEntry().GetKey(), message.GetEntry().GetValue())
-		return err
-	case *api.GetEngineResponse:
-		engine := message.GetEngine()
-		label := "Apple container"
-		switch engine.GetName() {
-		case "docker":
-			label = "Docker compatibility"
-		case "k3s":
-			label = "K3s compatibility"
-		default:
-			if engine.GetVersion() != "" {
-				label += " " + engine.GetVersion()
-			}
-		}
-		if _, err := fmt.Fprintf(out, "%s (%s)\n", label, engine.GetState()); err != nil {
-			return err
-		}
-		if engine.GetDiagnostic() != "" {
-			if _, err := fmt.Fprintln(out, engine.GetDiagnostic()); err != nil {
-				return err
-			}
-		}
-		for _, cluster := range engine.GetClusters() {
-			if _, err := fmt.Fprintf(out, "%s\t%s\n", cluster.GetId(), cluster.GetState()); err != nil {
-				return err
-			}
-		}
 	case *api.SetEngineStateResponse:
 		operation := message.GetOperation()
 		if operation.GetResource() == "container" {
@@ -937,39 +892,9 @@ func printResponse(out io.Writer, response proto.Message, asJSON bool) error {
 		return printOperation(out, message.GetOperation())
 	case *api.DeleteMachineResponse:
 		return printOperation(out, message.GetOperation())
-	case *api.SetDefaultMachineResponse:
-		_, err := fmt.Fprintf(out, "Default machine: %s\n", message.GetMachine().GetName())
-		return err
-	case *api.MigrateResponse:
-		if !message.GetChanged() {
-			_, err := fmt.Fprintf(out, "Configuration already uses schema %d.\n", message.GetSchemaVersion())
-			return err
-		}
-		_, err := fmt.Fprintf(out, "Configuration uses schema %d. Backup retained at %s.\n", message.GetSchemaVersion(), message.GetBackupPath())
-		return err
-	case *api.GetMachineResponse:
-		m := message.GetMachine()
-		_, err := fmt.Fprintf(out, "%s\t%s\t%s\t%d CPUs\t%d MiB\t%d GiB\n",
-			m.GetName(), m.GetDistro(), m.GetState(), m.GetCpus(), m.GetMemoryMib(), m.GetDiskGib())
-		if err != nil || m.GetVmnet() == nil {
-			return err
-		}
-		return printVMNetReservation(out, m.GetVmnet())
-	case *api.ListMachinesResponse:
-		for _, m := range message.GetMachines() {
-			if _, err := fmt.Fprintf(out, "%s\t%s\t%s\n", m.GetName(), m.GetDistro(), m.GetState()); err != nil {
-				return err
-			}
-			if m.GetVmnet() != nil {
-				if err := printVMNetReservation(out, m.GetVmnet()); err != nil {
-					return err
-				}
-			}
-		}
 	default:
 		return fmt.Errorf("no human output formatter for %T", response)
 	}
-	return nil
 }
 
 func printOperation(out io.Writer, operation *api.Operation) error {
@@ -993,23 +918,6 @@ func exitCodeForError(err error) int {
 	default:
 		return exitFailure
 	}
-}
-
-func printVMNetReservation(out io.Writer, network *api.VmnetReservation) error {
-	mode := "host-only"
-	if network.GetShared() {
-		mode = "shared"
-	}
-	if _, err := fmt.Fprintf(out, "vmnet reservation: %s in %s (MAC %s, %s)\n",
-		network.GetGuestIp(), network.GetSubnet(), network.GetMacAddress(), mode); err != nil {
-		return err
-	}
-	for _, rule := range network.GetForwards() {
-		if _, err := fmt.Fprintf(out, "vmnet forwarding: %s\n", rule); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func stateRoot() (string, error) {

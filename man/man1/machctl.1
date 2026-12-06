@@ -25,13 +25,13 @@ uses the controller's structured response fields.
 .SH SYSTEM COMMANDS
 .TP
 .B system status
-Show controller state and version.
+Print version, state, uptime, state root, controller socket, running and total VM counts, and boot concurrency.
 .TP
 .B system logs [--follow]
 Print controller logs, optionally continuing to follow them.
 .TP
 .B system doctor
-Report host virtualization capabilities and controller health.
+Print a CHECK, RESULT, DETAIL table covering virtualization, controller, per-VM CPU and memory limits, state root, Docker socket, and DNS.
 .TP
 .B system start | stop | restart
 Control the installed per-user controller job.
@@ -45,20 +45,18 @@ Migrate supported legacy state, or request the supported rollback path.
 .SH VM COMMANDS
 .TP
 .BI vm " create " distro " [--name " name "] [--image " URL "] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated]"
-Create a managed VM. Networking options are
-.BI --vmnet " subnet guest-IP",
-.BR --vmnet-shared ,
-and repeatable
-.BI --vmnet-forward " specification".
+Create a managed VM. VMs use NAT networking; vmnet needs Apple's restricted
+com.apple.vm.networking entitlement and is rejected before any work starts.
 .TP
 .B vm ls [--system]
-List machines. Protected infrastructure is omitted unless
+List machines as a table with NAME, STATE, DISTRO, CPUS, MEMORY, DISK, IP, and
+DEFAULT columns. Protected infrastructure is omitted unless
 .B --system
 is supplied.
 .TP
 .B vm inspect [machine]
-Show metadata and network information for a machine, defaulting to the
-configured default.
+Print one machine as aligned key: value lines (name, id, state, distro, arch,
+cpus, memory, disk, ip, pid), defaulting to the configured default.
 .TP
 .B vm start | stop | restart [machine]
 Change machine state, defaulting to the configured default.
@@ -156,19 +154,22 @@ Copy stopped legacy Docker infrastructure into Go-owned state without
 modifying the source.
 .TP
 .B docker status
-Inspect the preserved legacy Docker backend and its Go-owned relay. Use the
-standard Docker CLI for workload operations.
+Print state, Docker socket path, context name, engine VM, and, when running,
+the engine version and container and image counts. Non-running states add a
+detail and the next command to run. Use the standard Docker CLI for workload
+operations.
 .TP
 .B docker logs [--lines N]
 Print the recent Docker daemon journal from the infrastructure VM.
 .TP
 .B k8s status
-Inspect the preserved legacy K3s backend. Docker and K3s use separate image
-stores.
+Print state, API endpoint, kube context name, and engine VM. Docker and K3s
+use separate image stores.
 .SH NETWORK AND CONFIGURATION COMMANDS
 .TP
 .B network status
-List configured VM network reservations.
+Print each running VM with its NAT IP and MAC address, the DNS and proxy
+listener addresses, and Docker-published ports forwarded on 127.0.0.1.
 .TP
 .B config list
 List controller configuration. The
