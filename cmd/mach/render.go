@@ -21,7 +21,12 @@ const kubeContextName = "mach"
 
 // table writes a header and rows aligned in columns. Empty cells become "-".
 func table(out io.Writer, header []string, rows [][]string) error {
-	w := tabwriter.NewWriter(out, 0, 8, 3, ' ', 0)
+	return tableFor(out, header, rows, styleFor(out, false))
+}
+
+func tableFor(out io.Writer, header []string, rows [][]string, style styler) error {
+	var plain strings.Builder
+	w := tabwriter.NewWriter(&plain, 0, 8, 3, ' ', 0)
 	write := func(cells []string) {
 		for i, cell := range cells {
 			if cell == "" {
@@ -38,13 +43,96 @@ func table(out io.Writer, header []string, rows [][]string) error {
 	for _, row := range rows {
 		write(row)
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	lines := strings.SplitAfter(plain.String(), "\n")
+	for i, row := range rows {
+		lines[i+1] = styleTableRow(lines[i+1], header, row, style)
+	}
+	_, err := io.WriteString(out, strings.Join(lines, ""))
+	return err
+}
+
+func styleTableRow(line string, header, row []string, style styler) string {
+	for column, name := range header {
+		if column >= len(row) {
+			continue
+		}
+		value := row[column]
+		if value == "" {
+			value = "-"
+		}
+		styled := value
+		switch name {
+		case "STATE":
+			styled = styleState(value, style)
+		case "RESULT":
+			styled = styleResult(value, style)
+		}
+		if styled == value {
+			continue
+		}
+		start := 0
+		for previous := 0; previous < column; previous++ {
+			prior := row[previous]
+			if prior == "" {
+				prior = "-"
+			}
+			found := strings.Index(line[start:], prior)
+			if found < 0 {
+				return line
+			}
+			start += found + len(prior)
+		}
+		found := strings.Index(line[start:], value)
+		if found < 0 {
+			return line
+		}
+		start += found
+		return line[:start] + styled + line[start+len(value):]
+	}
+	return line
+}
+
+func styleState(value string, style styler) string {
+	switch value {
+	case "running", "reachable":
+		return style.Green(value)
+	case "stopped", "disabled", "off":
+		return style.Dim(value)
+	case "starting", "stopping", "pending":
+		return style.Yellow(value)
+	case "failed", "unavailable", "down":
+		return style.Red(value)
+	default:
+		return value
+	}
+}
+
+func styleResult(value string, style styler) string {
+	switch value {
+	case "ok":
+		return style.Green(value)
+	case "warn":
+		return style.Yellow(value)
+	case "fail":
+		return style.Red(value)
+	case "off":
+		return style.Dim(value)
+	default:
+		return value
+	}
 }
 
 type field struct{ key, value string }
 
 // block writes aligned "key: value" lines. Empty values are skipped.
 func block(out io.Writer, fields ...field) error {
+	return blockFor(out, styleFor(out, false), fields...)
+}
+
+func blockFor(out io.Writer, style styler, fields ...field) error {
 	width := 0
 	for _, f := range fields {
 		if f.value != "" && len(f.key) > width {
@@ -55,7 +143,8 @@ func block(out io.Writer, fields ...field) error {
 		if f.value == "" {
 			continue
 		}
-		if _, err := fmt.Fprintf(out, "%-*s %s\n", width+1, f.key+":", f.value); err != nil {
+		key := f.key + ":"
+		if _, err := fmt.Fprintf(out, "%s%s %s\n", style.Dim(key), strings.Repeat(" ", width+1-len(key)), f.value); err != nil {
 			return err
 		}
 	}

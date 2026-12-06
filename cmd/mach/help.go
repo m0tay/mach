@@ -8,14 +8,16 @@ import (
 
 // adminUsage is the overview: one verb per line, grouped by noun, under 80
 // columns. 'machctl help GROUP' has the full flag lists.
-var adminUsage = func() string {
+var adminUsage = adminUsageFor(styler{})
+
+func adminUsageFor(style styler) string {
 	var out strings.Builder
 	out.WriteString("Usage: machctl GROUP COMMAND [ARGS]\n")
 	out.WriteString("       machctl help GROUP     all flags for one group\n")
 	var group []adminCommandMetadata
 	flush := func() {
 		if len(group) != 0 {
-			out.WriteString("\n" + group[0].group + "\n" + formatUsage(group, true))
+			out.WriteString("\n" + style.Bold(group[0].group) + "\n" + formatUsageFor(group, true, style))
 			group = nil
 		}
 	}
@@ -32,11 +34,15 @@ var adminUsage = func() string {
 	out.WriteString("\n--json: status, doctor, ls, inspect, list and get commands.\n")
 	out.WriteString("Exit status: 0 ok, 1 error, 2 usage, 3 not found, 4 conflict, 5 unavailable")
 	return out.String()
-}()
+}
 
 // formatUsage aligns descriptions after the usage column. The overview uses
 // each command's short form.
 func formatUsage(commands []adminCommandMetadata, overview bool) string {
+	return formatUsageFor(commands, overview, styler{})
+}
+
+func formatUsageFor(commands []adminCommandMetadata, overview bool, style styler) string {
 	var out strings.Builder
 	table := tabwriter.NewWriter(&out, 0, 8, 2, ' ', 0)
 	for _, command := range commands {
@@ -50,15 +56,24 @@ func formatUsage(commands []adminCommandMetadata, overview bool) string {
 	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
 	for i := range lines {
 		lines[i] = strings.TrimRight(lines[i], " ")
+		usage := commands[i].usage
+		if overview && commands[i].short != "" {
+			usage = commands[i].short
+		}
+		lines[i] = strings.Replace(lines[i], "machctl "+usage, style.Cyan("machctl "+usage), 1)
 	}
 	return strings.Join(lines, "\n") + "\n"
 }
 
 func adminCommandHelp(args []string) (string, bool) {
+	return adminCommandHelpFor(args, styler{})
+}
+
+func adminCommandHelpFor(args []string, style styler) (string, bool) {
 	var group, verb string
 	switch {
 	case len(args) == 1 && args[0] == "help":
-		return adminUsage, true
+		return adminUsageFor(style), true
 	case len(args) == 2 && args[0] == "help":
 		group = args[1]
 	case len(args) == 2 && args[1] == "--help":
@@ -77,7 +92,7 @@ func adminCommandHelp(args []string) (string, bool) {
 	if len(selected) == 0 {
 		return "", false
 	}
-	return "Usage:\n" + strings.TrimRight(formatUsage(selected, false), "\n"), true
+	return style.Bold("Usage:") + "\n" + strings.TrimRight(formatUsageFor(selected, false, style), "\n"), true
 }
 
 // adminArgsProblem names what is wrong with rejected arguments as one line

@@ -207,7 +207,7 @@ func renderDoctor(ctx context.Context, out io.Writer, conn *grpc.ClientConn, roo
 	}
 	for _, c := range checks {
 		if c.next != "" {
-			if _, err := fmt.Fprintln(out, "next: "+c.next); err != nil {
+			if _, err := fmt.Fprintln(out, styleFor(out, false).Dim("next:")+" "+c.next); err != nil {
 				return err
 			}
 		}
