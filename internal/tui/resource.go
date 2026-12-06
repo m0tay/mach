@@ -79,4 +79,35 @@ type Options struct {
 	// Exec runs a command line (Path followed by its arguments) and returns
 	// its combined output, which opens in the text pane.
 	Exec func(ctx context.Context, args []string) (string, error)
+	// Shell replaces Commands and Exec, which are being removed.
+	Shell Shell
+}
+
+// Shell makes ":" a machctl prompt. A line whose first word is in Groups runs
+// as "machctl <words...>" exactly as a shell would (flags, --help, streaming
+// output, stdin), except that a lone word that is also a view name or alias
+// (":vm", ":docker") switches view instead. Any other line is
+// ":view [filter]".
+type Shell struct {
+	// Groups are the first words routed to machctl, such as "vm", "docker",
+	// "help" and "version".
+	Groups []string
+	// Complete returns completions for the last element of args, which is the
+	// word being typed ("" right after a space). args never includes "machctl".
+	Complete func(ctx context.Context, args []string) []Completion
+	// Usage returns the full usage line of the command that args names, such
+	// as "machctl vm create DISTRO [--name NAME] ...", or "" if none matches.
+	Usage func(args []string) string
+	// Command returns the process that runs args with the terminal handed
+	// over, and pauses for enter before the dashboard comes back.
+	Command func(args []string) *exec.Cmd
+}
+
+// Completion is one completion candidate: Value replaces the word being
+// typed; Args (such as "DISTRO [--name NAME]" or a flag's "NAME") and Desc
+// are shown beside it.
+type Completion struct {
+	Value string
+	Args  string
+	Desc  string
 }
