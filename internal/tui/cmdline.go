@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 )
@@ -96,48 +97,138 @@ func ambiguity(name string, matches []string) error {
 
 // candidates returns entries for the first word of input. It returns no
 // entries once a filter has started.
-func candidates(input string, views []ViewName) []Candidate {
-	if strings.ContainsAny(input, " \t\r\n") {
+func candidates(input string, views []ViewName, commands ...[]Command) []Candidate {
+	words := strings.Fields(input)
+	if len(words) > 1 || (len(words) == 1 && strings.HasSuffix(input, " ")) {
 		return nil
 	}
-	needle := strings.ToLower(input)
+	needle := ""
+	if len(words) == 1 {
+		needle = strings.ToLower(words[0])
+	}
 	var out []Candidate
-	for _, view := range views {
-		if strings.EqualFold(view.Name, input) {
-			out = append(out, Candidate{Text: view.Name, Desc: view.Desc})
-		}
-	}
-	for _, view := range views {
-		if strings.HasPrefix(strings.ToLower(view.Name), needle) && !strings.EqualFold(view.Name, input) {
-			out = append(out, Candidate{Text: view.Name, Desc: view.Desc})
-		}
-	}
-	for _, view := range views {
-		for _, alias := range view.Aliases {
-			if strings.HasPrefix(strings.ToLower(alias), needle) && !strings.EqualFold(alias, view.Name) {
-				out = append(out, Candidate{Text: alias + " → " + view.Name, Desc: view.Desc})
-			}
-		}
-	}
-	return out
-}
-
-func completionWords(input string, views []ViewName) []string {
-	needle := strings.ToLower(input)
-	var words []string
+	seen := map[string]bool{}
 	for _, view := range views {
 		if strings.HasPrefix(strings.ToLower(view.Name), needle) {
-			words = append(words, view.Name)
+			out = append(out, Candidate{Text: view.Name, Desc: view.Desc})
+			seen[strings.ToLower(view.Name)] = true
 		}
 	}
 	for _, view := range views {
 		for _, alias := range view.Aliases {
 			if strings.HasPrefix(strings.ToLower(alias), needle) {
-				words = append(words, alias)
+				out = append(out, Candidate{Text: alias + " → " + view.Name, Desc: view.Desc})
 			}
 		}
 	}
-	return words
+	if len(commands) > 0 {
+		for _, command := range commands[0] {
+			if len(command.Path) == 0 || !strings.HasPrefix(strings.ToLower(command.Path[0]), needle) {
+				continue
+			}
+			group := command.Path[0]
+			if seen[strings.ToLower(group)] || viewWord(views, group) {
+				continue
+			}
+			seen[strings.ToLower(group)] = true
+			out = append(out, Candidate{Text: group, Desc: command.Desc})
+		}
+	}
+	return out
+}
+
+func completionWords(input string, views []ViewName, commands ...[]Command) []string {
+	fields := strings.Fields(input)
+	word := ""
+	if len(fields) > 0 {
+		word = fields[len(fields)-1]
+	}
+	if strings.HasSuffix(input, " ") {
+		word = ""
+	}
+	needle := strings.ToLower(word)
+	var candidates []string
+	trailing := strings.HasSuffix(input, " ")
+	if len(fields) == 0 || (len(fields) == 1 && !trailing) {
+		for _, view := range views {
+			if strings.HasPrefix(strings.ToLower(view.Name), needle) {
+				candidates = append(candidates, view.Name)
+			}
+		}
+		for _, view := range views {
+			for _, alias := range view.Aliases {
+				if strings.HasPrefix(strings.ToLower(alias), needle) {
+					candidates = append(candidates, alias)
+				}
+			}
+		}
+	}
+	if len(commands) > 0 {
+		fields := strings.Fields(input)
+		if len(fields) == 0 || (len(fields) == 1 && !trailing) {
+			for _, command := range commands[0] {
+				if len(command.Path) > 0 && strings.HasPrefix(strings.ToLower(command.Path[0]), needle) && !containsFold(candidates, command.Path[0]) {
+					candidates = append(candidates, command.Path[0])
+				}
+			}
+		} else if len(fields) == 1 && trailing {
+			for _, command := range commands[0] {
+				if len(command.Path) > 1 && strings.EqualFold(fields[0], command.Path[0]) {
+					candidates = append(candidates, command.Path[1])
+				}
+			}
+		} else {
+			for _, command := range commands[0] {
+				if len(fields) < len(command.Path) || !equalWords(fields[:len(command.Path)], command.Path) || command.Args == nil {
+					continue
+				}
+				argIndex := len(fields) - len(command.Path) - 1
+				if trailing {
+					argIndex++
+				}
+				for _, arg := range command.Args(context.Background(), argIndex) {
+					if trailing || strings.HasPrefix(strings.ToLower(arg), needle) {
+						candidates = append(candidates, arg)
+					}
+				}
+			}
+		}
+	}
+	return uniqueStrings(candidates)
+}
+
+func viewWord(views []ViewName, word string) bool {
+	for _, view := range views {
+		if strings.EqualFold(view.Name, word) {
+			return true
+		}
+		for _, alias := range view.Aliases {
+			if strings.EqualFold(alias, word) {
+				return true
+			}
+		}
+	}
+	return false
+}
+func containsFold(values []string, value string) bool {
+	for _, v := range values {
+		if strings.EqualFold(v, value) {
+			return true
+		}
+	}
+	return false
+}
+
+func equalWords(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !strings.EqualFold(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // completer implements prefix completion followed by forward/backward cycling.
@@ -150,16 +241,16 @@ type completer struct {
 }
 
 // complete handles one Tab press. backwards is true for Shift-Tab.
-func (c *completer) complete(input string, views []ViewName, backwards bool) (string, int) {
-	words := completionWords(input, views)
+func (c *completer) complete(input string, views []ViewName, backwards bool, commands ...[]Command) (string, int) {
+	words := completionWords(input, views, commands...)
 	if !c.active || (input != c.input && input != c.output) {
 		c.input, c.output, c.words, c.index, c.active = input, input, words, -1, true
 		if len(words) == 0 {
 			return input, -1
 		}
 		prefix := commonPrefix(words)
-		c.output = prefix
-		return prefix, -1
+		c.output = replaceLastWord(input, prefix)
+		return c.output, -1
 	}
 	if len(c.words) == 0 {
 		return input, -1
@@ -169,8 +260,15 @@ func (c *completer) complete(input string, views []ViewName, backwards bool) (st
 	} else {
 		c.index = (c.index + 1) % len(c.words)
 	}
-	c.output = c.words[c.index]
+	c.output = replaceLastWord(input, c.words[c.index])
 	return c.output, c.index
+}
+
+func replaceLastWord(input, replacement string) string {
+	if i := strings.LastIndexAny(input, " \t"); i >= 0 {
+		return input[:i+1] + replacement
+	}
+	return replacement
 }
 
 // reset makes the next Tab a fresh completion.

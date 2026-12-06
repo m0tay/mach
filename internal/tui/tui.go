@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -37,6 +38,11 @@ type resourceMsg struct {
 type actionMsg struct {
 	verb, label, name, text string
 	err                     error
+}
+type commandMsg struct {
+	args []string
+	text string
+	err  error
 }
 type clearStatusMsg struct{}
 type viewState struct {
@@ -72,6 +78,8 @@ type Model struct {
 	command                   string
 	commandHistory            history
 	completer                 completer
+	commands                  []Command
+	exec                      func(context.Context, []string) (string, error)
 }
 
 func NewModel(ctx context.Context, b Backend, version string) Model {
@@ -83,10 +91,12 @@ func NewModel(ctx context.Context, b Backend, version string) Model {
 }
 func Run(ctx context.Context, b Backend, version string, opts Options) error {
 	m := NewModel(ctx, b, version)
+	m.commands = cacheArgs(opts.Commands)
 	for _, r := range opts.Resources {
 		m.resources = append(m.resources, r)
 		m.views = append(m.views, viewState{resource: r, table: newTable(r.Name(), r.Columns())})
 	}
+	m.exec = opts.Exec
 	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
 	return err
 }
@@ -155,6 +165,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.mode, m.logs, m.logsName, m.paneTitle, m.logOffset = modeLogs, x.text, x.name, title, 0
 			}
 			m.setStatus(x.label+" "+x.name, false)
+		}
+		return m, tea.Batch(m.load(), clearStatus())
+	case commandMsg:
+		title := "machctl " + strings.Join(x.args, " ")
+		if x.err != nil {
+			if x.text != "" {
+				x.text += "\n"
+			}
+			x.text += x.err.Error()
+			title += " (failed)"
+			m.setStatus("machctl failed", true)
+		} else if x.text == "" {
+			m.setStatus("done", false)
+		} else {
+			m.mode, m.logs, m.logsName, m.paneTitle, m.logOffset = modeLogs, x.text, title, title, 0
+		}
+		if x.err != nil {
+			m.mode, m.logs, m.logsName, m.paneTitle, m.logOffset = modeLogs, x.text, title, title, 0
 		}
 		return m, tea.Batch(m.load(), clearStatus())
 	case clearStatusMsg:
@@ -287,6 +315,17 @@ func (m Model) commandKey(k tea.Key) (tea.Model, tea.Cmd) {
 		m.mode = modeList
 	case "enter":
 		m.commandHistory.add(m.command)
+		if args, ok := m.commandArgs(m.command); ok {
+			m.mode = modeList
+			m.setStatus("running: machctl "+strings.Join(args, " "), false)
+			return m, func() tea.Msg {
+				if m.exec == nil {
+					return commandMsg{args: args, err: fmt.Errorf("command execution unavailable")}
+				}
+				text, err := m.exec(m.ctx, args)
+				return commandMsg{args: args, text: text, err: err}
+			}
+		}
 		result, err := resolve(m.command, views)
 		if err != nil {
 			m.setStatus(err.Error(), true)
@@ -310,7 +349,7 @@ func (m Model) commandKey(k tea.Key) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "tab", "shift+tab":
-		m.command, _ = m.completer.complete(m.command, views, key == "shift+tab")
+		m.command, _ = m.completer.complete(m.command, views, key == "shift+tab", m.commands)
 	case "up":
 		m.command = m.commandHistory.up(m.command)
 	case "down":
@@ -327,6 +366,23 @@ func (m Model) commandKey(k tea.Key) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+func (m Model) commandArgs(input string) ([]string, bool) {
+	words := strings.Fields(input)
+	if len(words) == 0 {
+		return nil, false
+	}
+	var best []string
+	for _, command := range m.commands {
+		if len(words) >= len(command.Path) && equalWords(words[:len(command.Path)], command.Path) && len(command.Path) > len(best) {
+			best = command.Path
+		}
+	}
+	if len(best) == 0 {
+		return nil, false
+	}
+	return append(append([]string(nil), best...), words[len(best):]...), true
 }
 func (m Model) actionKey(key string) (tea.Model, tea.Cmd) {
 	if key == "d" {
@@ -468,38 +524,87 @@ func (m Model) view() string {
 			header += strings.Repeat(" ", max(1, w-lipgloss.Width(header)-lipgloss.Width(sum))) + sum
 		}
 	}
+	bottom := m.bottomLines()
 	lines := []string{header}
 	if v.err != nil {
 		lines = append(lines, m.red(v.err.Error()))
 	} else {
-		lines = append(lines, v.table.render(w, max(1, h-4), m.stateStyle)...)
+		lines = append(lines, v.table.render(w, max(1, h-1-len(bottom)), m.stateStyle)...)
 	}
-	if m.mode == modeFilter {
-		lines = append(lines, "filter: "+m.filterInput+" (enter applies, esc cancels)")
-	} else if m.mode == modeConfirmDelete {
-		lines = append(lines, m.confirm.Label+" "+m.confirmRow.Cells[0]+"? y to confirm")
-	} else if m.filter != "" {
-		lines = append(lines, "filter: "+m.filter+" (esc clears)")
-	}
-	if m.mode == modeCommand {
-		cs := candidates(m.command, m.viewNames())
-		for _, c := range cs[:min(8, len(cs))] {
-			lines = append(lines, m.dim(c.Text+"  "+c.Desc))
-		}
-		lines = append(lines, ": "+m.command)
-	}
-	for len(lines) < max(1, h-2) {
+	for len(lines) < max(1, h-len(bottom)) {
 		lines = append(lines, "")
 	}
-	lines = append(lines, m.hints())
+	lines = append(lines, bottom...)
+	return strings.Join(fitLines(lines[:min(len(lines), h)], w), "\n")
+}
+func (m Model) bottomLines() []string {
+	if m.mode == modeFilter {
+		return []string{"filter: " + m.filterInput + " (enter applies, esc cancels)"}
+	}
+	if m.mode == modeConfirmDelete {
+		return []string{m.confirm.Label + " " + m.confirmRow.Cells[0] + "? y to confirm"}
+	}
+	if m.mode == modeCommand {
+		out := []string{}
+		cs := completionCandidates(m.command, m.viewNames(), m.commands)
+		for _, c := range cs[:min(8, len(cs))] {
+			out = append(out, m.dim(c.Text+"  "+c.Desc))
+		}
+		return append(out, ": "+m.command)
+	}
 	if m.status != "" {
 		if m.statusError {
-			lines = append(lines, m.red(m.status))
-		} else {
-			lines = append(lines, m.dim(m.status))
+			return []string{m.red(m.status)}
+		}
+		return []string{m.dim(m.status)}
+	}
+	if m.filter != "" {
+		return []string{"filter: " + m.filter + " (esc clears)"}
+	}
+	return []string{m.hints()}
+}
+func completionCandidates(input string, views []ViewName, commands []Command) []Candidate {
+	words := strings.Fields(input)
+	if len(words) <= 1 && !(len(words) == 1 && strings.HasSuffix(input, " ")) {
+		return candidates(input, views, commands)
+	}
+	fields := strings.Fields(input)
+	trailing := strings.HasSuffix(input, " ")
+	word := ""
+	if !trailing && len(fields) > 0 {
+		word = fields[len(fields)-1]
+	}
+	out := []Candidate{}
+	for _, command := range commands {
+		if len(fields) < len(command.Path) || !equalWords(fields[:len(command.Path)], command.Path) {
+			continue
+		}
+		if len(fields) == len(command.Path) && !trailing {
+			out = append(out, Candidate{Text: command.Path[len(command.Path)-1], Desc: command.Desc})
+			continue
+		}
+		if command.Args == nil {
+			continue
+		}
+		i := len(fields) - len(command.Path) - 1
+		if trailing {
+			i++
+		}
+		for _, arg := range command.Args(context.Background(), i) {
+			if trailing || strings.HasPrefix(strings.ToLower(arg), strings.ToLower(word)) {
+				out = append(out, Candidate{Text: arg})
+			}
 		}
 	}
-	return strings.Join(fitLines(lines[:min(len(lines), h)], w), "\n")
+	if (len(fields) == 1 && trailing) || (len(fields) == 2 && !trailing) {
+		out = nil
+		for _, command := range commands {
+			if len(command.Path) > 1 && strings.EqualFold(fields[0], command.Path[0]) && (trailing || strings.HasPrefix(strings.ToLower(command.Path[1]), strings.ToLower(word))) {
+				out = append(out, Candidate{Text: command.Path[1], Desc: command.Usage + " — " + command.Desc})
+			}
+		}
+	}
+	return out
 }
 func (m Model) hints() string {
 	parts := []string{m.cyan("j/k") + " move"}
@@ -511,12 +616,12 @@ func (m Model) hints() string {
 		shown[a.Label] = true
 		parts = append(parts, m.cyan(a.Key)+" "+a.Label)
 	}
-	parts = append(parts, m.cyan("d")+" describe", m.cyan(":")+" view", m.cyan("?")+" help")
+	parts = append(parts, m.cyan("d")+" describe", m.cyan(":")+" command", m.cyan("?")+" help")
 	s := strings.Join(parts, "  ")
 	if lipgloss.Width(s) <= m.width {
 		return s
 	}
-	return m.cyan("j/k") + " move  " + m.cyan(":") + " view  " + m.cyan("?") + " help"
+	return m.cyan("j/k") + " move  " + m.cyan(":") + " command  " + m.cyan("?") + " help"
 }
 func (m Model) logsView(w, h int) string {
 	lines := strings.Split(m.logs, "\n")
@@ -531,7 +636,7 @@ func (m Model) logsView(w, h int) string {
 	return strings.Join(fitLines(out[:min(len(out), h)], w), "\n")
 }
 func (m Model) helpView(w, h int) string {
-	s := []string{m.bold("Mach dashboard help"), "", m.cyan("j/k arrows g/G ctrl-d/u") + " navigate", m.cyan("/") + " filter; " + m.cyan(":") + " switch views and complete", m.cyan("s x r D") + " VM actions (y confirms delete)", m.cyan("d") + " describe; " + m.cyan("enter o l") + " shell/logs", m.cyan("S R ? q") + " system VMs, refresh, help, quit"}
+	s := []string{m.bold("Mach dashboard help"), "", m.cyan("j/k arrows g/G ctrl-d/u") + " navigate", m.cyan("/") + " filter; " + m.cyan(":view [filter]") + " switches", m.cyan(":group verb [args]") + " runs a machctl command; Tab completes", m.cyan("s x r D") + " VM actions (y confirms delete)", m.cyan("d") + " describe; " + m.cyan("enter o l") + " shell/logs", m.cyan("S R ? q") + " system VMs, refresh, help, quit"}
 	for len(s) < h {
 		s = append(s, "")
 	}
@@ -608,4 +713,38 @@ func renderColumns(columns []tableColumn, values ...string) string {
 func pad(s string, width int) string { return s + strings.Repeat(" ", max(0, width-lipgloss.Width(s))) }
 func (m Model) selectedStyle(s string) string {
 	return m.style(s, func(x lipgloss.Style) lipgloss.Style { return x.Reverse(true) })
+}
+
+// cacheArgs memoises each command's argument completion for a few seconds:
+// the popup asks on every redraw, and Args may call the controller.
+func cacheArgs(commands []Command) []Command {
+	type entry struct {
+		at   time.Time
+		vals []string
+	}
+	var mu sync.Mutex
+	cache := map[string]entry{}
+	out := make([]Command, len(commands))
+	for i, c := range commands {
+		out[i] = c
+		if c.Args == nil {
+			continue
+		}
+		args, key := c.Args, strings.Join(c.Path, " ")
+		out[i].Args = func(ctx context.Context, n int) []string {
+			k := fmt.Sprintf("%s#%d", key, n)
+			mu.Lock()
+			e, ok := cache[k]
+			mu.Unlock()
+			if ok && time.Since(e.at) < 5*time.Second {
+				return e.vals
+			}
+			vals := args(ctx, n)
+			mu.Lock()
+			cache[k] = entry{time.Now(), vals}
+			mu.Unlock()
+			return vals
+		}
+	}
+	return out
 }
