@@ -138,7 +138,7 @@ func TestControllerBackendShellCommand(t *testing.T) {
 	}
 }
 
-func TestControllerBackendLogsPrefersConsoleAndFallsBackToWorker(t *testing.T) {
+func TestTUILogsFallback(t *testing.T) {
 	controller, conn := startTUITestController(t)
 	lines := make([]string, 201)
 	for i := range lines {
@@ -166,7 +166,7 @@ func TestControllerBackendLogsPrefersConsoleAndFallsBackToWorker(t *testing.T) {
 	}
 }
 
-func TestControllerBackendLogsNoOutput(t *testing.T) {
+func TestTUILogsEmpty(t *testing.T) {
 	_, conn := startTUITestController(t)
 	got, err := (controllerBackend{conn: conn}).Logs(t.Context(), "dev")
 	if err != nil {
