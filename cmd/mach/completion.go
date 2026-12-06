@@ -9,11 +9,11 @@ import (
 
 func runCompletion(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 || !slices.Contains([]string{"bash", "fish", "zsh"}, args[0]) {
-		fmt.Fprintln(stderr, "Usage: machctl completion bash|fish|zsh")
+		printError(stderr, "Usage: machctl completion bash|fish|zsh")
 		return exitUsage
 	}
 	if _, err := io.WriteString(stdout, completionScript(args[0])); err != nil {
-		fmt.Fprintln(stderr, err)
+		printError(stderr, err.Error())
 		return exitFailure
 	}
 	return 0

@@ -78,7 +78,7 @@ func runPortal(ctx context.Context, args []string, stdin *os.File, stdout, stder
 	cwd, _ := os.Getwd()
 	start, err := parsePortal(args, cwd, os.LookupEnv)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		printError(stderr, err.Error())
 		return exitUsage
 	}
 	return streamPortal(ctx, start, stdin, stdout, stderr)
@@ -284,6 +284,6 @@ func portalSignal(sig os.Signal, terminal bool, fd int) *api.ExecRequest {
 }
 
 func portalError(stderr io.Writer, err error) int {
-	fmt.Fprintln(stderr, status.Convert(err).Message())
+	printError(stderr, status.Convert(err).Message())
 	return exitCodeForError(err)
 }

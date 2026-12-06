@@ -267,7 +267,8 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 		return 0
 	default:
 		if slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
-			fmt.Fprintln(stdout, "Usage: mach [-m MACHINE] [-u USER] [-C DIRECTORY] [-e KEY[=VALUE]] [--] [COMMAND...]")
+			style := styleFor(stdout, false)
+			fmt.Fprintln(stdout, style.Bold("Usage:")+" mach [-m MACHINE] [-u USER] [-C DIRECTORY] [-e KEY[=VALUE]] [--] [COMMAND...]")
 			return 0
 		}
 		return runPortal(ctx, args, os.Stdin, stdout, stderr)
@@ -275,11 +276,12 @@ func run(ctx context.Context, name string, args []string, stdout, stderr io.Writ
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	style := styleFor(stdout, false)
 	if len(args) == 0 || slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
-		fmt.Fprintln(stdout, adminUsage)
+		fmt.Fprintln(stdout, adminUsageFor(style))
 		return 0
 	}
-	if help, ok := adminCommandHelp(args); ok {
+	if help, ok := adminCommandHelpFor(args, style); ok {
 		fmt.Fprintln(stdout, help)
 		return 0
 	}
@@ -290,7 +292,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 	if len(args) >= 2 && args[0] == "docker" && args[1] == "relay" {
 		if len(args) != 3 || args[2] == "" || os.Getenv("MACH_HOME") == "" {
-			fmt.Fprintln(stderr, "Usage: MACH_HOME=FIXTURE_DIRECTORY machctl docker relay MACHINE")
+			printError(stderr, "Usage: MACH_HOME=FIXTURE_DIRECTORY machctl docker relay MACHINE")
 			return exitUsage
 		}
 		root, err := stateRoot()
@@ -309,7 +311,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 	if len(args) >= 2 && args[0] == "vm" && args[1] == "run" {
 		if len(args) < 6 || args[2] != "--rm" || args[3] == "" || args[4] != "--" || args[5] == "" {
-			fmt.Fprintln(stderr, "Usage: machctl vm run --rm DISTRO -- COMMAND")
+			printError(stderr, "Usage: machctl vm run --rm DISTRO -- COMMAND")
 			return exitUsage
 		}
 		return streamPortal(ctx, &api.ExecStart{EphemeralDistro: args[3], Arguments: args[5:]}, os.Stdin, stdout, stderr)
@@ -325,7 +327,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			}
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, err)
+			printError(stderr, err.Error())
 			switch {
 			case errors.Is(err, control.ErrLaunchdUnavailable), status.Code(err) == codes.Unavailable,
 				status.Code(err) == codes.DeadlineExceeded:
@@ -348,25 +350,25 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if len(args) >= 2 && args[0] == "vm" && args[1] == "create" {
 		for _, arg := range args[2:] {
 			if strings.HasPrefix(arg, "--vmnet") {
-				fmt.Fprintln(stderr, "machctl vm create: "+control.VMNetUnsupportedMessage)
+				printError(stderr, "machctl vm create: "+control.VMNetUnsupportedMessage)
 				return exitUsage
 			}
 		}
 	}
 	adminArgs, ok := parseAdminCommand(args)
 	if !ok {
-		fmt.Fprintln(stderr, adminArgsProblem(args))
+		printError(stderr, adminArgsProblem(args))
 		return exitUsage
 	}
 
 	root, err := stateRoot()
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		printError(stderr, err.Error())
 		return exitFailure
 	}
 	conn, err := control.Connect(root)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		printError(stderr, err.Error())
 		return exitUnavailable
 	}
 	defer conn.Close()
@@ -377,7 +379,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	var response proto.Message
 	if adminArgs.command == "k8s kubeconfig" {
 		if err := writeKubeconfig(request, conn, root, stdout); err != nil {
-			fmt.Fprintln(stderr, adminErrorMessage(adminArgs.command, root, err))
+			printError(stderr, adminErrorMessage(adminArgs.command, root, err))
 			return exitCodeForError(err)
 		}
 		return 0
@@ -483,7 +485,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		cancelHandoff()
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, adminErrorMessage(adminArgs.command, root, err))
+		printError(stderr, adminErrorMessage(adminArgs.command, root, err))
 		return exitCodeForError(err)
 	}
 	if !adminArgs.json && !isDNSMutation(adminArgs.command) {
@@ -492,7 +494,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 				return exitFailure
 			}
 			if err != nil {
-				fmt.Fprintln(stderr, adminErrorMessage(adminArgs.command, root, err))
+				printError(stderr, adminErrorMessage(adminArgs.command, root, err))
 				return exitCodeForError(err)
 			}
 			return 0
@@ -511,7 +513,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return syncResolver(ctx, adminArgs.command == "dns enable", stderr)
 	}
 	if err := printResponse(stdout, response, adminArgs.json); err != nil {
-		fmt.Fprintln(stderr, err)
+		printError(stderr, err.Error())
 		return exitFailure
 	}
 	return 0

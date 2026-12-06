@@ -34,7 +34,7 @@ func runMachineLogs(ctx context.Context, client api.MachineServiceClient, args a
 			_, err = stdout.Write(data)
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, err)
+			printError(stderr, err.Error())
 			return exitFailure
 		}
 	}
@@ -64,7 +64,7 @@ func runSystemLogs(ctx context.Context, client api.SystemServiceClient, args adm
 				event.GetOccurredAt().AsTime().Format(time.RFC3339Nano), event.GetKind(), event.GetResource(), event.GetMessage())
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, err)
+			printError(stderr, err.Error())
 			return exitFailure
 		}
 	}
