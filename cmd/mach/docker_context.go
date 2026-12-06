@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/m0tay/mach/internal/dockercontext"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -28,7 +30,7 @@ func (r dockerCLIRunner) Run(ctx context.Context, args ...string) ([]byte, error
 	return output, fmt.Errorf("docker %s: %w: %s", strings.Join(args, " "), err, message)
 }
 
-func updateDockerContext(ctx context.Context, command, root string) error {
+func updateDockerContext(ctx context.Context, command, root string, conn *grpc.ClientConn, stderr io.Writer) error {
 	if command == "docker stop" {
 		return nil
 	}
@@ -55,6 +57,9 @@ func updateDockerContext(ctx context.Context, command, root string) error {
 			return status.Error(codes.Aborted, err.Error())
 		}
 		return status.Error(codes.Unavailable, err.Error())
+	}
+	if conn != nil {
+		updateKubeContext(ctx, conn, root, stderr)
 	}
 	return nil
 }

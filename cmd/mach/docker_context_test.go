@@ -48,7 +48,7 @@ exit 0
 	t.Setenv("PATH", dir)
 	t.Setenv("DOCKER_TEST_LOG", log)
 	root := filepath.Join(dir, "state")
-	if err := updateDockerContext(t.Context(), "docker enable", root); err != nil {
+	if err := updateDockerContext(t.Context(), "docker enable", root, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	calls, err := os.ReadFile(log)
@@ -65,10 +65,10 @@ exit 0
 
 func TestUpdateDockerContextRequiresCLIOnlyWhenEnabling(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	if err := updateDockerContext(t.Context(), "docker disable", t.TempDir()); err != nil {
+	if err := updateDockerContext(t.Context(), "docker disable", t.TempDir(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := updateDockerContext(t.Context(), "docker enable", t.TempDir()); status.Code(err) != codes.Unavailable {
+	if err := updateDockerContext(t.Context(), "docker enable", t.TempDir(), nil, nil); status.Code(err) != codes.Unavailable {
 		t.Fatalf("enable without Docker CLI = %v", err)
 	}
 }
@@ -104,7 +104,7 @@ exit 0
 			if err := os.WriteFile(log, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := updateDockerContext(t.Context(), test.command, root); err != nil {
+			if err := updateDockerContext(t.Context(), test.command, root, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			data, err := os.ReadFile(log)
