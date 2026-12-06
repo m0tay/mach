@@ -14,18 +14,12 @@ fi
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d /tmp/mach-go-vm.XXXXXX)
 controller_pid=
-vmnet_probe_pid=
 isolated_only=${MACH_GO_ISOLATED_ONLY:-0}
 test_rosetta=${MACH_GO_TEST_ROSETTA:-0}
 host_share_fixture=
 cleanup() {
     local result=$?
     trap - EXIT
-    if [[ -n $vmnet_probe_pid ]]; then
-        kill -TERM "$vmnet_probe_pid" 2>/dev/null || true
-        wait "$vmnet_probe_pid" 2>/dev/null || true
-        vmnet_probe_pid=
-    fi
     if [[ -n $controller_pid ]]; then
         if [[ $result -ne 0 ]]; then
             "$scratch/machctl" system logs --json >"$scratch/controller-events.jsonl" 2>&1 || true
@@ -63,11 +57,9 @@ if [[ $test_rosetta == 1 ]]; then
 fi
 signing_identity=${MACH_GO_SIGNING_IDENTITY:--}
 signing_entitlements=${MACH_GO_ENTITLEMENTS:-entitlements.plist}
-if [[ $isolated_only != 1 && -n ${MACH_VMNET_SUBNET:-}${MACH_VMNET_GUEST_IP:-}${MACH_VMNET_TCP_PORT:-}${MACH_VMNET_UDP_PORT:-} ]]; then
-    if [[ $signing_identity == - ]] || ! /usr/libexec/PlistBuddy -c 'Print :com.apple.vm.networking' "$signing_entitlements" 2>/dev/null | grep -Fxq true; then
-        echo "vmnet live checks require MACH_GO_SIGNING_IDENTITY and MACH_GO_ENTITLEMENTS with the Apple-approved com.apple.vm.networking entitlement" >&2
-        exit 2
-    fi
+if [[ -n ${MACH_VMNET_SUBNET:-}${MACH_VMNET_GUEST_IP:-}${MACH_VMNET_TCP_PORT:-}${MACH_VMNET_UDP_PORT:-} ]]; then
+    echo "vmnet is not supported: it needs Apple's com.apple.vm.networking entitlement; unset MACH_VMNET_*" >&2
+    exit 2
 fi
 codesign --force --entitlements "$signing_entitlements" --sign "$signing_identity" "$scratch/machd"
 codesign --verify "$scratch/machd"
@@ -252,67 +244,4 @@ scratch_remains=$(find "$MACH_HOME/run" -type d -name 'ephemeral-*' -print)
 expect "" printf '%s' "$scratch_remains"
 
 
-run_vmnet_checks() {
-    local machine=go-live-vmnet
-    local probe=tests/fixtures/go-vm/forward_probe.py
-    local guest_probe=/tmp/mach-forward-probe.py
-    local host=${MACH_VMNET_PROBE_HOST:-127.0.0.1}
-    local token attempt
-    token=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
 
-    "$ctl" vm create debian --name "$machine" --vmnet "$MACH_VMNET_SUBNET" "$MACH_VMNET_GUEST_IP" \
-        --vmnet-shared --vmnet-forward "$MACH_VMNET_TCP_PORT:18080/tcp" \
-        --vmnet-forward "$MACH_VMNET_UDP_PORT:18081/udp"
-    "$ctl" vm upload "$machine" "$guest_probe" <"$probe"
-
-    for attempt in first restart; do
-        "$portal" -m "$machine" -C / -u root sh -c '
-            script=$1
-            shift
-            i=0
-            while [ "$i" -lt 40 ]; do
-                if ip -o -4 address | grep -F " $1/"; then
-                    exec python3 "$script" serve "$@"
-                fi
-                i=$((i + 1))
-                sleep 0.25
-            done
-            echo "Reserved guest address did not appear" >&2
-            ip -o address >&2 || true
-            ip route >&2 || true
-            networkctl status --no-pager >&2 || true
-            exit 1
-        ' \
-            vmnet-probe "$guest_probe" "$MACH_VMNET_GUEST_IP" 18080 18081 "$token" >"$scratch/vmnet-$attempt.log" 2>&1 &
-        vmnet_probe_pid=$!
-        # Preserve the controller's view even when the first connectivity
-        # probe fails before the success-path status snapshot below.
-        "$ctl" network status --json >"$scratch/vmnet-status-$attempt.json" 2>&1 || true
-        python3 "$probe" probe "$MACH_VMNET_GUEST_IP" 18080 18081 "$token"
-        python3 "$probe" probe "$host" "$MACH_VMNET_TCP_PORT" "$MACH_VMNET_UDP_PORT" "$token"
-        if ! kill -0 "$vmnet_probe_pid" 2>/dev/null; then
-            wait "$vmnet_probe_pid" || true
-            vmnet_probe_pid=
-            echo "Guest vmnet probe server exited unexpectedly" >&2
-            cat "$scratch/vmnet-$attempt.log" >&2
-            return 1
-        fi
-        "$ctl" network status --json >"$scratch/vmnet-status-$attempt.json"
-        if [[ $attempt == first ]]; then
-            "$ctl" vm restart "$machine"
-        else
-            "$ctl" vm stop "$machine"
-        fi
-        wait "$vmnet_probe_pid" || true
-        vmnet_probe_pid=
-    done
-    "$ctl" vm rm "$machine"
-}
-
-if [[ $isolated_only != 1 && -n ${MACH_VMNET_SUBNET:-}${MACH_VMNET_GUEST_IP:-}${MACH_VMNET_TCP_PORT:-}${MACH_VMNET_UDP_PORT:-} ]]; then
-    : "${MACH_VMNET_SUBNET:?Set a test-owned vmnet subnet}" \
-      "${MACH_VMNET_GUEST_IP:?Set the test guest IPv4 address}" \
-      "${MACH_VMNET_TCP_PORT:?Set an unused outside TCP port}" \
-      "${MACH_VMNET_UDP_PORT:?Set an unused outside UDP port}"
-    run_vmnet_checks
-fi
