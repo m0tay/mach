@@ -54,7 +54,7 @@ func (s *server) legacyEngine(ctx context.Context, name string) (*api.Engine, er
 		path := filepath.Join(s.root, "run", "docker.sock")
 		if dockerResponds(probe, path) {
 			engine.State = "running"
-			engine.Diagnostic = "Mach-owned Docker relay responded to /_ping"
+			engine.Diagnostic = "docker relay answered /_ping on " + path
 		} else {
 			switch s.workers.state(descriptor.ID) {
 			case "unknown":
@@ -64,7 +64,7 @@ func (s *server) legacyEngine(ctx context.Context, name string) (*api.Engine, er
 			default:
 				engine.State = "unavailable"
 			}
-			engine.Diagnostic = "Mach-owned Docker relay is not reachable"
+			engine.Diagnostic = "no answer from " + path
 		}
 		return engine, nil
 	}
@@ -78,7 +78,7 @@ func (s *server) legacyEngine(ctx context.Context, name string) (*api.Engine, er
 	if err == nil {
 		conn.Close()
 		engine.State = "reachable"
-		engine.Diagnostic = "Existing Kubernetes loopback port accepted a TCP connection"
+		engine.Diagnostic = "API port " + strconv.Itoa(int(port)) + " accepts TCP on 127.0.0.1"
 	}
 	return engine, nil
 }
