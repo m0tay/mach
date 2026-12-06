@@ -69,7 +69,10 @@ func NewModel(ctx context.Context, b Backend, version string) Model {
 }
 
 // Run starts the interactive dashboard.
-func Run(ctx context.Context, b Backend, version string) error {
+// Run starts the dashboard. The built-in VM view comes first; extra adds
+// the other resource views (Docker, Kubernetes, controller status).
+func Run(ctx context.Context, b Backend, version string, extra ...Resource) error {
+	_ = extra // wired in by the dashboard engine task
 	if ctx == nil {
 		ctx = context.Background()
 	}
