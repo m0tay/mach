@@ -41,9 +41,11 @@ type legacyMachineDiskMetadata struct {
 
 var createMachineImportSeed = createAgentSeed
 
-func (s *server) ExportMachine(ctx context.Context, req *api.ExportMachineRequest) (*api.ExportMachineResponse, error) {
-	s.metadataMu.Lock()
-	defer s.metadataMu.Unlock()
+func (s *server) ExportMachine(ctx context.Context, req *api.ExportMachineRequest) (response *api.ExportMachineResponse, resultErr error) {
+	_, finish := lifecycleBegin(ctx, "export", "name", req.GetName(), "destination", req.GetDestination())
+	defer func() { finish(resultErr) }()
+	unlock := s.lockMetadata(ctx, "export")
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
@@ -97,6 +99,7 @@ func (s *server) ExportMachine(ctx context.Context, req *api.ExportMachineReques
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	lifecycleStep(ctx, "export", "disk copy", time.Now(), "source", source.Name(), "destination", destination)
 	if !sameFileIdentity(sourceIdentity, fileIdentityOf(tolerateStat(source))) {
 		return nil, status.Error(codes.Aborted, "machine disk changed while it was exported")
 	}
@@ -136,6 +139,7 @@ func (s *server) ExportMachine(ctx context.Context, req *api.ExportMachineReques
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	metadataCreated = true
+	lifecycleStep(ctx, "export", "metadata write", time.Now(), "path", metadataPath)
 	if err := syncDir(parent); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -143,9 +147,11 @@ func (s *server) ExportMachine(ctx context.Context, req *api.ExportMachineReques
 	return &api.ExportMachineResponse{Operation: &api.Operation{Resource: machine.Config.Name, State: "exported"}}, nil
 }
 
-func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineRequest) (*api.ImportMachineResponse, error) {
-	s.metadataMu.Lock()
-	defer s.metadataMu.Unlock()
+func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineRequest) (response *api.ImportMachineResponse, resultErr error) {
+	_, finish := lifecycleBegin(ctx, "import", "name", req.GetName(), "source", req.GetSource())
+	defer func() { finish(resultErr) }()
+	unlock := s.lockMetadata(ctx, "import")
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
@@ -230,6 +236,7 @@ func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineReques
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	lifecycleStep(ctx, "import", "disk copy", time.Now(), "source", canonicalSource, "destination", destinationDisk)
 	if copiedDigest != sourceDigest || !sameFileIdentity(sourceIdentity, fileIdentityOf(tolerateStat(source))) {
 		return nil, status.Error(codes.Aborted, "import source disk changed while it was copied")
 	}
@@ -260,6 +267,7 @@ func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineReques
 	if err := createMachineImportSeed(ctx, staging, id, name, agent, req.GetShareUsers(), mac); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	lifecycleStep(ctx, "import", "seed build", time.Now(), "directory", staging)
 	imported := legacy.Machine{ID: id, Directory: target, CreatedAt: time.Now().UTC(), State: legacy.RecordedState{Name: "stopped"},
 		Config: legacy.MachineConfig{Name: name, Distro: strings.ToLower(metadata.Distro), Architecture: "aarch64", CPUs: metadata.CPUs,
 			MemoryMiB: metadata.MemoryMiB, DiskGiB: metadata.DiskGiB, Isolated: !req.GetShareUsers()}, IPAddress: netip.Addr{}}
@@ -270,6 +278,7 @@ func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineReques
 	if err := writeAtomic(filepath.Join(staging, "machine.yaml"), encoded, 0o600); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	lifecycleStep(ctx, "import", "metadata write", time.Now(), "directory", staging)
 	if err := syncDir(staging); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}

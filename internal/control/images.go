@@ -15,10 +15,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	qcow2reader "github.com/lima-vm/go-qcow2reader"
 	"github.com/lima-vm/go-qcow2reader/convert"
 	"github.com/lima-vm/go-qcow2reader/image/qcow2"
+	"github.com/m0tay/mach/internal/logx"
 )
 
 type cloudImage struct {
@@ -59,6 +61,7 @@ func ensurePreparedImage(ctx context.Context, root, distro string) (string, erro
 	}
 	target := filepath.Join(cache, image.Filename)
 	if err := validateRawImage(target); err == nil {
+		logx.From(ctx).Info("image resolve", "file", target, "cache", "hit")
 		return target, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("cached image is invalid: %w", err)
@@ -66,10 +69,15 @@ func ensurePreparedImage(ctx context.Context, root, distro string) (string, erro
 	if err := downloadCloudImage(ctx, target, image); err != nil {
 		return "", err
 	}
+	logx.From(ctx).Info("image resolve", "file", target, "cache", "miss")
 	return target, nil
 }
 
-func downloadCloudImage(ctx context.Context, target string, image cloudImage) error {
+func downloadCloudImage(ctx context.Context, target string, image cloudImage) (resultErr error) {
+	started := time.Now()
+	defer func() {
+		logx.From(ctx).Info("download", "url", image.URL, "bytes", fileSize(target), "duration_ms", time.Since(started).Seconds()*1000, "checksum", resultErr == nil)
+	}()
 	temporary, err := os.CreateTemp(filepath.Dir(target), ".image-*.raw")
 	if err != nil {
 		return err
@@ -106,6 +114,14 @@ func downloadCloudImage(ctx context.Context, target string, image cloudImage) er
 		return err
 	}
 	return nil
+}
+
+func fileSize(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
 }
 
 func downloadImageSource(ctx context.Context, target string, image cloudImage) (*os.File, error) {

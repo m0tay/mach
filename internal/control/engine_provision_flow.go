@@ -10,6 +10,7 @@ import (
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
+	"github.com/m0tay/mach/internal/logx"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -19,8 +20,11 @@ const engineSystemMachine = "mach-system"
 const engineProvisionStderrLimit = 8 << 10
 
 func (s *server) provisionEngine(ctx context.Context) (resultErr error) {
+	started := time.Now()
+	logx.From(ctx).Info("engine provisioning started", "engine", "docker")
 	s.events.publish("engine.provisioning", "docker", "", timestamppb.Now())
 	defer func() {
+		logx.From(ctx).Info("engine provisioning finished", "engine", "docker", "duration_ms", time.Since(started).Seconds()*1000, "error", resultErr)
 		if resultErr != nil {
 			s.events.publish("engine.provision_failed", "docker", resultErr.Error(), timestamppb.Now())
 			return

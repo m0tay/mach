@@ -49,8 +49,8 @@ func (s *server) SetConfig(ctx context.Context, req *api.SetConfigRequest) (*api
 		}
 		return &api.SetConfigResponse{Entry: &api.ConfigEntry{Key: key, Value: fmt.Sprint(value)}}, nil
 	}
-	s.metadataMu.Lock()
-	defer s.metadataMu.Unlock()
+	unlock := s.lockMetadata(ctx, "set config")
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}

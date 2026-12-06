@@ -1,9 +1,11 @@
 package control
 
 import (
+	"context"
 	"sync"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"github.com/m0tay/mach/internal/logx"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -22,6 +24,7 @@ type eventHistory struct {
 }
 
 func (h *eventHistory) publish(kind, resource, message string, at *timestamppb.Timestamp) {
+	logx.From(context.Background()).Info("event", "kind", kind, "resource", resource, "message", message, "occurred_at", at)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.latest++

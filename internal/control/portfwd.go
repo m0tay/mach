@@ -11,6 +11,7 @@ import (
 	"time"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"github.com/m0tay/mach/internal/logx"
 	"github.com/m0tay/mach/internal/portfwd"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -87,11 +88,13 @@ func (s *server) startManagedPortForwarding(machineID string) {
 		s.events.publish("proxy.unavailable", address, err.Error(), timestamppb.Now())
 	} else {
 		pf.proxy = proxy
-		go func() { _ = proxy.Serve(ctx) }()
+		go func() { defer logx.Recover("port forwarding proxy"); _ = proxy.Serve(ctx) }()
+		logx.From(ctx).Info("port forwarding listener started", "address", proxy.Addr().String())
 		s.events.publish("proxy.started", proxy.Addr().String(), "", timestamppb.Now())
 	}
 	s.portForwarding = pf
 	go func() {
+		defer logx.Recover("port forwarding supervisor")
 		defer close(pf.done)
 		pollPortForwarding(ctx, pf, socket)
 	}()
@@ -170,4 +173,5 @@ func (s *server) stopManagedPortForwarding() {
 	pf.forwarder.Close()
 	_ = pf.conn.Close()
 	s.events.publish("portforward.stopped", "docker", "", timestamppb.Now())
+	logx.From(context.Background()).Info("port forwarding listener stopped")
 }

@@ -18,6 +18,7 @@ import (
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
+	"github.com/m0tay/mach/internal/logx"
 	"github.com/m0tay/mach/internal/sshclient"
 	"github.com/m0tay/mach/internal/worker"
 	"google.golang.org/grpc"
@@ -53,7 +54,9 @@ type workerRegistry struct {
 	closing       bool
 }
 
-func (s *server) StartMachine(ctx context.Context, req *api.StartMachineRequest) (*api.StartMachineResponse, error) {
+func (s *server) StartMachine(ctx context.Context, req *api.StartMachineRequest) (response *api.StartMachineResponse, resultErr error) {
+	started, finish := lifecycleBegin(ctx, "start", "name", req.GetName())
+	defer func() { finish(resultErr) }()
 	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: req.GetName()})
 	if err != nil {
 		return nil, err
@@ -62,6 +65,7 @@ func (s *server) StartMachine(ctx context.Context, req *api.StartMachineRequest)
 	if err != nil {
 		return nil, err
 	}
+	lifecycleStep(ctx, "start", "worker start", started, "machine", result.GetMachine().GetName())
 	return &api.StartMachineResponse{Operation: &api.Operation{
 		Resource: result.GetMachine().GetName(), State: s.workers.state(result.GetMachine().GetId()),
 	}}, nil
@@ -274,6 +278,7 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 	cmd.Args[0] = "machd"
 	cmd.Env = environmentWith("MACH_HOME", s.root)
 	cmd.Stdout, cmd.Stderr = log, log
+	logx.From(ctx).Info("worker spawning", "machine", machine.GetName(), "command", workerCommand, "log_path", log.Name())
 	closeWatchdog, err := attachParentWatchdog(cmd)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
@@ -321,6 +326,8 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 	s.events.publish("worker.started", machine.GetName(), worker.logPath, timestamppb.Now())
 	registry.mu.Unlock()
 	go func() {
+		defer logx.Recover("worker supervisor")
+		started := time.Now()
 		err := cmd.Wait()
 		_ = closeWatchdog()
 		registry.mu.Lock()
@@ -342,6 +349,7 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 			kind = "worker.stopped"
 		}
 		s.events.publish(kind, machine.GetName(), message, timestamppb.Now())
+		logx.From(ctx).Info("worker exited", "machine", machine.GetName(), "exit_code", worker.exitCode, "duration_ms", time.Since(started).Seconds()*1000, "unexpected", !worker.stopping && err != nil)
 		registry.mu.Unlock()
 		worker.releaseBootSlot()
 	}()
@@ -441,7 +449,9 @@ func (s *server) failLegacyBootstrap(worker *managedWorker, machine *api.Machine
 	s.events.publish("worker.bootstrap_failed", machine.GetName(), message, timestamppb.Now())
 }
 
-func (s *server) StopMachine(ctx context.Context, req *api.StopMachineRequest) (*api.StopMachineResponse, error) {
+func (s *server) StopMachine(ctx context.Context, req *api.StopMachineRequest) (response *api.StopMachineResponse, resultErr error) {
+	started, finish := lifecycleBegin(ctx, "stop", "name", req.GetName(), "force", req.GetForce())
+	defer func() { finish(resultErr) }()
 	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: req.GetName()})
 	if err != nil {
 		return nil, err
@@ -460,6 +470,7 @@ func (s *server) StopMachine(ctx context.Context, req *api.StopMachineRequest) (
 	}
 	err = worker.stop(req.GetForce())
 	registry.mu.Unlock()
+	lifecycleStep(ctx, "stop", "signal worker", started, "machine", result.GetMachine().GetName())
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}

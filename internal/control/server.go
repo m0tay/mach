@@ -14,6 +14,7 @@ import (
 	"github.com/m0tay/mach/internal/fdpass"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
+	"github.com/m0tay/mach/internal/logx"
 	"github.com/m0tay/mach/internal/version"
 	"github.com/m0tay/mach/internal/worker"
 	"google.golang.org/grpc"
@@ -53,17 +54,35 @@ type server struct {
 	fds            *fdpass.Registry
 }
 
-func Serve(ctx context.Context, root string) error {
-	return serve(ctx, root, false)
+func Serve(ctx context.Context, root string) (err error) {
+	_, closeLog := logx.Setup(root, logx.ControllerFile, "machd", version.Version)
+	defer closeLog()
+	defer logx.Recover("control.Serve")
+	logx.From(ctx).Info("controller starting", "root", root, "socket", SocketPath(root), "launchd", runtime.GOOS == "darwin")
+	err = serve(ctx, root, false)
+	logx.From(ctx).Info("controller stopped", "reason", errorString(err))
+	return err
 }
 
-func ServeFixtureWorkers(ctx context.Context, root string) error {
-	return serve(ctx, root, true)
+func ServeFixtureWorkers(ctx context.Context, root string) (err error) {
+	_, closeLog := logx.Setup(root, logx.ControllerFile, "machd", version.Version)
+	defer closeLog()
+	defer logx.Recover("control.ServeFixtureWorkers")
+	err = serve(ctx, root, true)
+	return err
+}
+
+func errorString(err error) string {
+	if err == nil {
+		return "clean shutdown"
+	}
+	return err.Error()
 }
 
 func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	path := SocketPath(root)
 	listener, err := activatedListener(path)
+	activated := listener != nil
 	if err == nil && listener == nil {
 		listener, err = listenLocal(path)
 	}
@@ -81,7 +100,8 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	_, configErr := legacy.Load(root)
 
 	rpc := grpc.NewServer(grpc.MaxRecvMsgSize(maxMessageSize), grpc.MaxSendMsgSize(maxMessageSize),
-		grpc.UnaryInterceptor(requireDeadline),
+		grpc.ChainUnaryInterceptor(requireDeadline, logx.UnaryServerInterceptor()),
+		grpc.ChainStreamInterceptor(logx.StreamServerInterceptor()),
 		grpc.InitialWindowSize(streamWindow), grpc.InitialConnWindowSize(2*streamWindow))
 	bootLimit := defaultBootConcurrency
 	if state, err := legacy.Load(root); err == nil {
@@ -124,6 +144,7 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 		s.ephemeralDone.Wait()
 	}()
 	s.events.publish("controller.started", "machd", "", s.startedAt)
+	logx.From(ctx).Info("controller listening", "socket", path, "launchd", activated)
 	api.RegisterSystemServiceServer(rpc, s)
 	api.RegisterMachineServiceServer(rpc, s)
 	api.RegisterEngineServiceServer(rpc, s)
@@ -249,8 +270,8 @@ func (s *server) GetMachine(_ context.Context, req *api.GetMachineRequest) (*api
 }
 
 func (s *server) Migrate(ctx context.Context, req *api.MigrateRequest) (*api.MigrateResponse, error) {
-	s.metadataMu.Lock()
-	defer s.metadataMu.Unlock()
+	unlock := s.lockMetadata(ctx, "migrate")
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}

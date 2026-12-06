@@ -46,8 +46,8 @@ type dockerImportProvenance struct {
 // ImportDocker imports stopped legacy Docker infrastructure through a
 // copy-only boundary. The source directory and disk are never modified.
 func (s *server) ImportDocker(ctx context.Context, req *api.ImportDockerRequest) (*api.ImportDockerResponse, error) {
-	s.metadataMu.Lock()
-	defer s.metadataMu.Unlock()
+	unlock := s.lockMetadata(ctx, "docker import")
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}

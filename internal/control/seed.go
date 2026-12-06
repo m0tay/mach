@@ -15,6 +15,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/m0tay/mach/internal/logx"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -310,6 +313,7 @@ ethernets:
 }
 
 func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkMAC string) error {
+	started := time.Now()
 	if err := writeAgentSeed(ctx, directory, id, name, agent, shareUsers, agentNetworkConfig(networkMAC)); err != nil {
 		return err
 	}
@@ -321,7 +325,9 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 	if err := os.WriteFile(filepath.Join(directory, seedStampFile), []byte(seedStamp(agent)), 0o600); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(id), 0o600)
+	err := os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(id), 0o600)
+	logx.From(ctx).Info("seed build", "directory", directory, "duration_ms", time.Since(started).Seconds()*1000, "error", err)
+	return err
 }
 
 // seedStamp identifies the seed format and bundled agent a seed was built from.

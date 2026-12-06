@@ -5,11 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
@@ -17,7 +20,37 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+type captureLogHandler struct {
+	mu      sync.Mutex
+	records []slog.Record
+}
+
+func hasLogMessage(h *captureLogHandler, message string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, record := range h.records {
+		if record.Message == message {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *captureLogHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *captureLogHandler) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.records = append(h.records, r.Clone())
+	return nil
+}
+func (h *captureLogHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *captureLogHandler) WithGroup(string) slog.Handler      { return h }
+
 func TestControllerOwnsMachineMetadataLifecycle(t *testing.T) {
+	handler := &captureLogHandler{}
+	previous := slog.Default()
+	slog.SetDefault(slog.New(handler))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 	root := t.TempDir()
 	source := filepath.Join(root, "prepared.raw")
 	payload := make([]byte, 1024)
@@ -31,6 +64,43 @@ func TestControllerOwnsMachineMetadataLifecycle(t *testing.T) {
 	})
 	if err != nil || created.GetOperation().GetState() != "stopped" {
 		t.Fatalf("create machine: %+v, %v", created, err)
+	}
+	handler.mu.Lock()
+	seenBegin, seenStep, seenDone := false, false, false
+	for _, record := range handler.records {
+		switch record.Message {
+		case "create begin":
+			seenBegin = true
+		case "create step":
+			seenStep = true
+		case "create done":
+			seenDone = true
+			var duration slog.Value
+			record.Attrs(func(attr slog.Attr) bool {
+				if attr.Key == "duration_ms" {
+					duration = attr.Value
+				}
+				return true
+			})
+			if duration.Kind() != slog.KindFloat64 {
+				t.Error("create done lacks duration_ms")
+			}
+		}
+	}
+	if !seenBegin || !seenStep || !seenDone {
+		t.Fatalf("create lifecycle logs: begin=%v step=%v done=%v", seenBegin, seenStep, seenDone)
+	}
+	handler.mu.Unlock()
+
+	oldDebug, oldWarn, oldHeld := metadataLockDebugAfter, metadataLockWarnAfter, metadataHeldWarnAfter
+	metadataLockDebugAfter, metadataLockWarnAfter, metadataHeldWarnAfter = 0, 0, time.Hour
+	t.Cleanup(func() {
+		metadataLockDebugAfter, metadataLockWarnAfter, metadataHeldWarnAfter = oldDebug, oldWarn, oldHeld
+	})
+	unlock := s.lockMetadata(t.Context(), "test-lock")
+	unlock()
+	if !hasLogMessage(handler, "metadata lock wait") {
+		t.Error("metadata lock wait warning not logged")
 	}
 	state, err := legacy.Load(root)
 	if err != nil || len(state.Machines) != 1 || state.Machines[0].Config.Name != "fixture-one" || state.Machines[0].Config.Distro != "debian" || state.Config.DefaultMachine != "fixture-one" {

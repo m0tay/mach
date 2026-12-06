@@ -26,6 +26,8 @@ func TestLaunchAgentPlist(t *testing.T) {
 		"<key>Program</key><string>/Users/test/Mach &amp; tools/.mach-real</string>",
 		"<key>ProgramArguments</key><array><string>machd</string></array>",
 		"<key>MACH_HOME</key><string>/Users/test/scratch &amp; state</string>",
+		"<key>StandardErrorPath</key><string>/Users/test/scratch &amp; state/logs/machd.stderr.log</string>",
+		"<key>StandardOutPath</key><string>/Users/test/scratch &amp; state/logs/machd.stderr.log</string>",
 		"<key>SockPathName</key><string>/Users/test/scratch &amp; state/run/machd.sock</string>",
 		"<key>SockPathMode</key><integer>384</integer>",
 	} {

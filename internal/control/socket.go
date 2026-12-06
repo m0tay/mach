@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/m0tay/mach/internal/logx"
 	"golang.org/x/sys/unix"
 
 	"google.golang.org/grpc"
@@ -81,6 +82,8 @@ func Connect(root string) (*grpc.ClientConn, error) {
 func connectSocket(path string) (*grpc.ClientConn, error) {
 	return grpc.NewClient("passthrough:///mach-local",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithUnaryInterceptor(logx.UnaryClientInterceptor()),
+		grpc.WithStreamInterceptor(logx.StreamClientInterceptor()),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			dialer := net.Dialer{}
 			conn, err := dialer.DialContext(ctx, "unix", path)

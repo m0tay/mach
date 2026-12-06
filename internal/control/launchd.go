@@ -28,6 +28,10 @@ var (
 )
 
 func launchAgentPlist(executable, root string) ([]byte, error) {
+	logPath, err := filepath.Abs(filepath.Join(root, "logs", "machd.stderr.log"))
+	if err != nil {
+		return nil, err
+	}
 	var data bytes.Buffer
 	data.WriteString(xml.Header)
 	data.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -39,6 +43,10 @@ func launchAgentPlist(executable, root string) ([]byte, error) {
 <key>ProgramArguments</key><array><string>machd</string></array>
 <key>EnvironmentVariables</key><dict><key>MACH_HOME</key><string>`},
 		{root, `</string></dict>
+<key>StandardErrorPath</key><string>`},
+		{logPath, `</string>
+<key>StandardOutPath</key><string>`},
+		{logPath, `</string>
 <key>Sockets</key><dict><key>Control</key><dict>
 <key>SockPathName</key><string>`},
 		{SocketPath(root), `</string>
@@ -195,6 +203,9 @@ func changeLaunchAgent(ctx context.Context, root, action string, spec launchAgen
 				if err := prepareSocketDirectory(SocketPath(root)); err != nil {
 					return err
 				}
+				if err := os.MkdirAll(filepath.Join(root, "logs"), 0o700); err != nil {
+					return err
+				}
 			}
 			if err := os.MkdirAll(filepath.Dir(plistPath), 0o700); err != nil {
 				return err
@@ -215,6 +226,9 @@ func changeLaunchAgent(ctx context.Context, root, action string, spec launchAgen
 		if !upgrade {
 			if spec.label == launchdLabel {
 				if err := prepareSocketDirectory(SocketPath(root)); err != nil {
+					return err
+				}
+				if err := os.MkdirAll(filepath.Join(root, "logs"), 0o700); err != nil {
 					return err
 				}
 			}

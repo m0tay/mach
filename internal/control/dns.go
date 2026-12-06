@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/m0tay/mach/internal/legacy"
+	"github.com/m0tay/mach/internal/logx"
 	"github.com/m0tay/mach/internal/machdns"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -33,12 +34,12 @@ func (s *server) setDNSPolicy(ctx context.Context, enabled bool) error {
 	s.dnsMu.Lock()
 	defer s.dnsMu.Unlock()
 
-	s.metadataMu.Lock()
+	unlockMetadata := s.lockMetadata(ctx, "dns policy")
 	state, err := legacy.Load(s.root)
 	if err == nil {
 		err = patchConfig(s.root, "dns.enabled", enabled)
 	}
-	s.metadataMu.Unlock()
+	unlockMetadata()
 	if err != nil {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
@@ -51,9 +52,9 @@ func (s *server) setDNSPolicy(ctx context.Context, enabled bool) error {
 		return nil
 	}
 	// Keep persisted policy aligned with the listener when reconciliation fails.
-	s.metadataMu.Lock()
+	unlockMetadata = s.lockMetadata(ctx, "dns policy rollback")
 	rollbackErr := patchConfig(s.root, "dns.enabled", state.Config.DNSEnabled)
-	s.metadataMu.Unlock()
+	unlockMetadata()
 	if rollbackErr != nil {
 		return status.Errorf(codes.Internal, "%v; roll back DNS policy: %v", err, rollbackErr)
 	}
@@ -75,7 +76,8 @@ func (s *server) startDNSLocked() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	managed := &managedDNS{server: listener, cancel: cancel, done: make(chan error, 1)}
 	s.dns = managed
-	go func() { managed.done <- listener.Serve(ctx) }()
+	go func() { defer logx.Recover("dns"); managed.done <- listener.Serve(ctx) }()
+	logx.From(context.Background()).Info("dns listener started", "address", listener.Addr().String())
 	s.events.publish("dns.started", "mach.local", listener.Addr().String(), timestamppb.Now())
 	return nil
 }
@@ -96,6 +98,7 @@ func (s *server) stopDNSLocked(ctx context.Context) error {
 	case <-ctx.Done():
 	}
 	s.events.publish("dns.stopped", "mach.local", "", timestamppb.Now())
+	logx.From(ctx).Info("dns listener stopped")
 	return nil
 }
 

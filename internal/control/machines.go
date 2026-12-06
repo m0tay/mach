@@ -38,9 +38,11 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 
 // createManagedMachine creates a managed cloud VM. Protected names are only
 // accepted for controller-owned infrastructure provisioning.
-func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachineRequest, allowProtected bool) (*api.CreateMachineResponse, error) {
-	s.metadataMu.Lock()
-	defer s.metadataMu.Unlock()
+func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachineRequest, allowProtected bool) (response *api.CreateMachineResponse, resultErr error) {
+	_, finish := lifecycleBegin(ctx, "create", "name", req.GetName(), "distro", req.GetDistro(), "cpus", req.GetCpus(), "memory", req.GetMemoryMib(), "disk", req.GetDiskGib(), "image", req.GetImage(), "isolated", req.GetIsolated())
+	defer func() { finish(resultErr) }()
+	unlock := s.lockMetadata(ctx, "create")
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
@@ -117,10 +119,12 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 		}
 	}
 	if source == "" {
+		stepStarted := time.Now()
 		source, err = ensurePreparedImage(ctx, s.root, req.GetDistro())
 		if err != nil {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
+		lifecycleStep(ctx, "create", "image resolve", stepStarted, "file", source, "cache", true)
 	}
 	source, err = filepath.Abs(source)
 	if err != nil {
@@ -162,6 +166,7 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 		}
 	}()
 	if agent != nil {
+		stepStarted := time.Now()
 		mac := ""
 		if subnet := req.GetVmnetSubnet(); subnet != "" {
 			mac, err = worker.GuestNetworkMAC(subnet, req.GetVmnetGuestIp(), id)
@@ -187,8 +192,10 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 		if err := createAgentSeed(ctx, directory, id, name, agent, !req.GetIsolated(), mac); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
+		lifecycleStep(ctx, "create", "seed build", stepStarted, "directory", directory)
 	}
 	disk := filepath.Join(directory, "disk.raw")
+	stepStarted := time.Now()
 	if err := cloneOrCopy(source, disk); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -197,6 +204,7 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 	}
+	lifecycleStep(ctx, "create", "disk copy or clone", stepStarted, "source", source, "destination", disk, "size", diskGiB)
 	machine := legacy.Machine{
 		ID: id, Directory: directory, CreatedAt: time.Now().UTC(), State: legacy.RecordedState{Name: "stopped"},
 		Config: legacy.MachineConfig{Name: name, Distro: strings.ToLower(req.GetDistro()), Architecture: "aarch64", CPUs: cpus,
@@ -209,10 +217,13 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	if err := writeAtomic(filepath.Join(directory, "machine.yaml"), data, 0o600); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	lifecycleStep(ctx, "create", "metadata write", time.Now())
 	if state.Config.DefaultMachine == "" && !machine.IsSystem() {
+		stepStarted := time.Now()
 		if err := patchConfigDefault(s.root, name); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
+		lifecycleStep(ctx, "create", "default-machine change", stepStarted, "name", name)
 	}
 	committed = true
 	return &api.CreateMachineResponse{Operation: &api.Operation{Resource: name, State: "stopped"}}, nil
@@ -228,9 +239,11 @@ func machineResources(req *api.CreateMachineRequest, config legacy.Config) (uint
 	return cpus, memory, disk
 }
 
-func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest) (*api.CloneMachineResponse, error) {
-	s.metadataMu.Lock()
-	defer s.metadataMu.Unlock()
+func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest) (response *api.CloneMachineResponse, resultErr error) {
+	started, finish := lifecycleBegin(ctx, "clone", "source", req.GetSource(), "name", req.GetName())
+	defer func() { finish(resultErr) }()
+	unlock := s.lockMetadata(ctx, "clone")
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
@@ -343,6 +356,7 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 	if err := cloneOrCopy(sourceDisk, filepath.Join(staging, "disk.raw")); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	lifecycleStep(ctx, "clone", "disk clone", started, "source", sourceDisk, "destination", filepath.Join(staging, "disk.raw"))
 	networkMAC := ""
 	if !source.Config.Isolated {
 		networkMAC, err = worker.GuestNATMAC(id)
@@ -387,9 +401,11 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 
 // RenameMachine changes a stopped machine's name while keeping its ID. The
 // descriptor and directory are updated together and rolled back on failure.
-func (s *server) RenameMachine(ctx context.Context, req *api.RenameMachineRequest) (*api.RenameMachineResponse, error) {
-	s.metadataMu.Lock()
-	defer s.metadataMu.Unlock()
+func (s *server) RenameMachine(ctx context.Context, req *api.RenameMachineRequest) (response *api.RenameMachineResponse, resultErr error) {
+	_, finish := lifecycleBegin(ctx, "rename", "name", req.GetName(), "new_name", req.GetNewName())
+	defer func() { finish(resultErr) }()
+	unlock := s.lockMetadata(ctx, "rename")
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
@@ -473,6 +489,7 @@ func (s *server) RenameMachine(ctx context.Context, req *api.RenameMachineReques
 	if err := writeAtomic(descriptor, data, 0o600); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	lifecycleStep(ctx, "rename", "metadata write", time.Now(), "path", descriptor)
 	if err := os.Rename(directory, target); err != nil {
 		restore()
 		return nil, status.Error(codes.Internal, err.Error())
@@ -488,9 +505,11 @@ func (s *server) RenameMachine(ctx context.Context, req *api.RenameMachineReques
 	return &api.RenameMachineResponse{Operation: &api.Operation{Resource: name, State: "stopped"}}, nil
 }
 
-func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineRequest) (*api.DeleteMachineResponse, error) {
-	s.metadataMu.Lock()
-	defer s.metadataMu.Unlock()
+func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineRequest) (response *api.DeleteMachineResponse, resultErr error) {
+	_, finish := lifecycleBegin(ctx, "delete", "name", req.GetName())
+	defer func() { finish(resultErr) }()
+	unlock := s.lockMetadata(ctx, "delete")
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
@@ -540,6 +559,7 @@ func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineReques
 	if err := os.RemoveAll(directory); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	lifecycleStep(ctx, "delete", "machine directory removal", time.Now(), "directory", directory)
 	if state.Config.DefaultMachine == target.Config.Name {
 		if err := patchConfigDefault(s.root, ""); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
@@ -549,8 +569,8 @@ func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineReques
 }
 
 func (s *server) SetDefaultMachine(ctx context.Context, req *api.SetDefaultMachineRequest) (*api.SetDefaultMachineResponse, error) {
-	s.metadataMu.Lock()
-	defer s.metadataMu.Unlock()
+	unlock := s.lockMetadata(ctx, "set default")
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
