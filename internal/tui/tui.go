@@ -390,10 +390,24 @@ func (m *Model) syncVM() {
 		m.filter = m.views[m.current].table.filter
 	}
 }
+
+// viewDescriptions labels the ":" completion popup.
+var viewDescriptions = map[string]string{
+	"vm": "Linux VMs", "containers": "Docker containers", "images": "Docker images",
+	"pods": "K3s pods", "deployments": "K3s deployments", "services": "K3s services",
+	"nodes": "K3s nodes", "network": "NAT addresses and published ports",
+	"dns": "DNS listener and resolver", "config": "controller settings",
+	"system": "controller and engine status",
+}
+
 func (m Model) viewNames() []ViewName {
 	out := make([]ViewName, len(m.resources))
 	for i, r := range m.resources {
-		out[i] = ViewName{Name: r.Name(), Aliases: r.Aliases(), Desc: r.Name() + " resources"}
+		desc := viewDescriptions[r.Name()]
+		if desc == "" {
+			desc = r.Name()
+		}
+		out[i] = ViewName{Name: r.Name(), Aliases: r.Aliases(), Desc: desc}
 	}
 	return out
 }
@@ -489,7 +503,12 @@ func (m Model) view() string {
 }
 func (m Model) hints() string {
 	parts := []string{m.cyan("j/k") + " move"}
+	shown := map[string]bool{}
 	for _, a := range m.resources[m.current].Actions() {
+		if shown[a.Label] { // one hint per action; alternate keys stay bound
+			continue
+		}
+		shown[a.Label] = true
 		parts = append(parts, m.cyan(a.Key)+" "+a.Label)
 	}
 	parts = append(parts, m.cyan("d")+" describe", m.cyan(":")+" view", m.cyan("?")+" help")
