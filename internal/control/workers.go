@@ -20,6 +20,7 @@ import (
 	"github.com/m0tay/mach/internal/legacy"
 	"github.com/m0tay/mach/internal/sshclient"
 	"github.com/m0tay/mach/internal/worker"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -40,6 +41,7 @@ type managedWorker struct {
 	stopping             bool
 	ready                bool
 	ipAddress            string
+	guestConn            *grpc.ClientConn // verified, shared guest connection; guarded by workerRegistry.mu
 }
 
 const agentStartupTimeoutExitCode = worker.AgentStartupTimeoutExitCode
@@ -327,6 +329,10 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 			worker.agentStartupTimedOut = worker.exitCode == agentStartupTimeoutExitCode
 		}
 		delete(registry.byID, id)
+		if worker.guestConn != nil {
+			_ = worker.guestConn.Close()
+			worker.guestConn = nil
+		}
 		close(worker.done)
 		kind, message := "worker.exited", ""
 		if err != nil {

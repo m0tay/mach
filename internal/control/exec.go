@@ -11,6 +11,7 @@ import (
 	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -37,15 +38,23 @@ func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecR
 			resultErr = status.Error(codes.Internal, cleanupErr.Error())
 		}
 	}()
-	commands, err := client.Exec(ctx)
-	if err != nil {
-		return err
-	}
 	initial := &guest.ExecStart{
 		User: start.GetUser(), WorkingDirectory: start.GetWorkingDirectory(), WorkingDirectoryOptional: start.GetWorkingDirectoryOptional(), Arguments: start.GetArguments(),
 		Environment: start.GetEnvironment(), Terminal: start.GetTerminal(), Rows: start.GetRows(), Columns: start.GetColumns(),
 	}
-	if err := commands.Send(&guest.ExecRequest{Payload: &guest.ExecRequest_Start{Start: initial}}); err != nil && !errors.Is(err, io.EOF) {
+	commands, err := openGuestExec(ctx, client, initial)
+	if status.Code(err) == codes.Unavailable && start.GetEphemeralDistro() == "" {
+		// A cached guest connection can die between its state check and use.
+		// Nothing has run yet, so reconnect, re-verify, and try once more.
+		s.dropGuestConn(ctx, start.GetMachine())
+		_ = cleanup()
+		client, cleanup, err = s.execClient(ctx, start)
+		if err != nil {
+			return err
+		}
+		commands, err = openGuestExec(ctx, client, initial)
+	}
+	if err != nil {
 		return err
 	}
 	inputResult := make(chan error, 1)
@@ -88,6 +97,22 @@ func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecR
 	}
 }
 
+// openGuestExec starts the command. A dead connection can accept the stream
+// and the start message, so a send failure reports the stream's real status.
+func openGuestExec(ctx context.Context, client guest.GuestServiceClient, initial *guest.ExecStart) (grpc.BidiStreamingClient[guest.ExecRequest, guest.ExecResponse], error) {
+	commands, err := client.Exec(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := commands.Send(&guest.ExecRequest{Payload: &guest.ExecRequest_Start{Start: initial}}); err != nil {
+		if errors.Is(err, io.EOF) {
+			_, err = commands.Recv()
+		}
+		return nil, err
+	}
+	return commands, nil
+}
+
 func (s *server) execClient(ctx context.Context, start *api.ExecStart) (guest.GuestServiceClient, func() error, error) {
 	if start.GetEphemeralDistro() != "" {
 		if start.GetMachine() != "" || len(start.GetArguments()) == 0 {
@@ -112,6 +137,9 @@ func (s *server) machineGuestClientMode(ctx context.Context, name string, start 
 		return nil, nil, err
 	}
 	id := result.GetMachine().GetId()
+	if cached, ok := s.cachedGuestClient(id); ok {
+		return cached, func() error { return nil }, nil
+	}
 	connection, err := connectSocket(GuestSocketPath(s.root, id))
 	if err != nil {
 		return nil, nil, status.Error(codes.Unavailable, err.Error())
@@ -150,7 +178,65 @@ func (s *server) machineGuestClientMode(ctx context.Context, name string, start 
 		cleanup()
 		return nil, nil, err
 	}
+	if shared, ok := s.cacheGuestConn(id, connection); ok {
+		if shared != connection {
+			cleanup()
+		}
+		return guest.NewGuestServiceClient(shared), func() error { return nil }, nil
+	}
 	return client, cleanup, nil
+}
+
+// cachedGuestClient returns the verified connection to id's current ready
+// worker. The connection was identity-checked when it was cached, is tied to
+// that worker generation, and is only reused while it is still connected, so
+// a replaced or exited worker always falls back to a fresh probe.
+func (s *server) cachedGuestClient(id string) (guest.GuestServiceClient, bool) {
+	r := &s.workers
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	w := r.byID[id]
+	if w == nil || !w.ready || w.stopping || w.guestConn == nil || w.guestConn.GetState() != connectivity.Ready {
+		return nil, false
+	}
+	return guest.NewGuestServiceClient(w.guestConn), true
+}
+
+// cacheGuestConn records a connection whose guest identity was just verified
+// for id's current ready worker. It returns the connection to use, which is an
+// already cached one when a concurrent caller won the race.
+func (s *server) cacheGuestConn(id string, conn *grpc.ClientConn) (*grpc.ClientConn, bool) {
+	r := &s.workers
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	w := r.byID[id]
+	if w == nil || !w.ready || w.stopping {
+		return nil, false
+	}
+	if w.guestConn != nil && w.guestConn.GetState() == connectivity.Ready {
+		return w.guestConn, true
+	}
+	if w.guestConn != nil {
+		_ = w.guestConn.Close()
+	}
+	w.guestConn = conn
+	return conn, true
+}
+
+// dropGuestConn forgets a cached connection that failed, so the next caller
+// reconnects and re-verifies the guest.
+func (s *server) dropGuestConn(ctx context.Context, name string) {
+	result, err := s.GetMachine(ctx, &api.GetMachineRequest{Name: name})
+	if err != nil {
+		return
+	}
+	r := &s.workers
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if w := r.byID[result.GetMachine().GetId()]; w != nil && w.guestConn != nil {
+		_ = w.guestConn.Close()
+		w.guestConn = nil
+	}
 }
 
 func relayExecInput(source grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse], target grpc.BidiStreamingClient[guest.ExecRequest, guest.ExecResponse]) error {
