@@ -3,7 +3,10 @@ package control
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"debug/elf"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,7 +26,13 @@ const (
 	cloneCapability     = "seed-identity-v1\n"
 	hostShareMarker     = "mach-share-users"
 	managedNetworkFile  = "mach-vmnet"
+	seedStampFile       = "mach-seed-stamp"
 )
+
+// seedFormat changes whenever an existing VM's seed must be rebuilt: the
+// guest re-reads user-data on every boot. Format 2 moved the agent out of
+// user-data into its own seed file.
+const seedFormat = "seed-v2"
 
 const hostUsersMount = `[Unit]
 Description=Mach host Users directory
@@ -301,6 +310,28 @@ ethernets:
 }
 
 func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkMAC string) error {
+	if err := writeAgentSeed(ctx, directory, id, name, agent, shareUsers, agentNetworkConfig(networkMAC)); err != nil {
+		return err
+	}
+	if shareUsers {
+		if err := os.WriteFile(filepath.Join(directory, hostShareMarker), nil, 0o600); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(directory, seedStampFile), []byte(seedStamp(agent)), 0o600); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(id), 0o600)
+}
+
+// seedStamp identifies the seed format and bundled agent a seed was built from.
+func seedStamp(agent []byte) string {
+	sum := sha256.Sum256(agent)
+	return seedFormat + " " + hex.EncodeToString(sum[:]) + "\n"
+}
+
+// writeAgentSeed builds directory/cidata.iso.
+func writeAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkConfig string) error {
 	source, err := os.MkdirTemp(directory, ".cidata-")
 	if err != nil {
 		return err
@@ -318,20 +349,21 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(source, "meta-data"), metadata, 0o600); err != nil {
-		return err
+	files := []struct {
+		name string
+		data []byte
+		mode os.FileMode
+	}{
+		{"meta-data", metadata, 0o600},
+		{"mach-instance-id", []byte(id + "\n"), 0o600},
+		{"user-data", userData, 0o600},
+		{seedAgentFile, agent, 0o755},
+		{"network-config", []byte(networkConfig), 0o600},
 	}
-	if err := os.WriteFile(filepath.Join(source, "mach-instance-id"), []byte(id+"\n"), 0o600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(source, "user-data"), userData, 0o600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(source, seedAgentFile), agent, 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(source, "network-config"), []byte(agentNetworkConfig(networkMAC)), 0o600); err != nil {
-		return err
+	for _, file := range files {
+		if err := os.WriteFile(filepath.Join(source, file.name), file.data, file.mode); err != nil {
+			return err
+		}
 	}
 	seed := filepath.Join(directory, "cidata.iso")
 	command := exec.CommandContext(ctx, "/usr/bin/hdiutil", "makehybrid", "-iso", "-joliet", "-default-volume-name", "cidata", "-o", seed, source)
@@ -341,10 +373,58 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 	if err := validateRawImage(seed); err != nil {
 		return fmt.Errorf("validate cloud-init seed: %w", err)
 	}
-	if shareUsers {
-		if err := os.WriteFile(filepath.Join(directory, hostShareMarker), nil, 0o600); err != nil {
-			return err
-		}
+	return nil
+}
+
+// refreshAgentSeed rebuilds a managed VM's stopped seed when it predates the
+// current seed format or bundled agent, so existing VMs get boot fixes and
+// agent updates. The guest applies network-config only on its first boot, so
+// the seed's own network-config is kept verbatim. It reports whether the seed
+// was rebuilt; the caller must hold the VM's disk lease.
+func refreshAgentSeed(ctx context.Context, directory, id, name string, agent []byte) (bool, error) {
+	want := seedStamp(agent)
+	if stamp, _, err := readRegular(filepath.Join(directory, seedStampFile)); err == nil && string(stamp) == want {
+		return false, nil
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
 	}
-	return os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(id), 0o600)
+	seed := filepath.Join(directory, "cidata.iso")
+	identity, err := seedFile(ctx, seed, "mach-instance-id")
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(string(identity)) != id {
+		return false, errors.New("seed identity does not match the machine")
+	}
+	networkConfig, err := seedFile(ctx, seed, "network-config")
+	if err != nil {
+		return false, err
+	}
+	shareUsers := false
+	if info, err := os.Lstat(filepath.Join(directory, hostShareMarker)); err == nil {
+		shareUsers = info.Mode().IsRegular()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	staging, err := os.MkdirTemp(directory, ".seed-refresh-")
+	if err != nil {
+		return false, err
+	}
+	defer os.RemoveAll(staging)
+	if err := writeAgentSeed(ctx, staging, id, name, agent, shareUsers, string(networkConfig)); err != nil {
+		return false, err
+	}
+	if err := os.Rename(filepath.Join(staging, "cidata.iso"), seed); err != nil {
+		return false, err
+	}
+	return true, atomicWrite(filepath.Join(directory, seedStampFile), []byte(want), 0o600)
+}
+
+// seedFile reads one file from a cidata ISO.
+func seedFile(ctx context.Context, seed, name string) ([]byte, error) {
+	output, err := exec.CommandContext(ctx, "/usr/bin/tar", "-xOf", seed, name).Output()
+	if err != nil {
+		return nil, fmt.Errorf("read %s from cloud-init seed: %w", name, err)
+	}
+	return output, nil
 }

@@ -190,6 +190,14 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 			return nil, status.Error(codes.FailedPrecondition, "managed disk must match its machine directory and agent identity")
 		}
 		workerCommand = "worker-agent-serve-managed"
+		// Best effort: a stale seed still boots, only slower or with an older agent.
+		if agent, err := bundledGuestAgent(); err != nil {
+			s.events.publish("worker.seed_refresh_failed", machine.GetName(), err.Error(), timestamppb.Now())
+		} else if rebuilt, err := refreshAgentSeed(ctx, directory, id, machine.GetName(), agent); err != nil {
+			s.events.publish("worker.seed_refresh_failed", machine.GetName(), err.Error(), timestamppb.Now())
+		} else if rebuilt {
+			s.events.publish("worker.seed_refreshed", machine.GetName(), "", timestamppb.Now())
+		}
 	}
 	if !managed && !s.fixtureWorkers && !protectedLegacy {
 		return nil, status.Error(codes.FailedPrecondition, "disk is not Go-managed; import a copied disk explicitly")
