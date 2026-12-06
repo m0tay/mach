@@ -309,7 +309,13 @@ func (m Model) visible() []VM {
 func (m *Model) setStatus(s string, bad bool) { m.status, m.statusError = s, bad }
 func (m *Model) clearStatus()                 { m.status = ""; m.statusError = false }
 
-func (m Model) View() tea.View { return tea.NewView(m.view()) }
+// View draws on the alternate screen: the dashboard starts on a clean screen
+// and the shell's previous output comes back untouched when it exits.
+func (m Model) View() tea.View {
+	v := tea.NewView(m.view())
+	v.AltScreen = true
+	return v
+}
 
 func (m Model) view() string {
 	w := max(1, m.width)

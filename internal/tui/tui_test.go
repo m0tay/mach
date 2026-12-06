@@ -231,3 +231,10 @@ func TestViewSmallSizes(t *testing.T) {
 		t.Fatal("hints missing")
 	}
 }
+
+func TestViewUsesAltScreen(t *testing.T) {
+	m := NewModel(context.Background(), nil, "test")
+	if !m.View().AltScreen {
+		t.Fatal("dashboard must draw on the alternate screen")
+	}
+}
