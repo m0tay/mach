@@ -3082,11 +3082,14 @@ func (x *StreamMachineLogsResponse) GetData() []byte {
 }
 
 type TransferStart struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Machine       string                 `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
-	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	Upload        bool                   `protobuf:"varint,3,opt,name=upload,proto3" json:"upload,omitempty"`
-	Mode          uint32                 `protobuf:"varint,4,opt,name=mode,proto3" json:"mode,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Machine string                 `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
+	Path    string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Upload  bool                   `protobuf:"varint,3,opt,name=upload,proto3" json:"upload,omitempty"`
+	Mode    uint32                 `protobuf:"varint,4,opt,name=mode,proto3" json:"mode,omitempty"`
+	// Token from the controller descriptor socket; when set, the controller
+	// copies the passed host file directly and the stream carries no data.
+	HostFdToken   string `protobuf:"bytes,5,opt,name=host_fd_token,json=hostFdToken,proto3" json:"host_fd_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3147,6 +3150,13 @@ func (x *TransferStart) GetMode() uint32 {
 		return x.Mode
 	}
 	return 0
+}
+
+func (x *TransferStart) GetHostFdToken() string {
+	if x != nil {
+		return x.HostFdToken
+	}
+	return ""
 }
 
 type TransferRequest struct {
@@ -3904,12 +3914,13 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\bprevious\x18\x03 \x01(\bR\bprevious\x12\x16\n" +
 	"\x06follow\x18\x04 \x01(\bR\x06follow\"/\n" +
 	"\x19StreamMachineLogsResponse\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"i\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"\x8d\x01\n" +
 	"\rTransferStart\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
 	"\x06upload\x18\x03 \x01(\bR\x06upload\x12\x12\n" +
-	"\x04mode\x18\x04 \x01(\rR\x04mode\"p\n" +
+	"\x04mode\x18\x04 \x01(\rR\x04mode\x12\"\n" +
+	"\rhost_fd_token\x18\x05 \x01(\tR\vhostFdToken\"p\n" +
 	"\x0fTransferRequest\x12<\n" +
 	"\x05start\x18\x01 \x01(\v2$.mach.control.v1alpha1.TransferStartH\x00R\x05start\x12\x14\n" +
 	"\x04data\x18\x02 \x01(\fH\x00R\x04dataB\t\n" +

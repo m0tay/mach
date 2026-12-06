@@ -345,6 +345,9 @@ message TransferStart {
   string path = 2;
   bool upload = 3;
   uint32 mode = 4;
+  // Token from the controller descriptor socket; when set, the controller
+  // copies the passed host file directly and the stream carries no data.
+  string host_fd_token = 5;
 }
 
 message TransferRequest {
