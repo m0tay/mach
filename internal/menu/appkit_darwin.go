@@ -9,7 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"github.com/ebitengine/purego"
 )
@@ -44,26 +43,36 @@ func RunAppKit(ctx context.Context, source Source) error {
 	}
 	activeRunner.Store(runner)
 	defer activeRunner.Store(nil)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-ctx.Done():
+			runner.stop()
+		case <-done:
+		}
+	}()
 	app.run(app.send(app.class("NSApplication"), app.sel("sharedApplication")), app.sel("run"))
 	return nil
 }
 
 type appKit struct {
-	class      func(string) uintptr
-	sel        func(string) uintptr
-	pushPool   func() uintptr
-	popPool    func(uintptr)
-	send       func(uintptr, uintptr) uintptr
-	sendInt    func(uintptr, uintptr, int64) uintptr
-	sendFloat  func(uintptr, uintptr, float64) uintptr
-	sendObject func(uintptr, uintptr, uintptr)
-	sendText   func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr
-	fromText   func(uintptr, uintptr, string) uintptr
-	run        func(uintptr, uintptr)
-	allocate   func(uintptr, string, uintptr) uintptr
-	register   func(uintptr)
-	addMethod  func(uintptr, uintptr, uintptr, string) bool
-	timer      func(uintptr, uintptr, float64, uintptr, uintptr, uintptr, bool) uintptr
+	class          func(string) uintptr
+	sel            func(string) uintptr
+	pushPool       func() uintptr
+	popPool        func(uintptr)
+	send           func(uintptr, uintptr) uintptr
+	sendInt        func(uintptr, uintptr, int64) uintptr
+	sendFloat      func(uintptr, uintptr, float64) uintptr
+	sendObject     func(uintptr, uintptr, uintptr)
+	sendObjectBool func(uintptr, uintptr, uintptr, uintptr, bool)
+	sendText       func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr
+	fromText       func(uintptr, uintptr, string) uintptr
+	run            func(uintptr, uintptr)
+	allocate       func(uintptr, string, uintptr) uintptr
+	register       func(uintptr)
+	addMethod      func(uintptr, uintptr, uintptr, string) bool
+	timer          func(uintptr, uintptr, float64, uintptr, uintptr, uintptr, bool) uintptr
 }
 
 func bindAppKit() (*appKit, error) {
@@ -90,6 +99,7 @@ func bindAppKit() (*appKit, error) {
 	purego.RegisterFunc(&result.sendInt, address)
 	purego.RegisterFunc(&result.sendFloat, address)
 	purego.RegisterFunc(&result.sendObject, address)
+	purego.RegisterFunc(&result.sendObjectBool, address)
 	purego.RegisterFunc(&result.sendText, address)
 	purego.RegisterFunc(&result.fromText, address)
 	purego.RegisterFunc(&result.run, address)
@@ -231,6 +241,10 @@ func (r *menuRunner) act(sender uintptr) {
 	if !ok {
 		return
 	}
+	if action.action == "quit" {
+		r.stop()
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		err := r.source.ChangeMachine(ctx, action.machine, action.action)
@@ -241,6 +255,11 @@ func (r *menuRunner) act(sender uintptr) {
 		}
 		r.fetch(generation, message, true)
 	}()
+}
+
+func (r *menuRunner) stop() {
+	application := r.app.send(r.app.class("NSApplication"), r.app.sel("sharedApplication"))
+	r.app.sendObjectBool(application, r.app.sel("performSelectorOnMainThread:withObject:waitUntilDone:"), r.app.sel("stop:"), 0, false)
 }
 
 func (r *menuRunner) claimAction(sender uintptr) (menuAction, uint64, bool) {
@@ -258,29 +277,18 @@ func (r *menuRunner) render(snapshot Snapshot, message string) {
 	r.actions = make(map[uintptr]menuAction)
 
 	menu := a.send(a.send(a.class("NSMenu"), a.sel("alloc")), a.sel("init"))
-	a.addLine(menu, "Controller: "+valueOrUnknown(snapshot.ControllerState))
 	if message != "" {
 		a.addLine(menu, "Last action: "+message)
 	}
-	for _, machine := range snapshot.Machines {
-		marker := ""
-		if machine.IsDefault {
-			marker = " (default)"
-		}
-		a.addLine(menu, machine.Name+marker+": "+valueOrUnknown(machine.State))
-		if machine.IsSystem {
+	for _, item := range Items(snapshot) {
+		if item.Action == "" {
+			line := a.addLine(menu, item.Title)
+			if !item.Enabled {
+				a.sendInt(line, a.sel("setEnabled:"), 0)
+			}
 			continue
 		}
-		switch machine.State {
-		case "running":
-			r.addAction(menu, "Stop "+machine.Name, machine.Name, "stop")
-			r.addAction(menu, "Restart "+machine.Name, machine.Name, "restart")
-		case "stopped":
-			r.addAction(menu, "Start "+machine.Name, machine.Name, "start")
-		}
-	}
-	for _, engine := range snapshot.Engines {
-		a.addLine(menu, titleCase(engine.Name)+": "+valueOrUnknown(engine.State))
+		r.addAction(menu, item.Title, item.Machine, item.Action)
 	}
 	a.sendObject(r.item, a.sel("setMenu:"), menu)
 	a.send(menu, a.sel("release"))
@@ -293,22 +301,6 @@ func (r *menuRunner) addAction(menu uintptr, title, machine, action string) {
 	r.actions[item] = menuAction{machine: machine, action: action}
 }
 
-func titleCase(value string) string {
-	if value == "" {
-		return value
-	}
-	letters := []rune(value)
-	letters[0] = unicode.ToUpper(letters[0])
-	return string(letters)
-}
-
 func (a *appKit) addLine(menu uintptr, title string) uintptr {
 	return a.sendText(menu, a.sel("addItemWithTitle:action:keyEquivalent:"), a.text(title), 0, a.text(""))
-}
-
-func valueOrUnknown(value string) string {
-	if value == "" {
-		return "unknown"
-	}
-	return value
 }
