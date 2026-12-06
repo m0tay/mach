@@ -33,6 +33,12 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	if req.GetVmnetSubnet() != "" || req.GetVmnetGuestIp() != "" || req.GetVmnetShared() || len(req.GetVmnetForwards()) != 0 {
 		return nil, status.Error(codes.FailedPrecondition, VMNetUnsupportedMessage)
 	}
+	return s.createManagedMachine(ctx, req, false)
+}
+
+// createManagedMachine creates a managed cloud VM. Protected names are only
+// accepted for controller-owned infrastructure provisioning.
+func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachineRequest, allowProtected bool) (*api.CreateMachineResponse, error) {
 	s.metadataMu.Lock()
 	defer s.metadataMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -78,7 +84,7 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	if !machineName.MatchString(name) {
 		return nil, status.Error(codes.InvalidArgument, "machine name must contain only lowercase letters, digits, and internal hyphens")
 	}
-	if isProtectedName(name) {
+	if isProtectedName(name) && !allowProtected {
 		return nil, status.Error(codes.FailedPrecondition, "protected infrastructure cannot be created through the VM API")
 	}
 	for _, existing := range state.Machines {
@@ -194,7 +200,7 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	machine := legacy.Machine{
 		ID: id, Directory: directory, CreatedAt: time.Now().UTC(), State: legacy.RecordedState{Name: "stopped"},
 		Config: legacy.MachineConfig{Name: name, Distro: strings.ToLower(req.GetDistro()), Architecture: "aarch64", CPUs: cpus,
-			MemoryMiB: memory, DiskGiB: diskGiB, Isolated: req.GetIsolated()},
+			MemoryMiB: memory, DiskGiB: diskGiB, Isolated: req.GetIsolated(), System: allowProtected && isProtectedName(name)},
 	}
 	data, err := yaml.Marshal(machine)
 	if err != nil {
@@ -203,7 +209,7 @@ func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineReques
 	if err := writeAtomic(filepath.Join(directory, "machine.yaml"), data, 0o600); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	if state.Config.DefaultMachine == "" {
+	if state.Config.DefaultMachine == "" && !machine.IsSystem() {
 		if err := patchConfigDefault(s.root, name); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}

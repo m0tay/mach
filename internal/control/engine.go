@@ -108,6 +108,18 @@ func (s *server) setDockerState(ctx context.Context, desired string) (*api.SetEn
 		return nil, status.Error(codes.FailedPrecondition, policyErr.Error())
 	}
 	if errors.Is(selectErr, os.ErrNotExist) {
+		if (desired == "enabled" || desired == "running") && s.managedVMCreation() {
+			if err := s.provisionEngine(ctx); err != nil {
+				return nil, err
+			}
+			state, err = s.load()
+			if err != nil {
+				return nil, err
+			}
+			descriptor, selectErr = selectLegacyDockerMachine(s.root, state.Machines)
+		}
+	}
+	if errors.Is(selectErr, os.ErrNotExist) {
 		if desired == "disabled" && !present {
 			return dockerOperation("disabled"), nil
 		}
