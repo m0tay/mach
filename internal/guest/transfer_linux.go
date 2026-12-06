@@ -47,30 +47,19 @@ func (a *Agent) uploadFile(stream grpc.BidiStreamingServer[api.TransferRequest, 
 	}
 	defer os.Remove(target.Name())
 	defer target.Close()
-	writer := newChunkWriter(target, 4)
 	for {
-		if err := writer.Err(); err != nil {
-			return transferError(err)
-		}
 		request, err := stream.Recv()
 		if err == io.EOF {
-			if err := writer.Close(); err != nil {
-				return transferError(err)
-			}
 			break
 		}
 		if err != nil {
-			writer.Cancel()
 			return err
 		}
 		data, ok := request.GetPayload().(*api.TransferRequest_Data)
 		if !ok || len(data.Data) > transferChunk {
-			writer.Cancel()
 			return status.Error(codes.InvalidArgument, "expected a file chunk of at most 256 KiB")
 		}
-		// GenericServerStream.Recv allocates a fresh request, so this slice remains
-		// valid while the next Recv overlaps its disk write.
-		if err := writer.Write(data.Data); err != nil {
+		if _, err := target.Write(data.Data); err != nil {
 			return transferError(err)
 		}
 	}
