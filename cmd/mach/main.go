@@ -306,7 +306,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			return exitUnavailable
 		}
 		defer conn.Close()
-		if err := tui.Run(ctx, controllerBackend{conn: conn}, version.Version); err != nil {
+		if err := tui.Run(ctx, controllerBackend{conn: conn}, controllerVersion(ctx, conn, version.Version)); err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitFailure
 		}

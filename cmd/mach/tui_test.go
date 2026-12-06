@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/m0tay/mach/internal/control"
@@ -18,8 +20,13 @@ import (
 type tuiTestController struct {
 	api.UnimplementedMachineServiceServer
 	api.UnimplementedEngineServiceServer
+	api.UnimplementedSystemServiceServer
 	called        []string
 	includeSystem bool
+	statusVersion string
+	statusErr     error
+	consoleLog    string
+	workerLog     string
 }
 
 func (c *tuiTestController) ListMachines(_ context.Context, request *api.ListMachinesRequest) (*api.ListMachinesResponse, error) {
@@ -44,6 +51,24 @@ func (c *tuiTestController) GetEngine(_ context.Context, request *api.GetEngineR
 	return &api.GetEngineResponse{Engine: &api.Engine{Name: request.GetName(), State: "running", Diagnostic: request.GetName() + " ready"}}, nil
 }
 
+func (c *tuiTestController) Status(context.Context, *api.StatusRequest) (*api.StatusResponse, error) {
+	if c.statusErr != nil {
+		return nil, c.statusErr
+	}
+	return &api.StatusResponse{Version: c.statusVersion}, nil
+}
+
+func (c *tuiTestController) StreamMachineLogs(request *api.StreamMachineLogsRequest, stream grpc.ServerStreamingServer[api.StreamMachineLogsResponse]) error {
+	text := c.workerLog
+	if request.GetConsole() {
+		text = c.consoleLog
+	}
+	if text != "" {
+		return stream.Send(&api.StreamMachineLogsResponse{Data: []byte(text)})
+	}
+	return nil
+}
+
 func startTUITestController(t *testing.T) (*tuiTestController, *grpc.ClientConn) {
 	t.Helper()
 	root := t.TempDir()
@@ -59,6 +84,7 @@ func startTUITestController(t *testing.T) (*tuiTestController, *grpc.ClientConn)
 	controller := &tuiTestController{}
 	api.RegisterMachineServiceServer(server, controller)
 	api.RegisterEngineServiceServer(server, controller)
+	api.RegisterSystemServiceServer(server, controller)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() {
 		server.Stop()
@@ -109,6 +135,62 @@ func TestControllerBackendShellCommand(t *testing.T) {
 	}
 	if cmd == nil || cmd.Path != self || !reflect.DeepEqual(cmd.Args, []string{"mach", "-m", "dev"}) {
 		t.Fatalf("ShellCommand() = %#v, want path %q and args %q", cmd, self, []string{"mach", "-m", "dev"})
+	}
+}
+
+func TestControllerBackendLogsPrefersConsoleAndFallsBackToWorker(t *testing.T) {
+	controller, conn := startTUITestController(t)
+	lines := make([]string, 201)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("console %d", i)
+	}
+	controller.consoleLog = strings.Join(lines, "\n") + "\n"
+	controller.workerLog = "worker output\n"
+	backend := controllerBackend{conn: conn}
+
+	got, err := backend.Logs(t.Context(), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Join(lines[1:], "\n") + "\n"; got != want {
+		t.Errorf("Logs() = %q, want %q", got, want)
+	}
+
+	controller.consoleLog = ""
+	got, err = backend.Logs(t.Context(), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "worker output\n"; got != want {
+		t.Errorf("Logs() fallback = %q, want %q", got, want)
+	}
+}
+
+func TestControllerBackendLogsNoOutput(t *testing.T) {
+	_, conn := startTUITestController(t)
+	got, err := (controllerBackend{conn: conn}).Logs(t.Context(), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "no log output yet for dev"; got != want {
+		t.Errorf("Logs() = %q, want %q", got, want)
+	}
+}
+
+func TestControllerVersion(t *testing.T) {
+	controller, conn := startTUITestController(t)
+	controller.statusVersion = "0.99.0"
+	if got, want := controllerVersion(t.Context(), conn, "0.18.0"), "0.99.0"; got != want {
+		t.Errorf("controllerVersion() = %q, want %q", got, want)
+	}
+
+	controller.statusVersion = ""
+	if got, want := controllerVersion(t.Context(), conn, "0.18.0"), "0.18.0"; got != want {
+		t.Errorf("controllerVersion() fallback = %q, want %q", got, want)
+	}
+	controller.statusErr = fmt.Errorf("status unavailable")
+	if got, want := controllerVersion(t.Context(), conn, "0.18.0"), "0.18.0"; got != want {
+		t.Errorf("controllerVersion() error fallback = %q, want %q", got, want)
 	}
 }
 

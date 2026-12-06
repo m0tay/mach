@@ -80,7 +80,26 @@ func (b controllerBackend) Delete(ctx context.Context, name string) error {
 func (b controllerBackend) Logs(ctx context.Context, name string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, controlRequestTimeout)
 	defer cancel()
-	stream, err := api.NewMachineServiceClient(b.conn).StreamMachineLogs(ctx, &api.StreamMachineLogsRequest{Name: name})
+	client := api.NewMachineServiceClient(b.conn)
+	text, err := streamMachineLogs(ctx, client, name, true)
+	if err != nil {
+		return "", err
+	}
+	if text != "" {
+		return lastLines(text, 200), nil
+	}
+	text, err = streamMachineLogs(ctx, client, name, false)
+	if err != nil {
+		return "", err
+	}
+	if text == "" {
+		return fmt.Sprintf("no log output yet for %s", name), nil
+	}
+	return lastLines(text, 200), nil
+}
+
+func streamMachineLogs(ctx context.Context, client api.MachineServiceClient, name string, console bool) (string, error) {
+	stream, err := client.StreamMachineLogs(ctx, &api.StreamMachineLogsRequest{Name: name, Console: console})
 	if err != nil {
 		return "", err
 	}
@@ -88,13 +107,23 @@ func (b controllerBackend) Logs(ctx context.Context, name string) (string, error
 	for {
 		chunk, err := stream.Recv()
 		if err == io.EOF {
-			return lastLines(string(text), 200), nil
+			return string(text), nil
 		}
 		if err != nil {
 			return "", err
 		}
 		text = append(text, chunk.GetData()...)
 	}
+}
+
+func controllerVersion(ctx context.Context, conn *grpc.ClientConn, fallback string) string {
+	request, cancel := context.WithTimeout(ctx, controlRequestTimeout)
+	defer cancel()
+	response, err := api.NewSystemServiceClient(conn).Status(request, &api.StatusRequest{})
+	if err != nil || response.GetVersion() == "" {
+		return fallback
+	}
+	return response.GetVersion()
 }
 
 func (b controllerBackend) ShellCommand(name string) *exec.Cmd {
