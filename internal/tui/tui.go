@@ -21,6 +21,7 @@ const (
 	modeFilter
 	modeConfirmDelete
 	modeLogs
+	modeCommand
 )
 
 type loadedMsg struct {
@@ -28,69 +29,76 @@ type loadedMsg struct {
 	engines []Engine
 	err     error
 }
-type actionMsg struct {
-	verb, name string
-	err        error
+type resourceMsg struct {
+	index int
+	rows  []Row
+	err   error
 }
-type logsMsg struct {
-	name, text string
-	err        error
+type actionMsg struct {
+	verb, label, name, text string
+	err                     error
 }
 type clearStatusMsg struct{}
-
-// Model is the dashboard state. NewModel is useful to embedders and unit tests.
-type Model struct {
-	ctx            context.Context
-	b              Backend
-	version        string
-	vms            []VM
-	engines        []Engine
-	selected       int
-	showSystem     bool
-	filter         string
-	filterInput    string
-	mode           mode
-	help           bool
-	width, height  int
-	status         string
-	statusError    bool
-	busy           map[string]string
-	confirmName    string
-	logsName, logs string
-	logOffset      int
+type viewState struct {
+	resource Resource
+	table    *table
+	err      error
 }
 
-// NewModel creates an unstarted dashboard model.
+type Model struct {
+	ctx                       context.Context
+	b                         Backend
+	version                   string
+	resources                 []Resource
+	views                     []viewState
+	current                   int
+	vms                       []VM
+	engines                   []Engine
+	selected                  int
+	showSystem                bool
+	filter                    string
+	filterInput               string
+	filterSaved               string
+	mode                      mode
+	help                      bool
+	width, height             int
+	status                    string
+	statusError               bool
+	busy                      map[string]string
+	confirm                   Action
+	confirmRow                Row
+	logsName, logs, paneTitle string
+	logOffset                 int
+	command                   string
+	commandHistory            history
+	completer                 completer
+}
+
 func NewModel(ctx context.Context, b Backend, version string) Model {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return Model{ctx: ctx, b: b, version: version, width: 80, height: 24, busy: make(map[string]string)}
+	r := newVMResource(b)
+	return Model{ctx: ctx, b: b, version: version, width: 80, height: 24, busy: make(map[string]string), resources: []Resource{r}, views: []viewState{{resource: r, table: newTable("vm", r.Columns())}}}
 }
-
-// Run starts the interactive dashboard.
-// Run starts the dashboard. The built-in VM view comes first; extra adds
-// the other resource views (Docker, Kubernetes, controller status).
 func Run(ctx context.Context, b Backend, version string, extra ...Resource) error {
-	_ = extra // wired in by the dashboard engine task
-	if ctx == nil {
-		ctx = context.Background()
+	m := NewModel(ctx, b, version)
+	for _, r := range extra {
+		m.resources = append(m.resources, r)
+		m.views = append(m.views, viewState{resource: r, table: newTable(r.Name(), r.Columns())})
 	}
-	_, err := tea.NewProgram(NewModel(ctx, b, version), tea.WithContext(ctx)).Run()
+	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
 	return err
 }
-
 func (m Model) Init() tea.Cmd { return tea.Batch(m.load(), tick()) }
 func tick() tea.Cmd           { return tea.Tick(refreshEvery, func(time.Time) tea.Msg { return time.Now() }) }
 func clearStatus() tea.Cmd {
 	return tea.Tick(5*time.Second, func(time.Time) tea.Msg { return clearStatusMsg{} })
 }
-
 func (m Model) load() tea.Cmd {
-	return func() tea.Msg {
-		vms, engines, err := m.b.List(m.ctx)
-		return loadedMsg{vms, engines, err}
-	}
+	i := m.current
+	r := m.resources[i]
+	return func() tea.Msg { rows, err := r.List(m.ctx); return resourceMsg{i, rows, err} }
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -100,30 +108,57 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case time.Time:
 		return m, tea.Batch(m.load(), tick())
 	case loadedMsg:
+		m.vms, m.engines = x.vms, x.engines
 		if x.err != nil {
 			m.setStatus(x.err.Error(), true)
 			return m, clearStatus()
 		}
-		name := m.selectedVMName()
-		m.vms, m.engines = x.vms, x.engines
-		m.selected = m.indexOf(name)
-		m.clampSelection()
+		rows := make([]Row, 0, len(x.vms))
+		if r, ok := m.resources[0].(*vmResource); ok {
+			for _, v := range x.vms {
+				r.system[v.Name] = v.System
+			}
+		}
+		for _, v := range x.vms {
+			if !v.System || m.showSystem {
+				rows = append(rows, Row{ID: v.Name, State: v.State, Cells: []string{v.Name, v.State, v.Distro, fmt.Sprint(v.CPUs), fmt.Sprintf("%d MiB", v.MemoryMiB), v.IP}})
+			}
+		}
+		m.views[0].table.setRows(rows)
+		m.views[0].err = nil
+		m.syncVM()
+	case resourceMsg:
+		if x.index < len(m.views) {
+			v := &m.views[x.index]
+			if x.err != nil {
+				v.err = x.err
+			} else {
+				v.err = nil
+				v.table.setRows(x.rows)
+			}
+			if x.index == 0 {
+				m.syncVM()
+			}
+		}
 	case actionMsg:
-		delete(m.busy, x.name)
+		if x.label == "" {
+			x.label = x.verb
+		}
 		if x.err != nil {
 			m.setStatus(x.err.Error(), true)
 		} else {
-			m.setStatus(x.verb+" "+x.name, false)
+			if x.text != "" {
+				title := m.resources[m.current].Name() + ": " + x.label + " " + x.name
+				if m.current == 0 && x.label == "logs" {
+					title = "logs: " + x.name
+				}
+				m.mode, m.logs, m.logsName, m.paneTitle, m.logOffset = modeLogs, x.text, x.name, title, 0
+			}
+			m.setStatus(x.label+" "+x.name, false)
 		}
 		return m, tea.Batch(m.load(), clearStatus())
 	case clearStatusMsg:
 		m.clearStatus()
-	case logsMsg:
-		if x.err != nil {
-			m.setStatus(x.err.Error(), true)
-			return m, nil
-		}
-		m.mode, m.logsName, m.logs, m.logOffset = modeLogs, x.name, x.text, 0
 	case tea.KeyMsg:
 		m.clearStatus()
 		return m.handleKey(x.Key())
@@ -142,39 +177,7 @@ func (m Model) handleKey(k tea.Key) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.mode == modeList && key == "q" {
-		return m, tea.Quit
-	}
-	switch m.mode {
-	case modeFilter:
-		switch key {
-		case "enter":
-			m.filter, m.mode = m.filterInput, modeList
-			m.filterInput = ""
-			m.clampSelection()
-		case "esc":
-			m.filterInput, m.mode = "", modeList
-			m.clampSelection()
-		case "backspace":
-			if n := len(m.filterInput); n > 0 {
-				m.filterInput = m.filterInput[:n-1]
-			}
-			m.clampSelection()
-		default:
-			if k.Text != "" {
-				m.filterInput += k.Text
-				m.clampSelection()
-			}
-		}
-		return m, nil
-	case modeConfirmDelete:
-		m.mode = modeList
-		if key == "y" && m.confirmName != "" {
-			return m.do("delete", m.confirmName)
-		}
-		m.confirmName = ""
-		return m, nil
-	case modeLogs:
+	if m.mode == modeLogs {
 		lines := strings.Count(m.logs, "\n") + 1
 		switch key {
 		case "q", "esc":
@@ -190,182 +193,286 @@ func (m Model) handleKey(k tea.Key) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	switch key {
-	case "?":
-		m.help = true
-	case "esc":
-		if m.filter != "" {
-			m.filter = ""
-			m.clampSelection()
+	if m.mode == modeFilter {
+		switch key {
+		case "enter":
+			m.setFilter(m.filterInput)
+			m.mode = modeList
+		case "esc":
+			m.filterInput = m.filterSaved
+			m.setFilter(m.filterSaved)
+			m.mode = modeList
+		case "backspace":
+			if n := len(m.filterInput); n > 0 {
+				m.filterInput = m.filterInput[:n-1]
+			}
+			m.setFilter(m.filterInput)
+		default:
+			if k.Text != "" {
+				m.filterInput += k.Text
+				m.setFilter(m.filterInput)
+			}
 		}
-	case "/":
-		m.mode, m.filterInput = modeFilter, m.filter
+		return m, nil
+	}
+	if m.mode == modeConfirmDelete {
+		m.mode = modeList
+		if key == "y" {
+			return m.runAction(m.confirm, m.confirmRow)
+		}
+		return m, nil
+	}
+	if m.mode == modeCommand {
+		return m.commandKey(k)
+	}
+	if key == "q" {
+		return m, tea.Quit
+	}
+	if key == "?" {
+		m.help = true
+		return m, nil
+	}
+	switch key {
 	case "j", "down":
-		m.move(1)
+		m.activeTable().move(1)
 	case "k", "up":
-		m.move(-1)
+		m.activeTable().move(-1)
 	case "g":
-		m.selected = 0
+		m.activeTable().top()
 	case "G":
-		m.selected = len(m.visible()) - 1
-		m.clampSelection()
+		m.activeTable().bottom()
 	case "ctrl+d":
-		m.move(max(1, m.height/2))
+		m.activeTable().page(max(1, m.height/2))
 	case "ctrl+u":
-		m.move(-max(1, m.height/2))
-	case "S":
-		m.showSystem = !m.showSystem
-		m.clampSelection()
+		m.activeTable().page(-max(1, m.height/2))
+	case "/":
+		m.mode, m.filterInput, m.filterSaved = modeFilter, m.activeTable().filter, m.activeTable().filter
+	case "esc":
+		if m.activeTable().filter != "" {
+			m.setFilter("")
+		}
 	case "R":
 		return m, m.load()
-	case "s", "x", "r":
-		if vm, ok := m.selectedVM(); ok {
-			verb := map[string]string{"s": "start", "x": "stop", "r": "restart"}[key]
-			return m.do(verb, vm.Name)
+	case "S":
+		if r, ok := m.resources[0].(*vmResource); ok {
+			r.showSystem = !r.showSystem
+			m.showSystem = r.showSystem
+			if len(m.vms) > 0 {
+				rows := make([]Row, 0, len(m.vms))
+				for _, v := range m.vms {
+					if !v.System || m.showSystem {
+						rows = append(rows, Row{ID: v.Name, State: v.State, Cells: []string{v.Name, v.State, v.Distro, fmt.Sprint(v.CPUs), fmt.Sprintf("%d MiB", v.MemoryMiB), v.IP}})
+					}
+				}
+				m.views[0].table.setRows(rows)
+			}
+			return m, m.load()
 		}
-	case "D":
-		if vm, ok := m.selectedVM(); ok {
-			if vm.System {
-				m.setStatus("system VMs cannot be deleted", true)
-			} else {
-				m.mode, m.confirmName = modeConfirmDelete, vm.Name
+	case ":":
+		m.mode = modeCommand
+		m.command = ""
+		m.completer.reset()
+	default:
+		return m.actionKey(key)
+	}
+	m.syncVM()
+	return m, nil
+}
+
+func (m Model) commandKey(k tea.Key) (tea.Model, tea.Cmd) {
+	key := k.String()
+	views := m.viewNames()
+	switch key {
+	case "esc":
+		m.mode = modeList
+	case "enter":
+		m.commandHistory.add(m.command)
+		result, err := resolve(m.command, views)
+		if err != nil {
+			m.setStatus(err.Error(), true)
+			m.mode = modeList
+			return m, clearStatus()
+		}
+		if result.Builtin == BuiltinQuit {
+			return m, tea.Quit
+		}
+		if result.Builtin == BuiltinHelp {
+			m.help = true
+			m.mode = modeList
+			return m, nil
+		}
+		for i, v := range m.resources {
+			if v.Name() == result.Canonical {
+				m.current = i
+				m.setFilter(result.Filter)
+				m.mode = modeList
+				return m, m.load()
 			}
 		}
-	case "l":
-		if vm, ok := m.selectedVM(); ok {
-			return m, m.getLogs(vm.Name)
+	case "tab", "shift+tab":
+		m.command, _ = m.completer.complete(m.command, views, key == "shift+tab")
+	case "up":
+		m.command = m.commandHistory.up(m.command)
+	case "down":
+		m.command = m.commandHistory.down()
+	case "backspace":
+		if n := len(m.command); n > 0 {
+			m.command = m.command[:n-1]
 		}
-	case "enter", "o":
-		if vm, ok := m.selectedVM(); ok {
-			if cmd := m.b.ShellCommand(vm.Name); cmd != nil {
-				return m, tea.ExecProcess(cmd, func(err error) tea.Msg { return actionMsg{"shell", vm.Name, err} })
-			}
+		m.completer.reset()
+	default:
+		if k.Text != "" {
+			m.command += k.Text
+			m.completer.reset()
 		}
 	}
 	return m, nil
 }
-
-func (m Model) do(verb, name string) (tea.Model, tea.Cmd) {
-	m.busy[name] = verb + "ing…"
-	return m, func() tea.Msg {
-		var err error
-		switch verb {
-		case "start":
-			err = m.b.Start(m.ctx, name)
-		case "stop":
-			err = m.b.Stop(m.ctx, name)
-		case "restart":
-			err = m.b.Restart(m.ctx, name)
-		case "delete":
-			err = m.b.Delete(m.ctx, name)
+func (m Model) actionKey(key string) (tea.Model, tea.Cmd) {
+	if key == "d" {
+		if row, ok := m.activeTable().selectedRow(); ok {
+			return m.describe(row)
 		}
-		return actionMsg{verb, name, err}
+		return m, nil
+	}
+	for _, a := range m.resources[m.current].Actions() {
+		if a.Key != key {
+			continue
+		}
+		row, ok := m.activeTable().selectedRow()
+		if !ok {
+			return m, nil
+		}
+		if key == "D" && m.current == 0 {
+			if r, ok := m.resources[0].(*vmResource); ok && r.isSystem(row.ID) {
+				m.setStatus("system VMs cannot be deleted", true)
+				return m, nil
+			}
+		}
+		if a.Confirm {
+			m.mode = modeConfirmDelete
+			m.confirm, m.confirmRow = a, row
+			return m, nil
+		}
+		return m.runAction(a, row)
+	}
+	return m, nil
+}
+func (m Model) runAction(a Action, row Row) (tea.Model, tea.Cmd) {
+	if a.Interactive != nil {
+		if cmd := a.Interactive(row); cmd != nil {
+			return m, tea.ExecProcess(cmd, func(err error) tea.Msg { return actionMsg{label: a.Label, name: row.ID, err: err} })
+		}
+	}
+	return m, func() tea.Msg {
+		text, err := a.Run(m.ctx, row)
+		return actionMsg{label: a.Label, name: row.ID, text: text, err: err}
 	}
 }
-func (m Model) getLogs(name string) tea.Cmd {
-	return func() tea.Msg { s, err := m.b.Logs(m.ctx, name); return logsMsg{name, s, err} }
-}
-func (m *Model) move(n int) { m.selected += n; m.clampSelection() }
-func (m *Model) clampSelection() {
-	v := m.visible()
-	if len(v) == 0 {
-		m.selected = 0
-	} else {
-		m.selected = min(max(0, m.selected), len(v)-1)
+func (m Model) describe(row Row) (tea.Model, tea.Cmd) {
+	return m, func() tea.Msg {
+		text, err := m.resources[m.current].Describe(m.ctx, row)
+		return actionMsg{label: "describe", name: row.ID, text: text, err: err}
 	}
+}
+func (m *Model) activeTable() *table { return m.views[m.current].table }
+func (m *Model) setFilter(s string) {
+	m.activeTable().setFilter(s)
+	m.filter = s
+	m.selected = m.activeTable().selected
+}
+func (m *Model) syncVM() {
+	if len(m.views) == 0 {
+		return
+	}
+	m.selected = m.views[0].table.selected
+	if m.current < len(m.views) {
+		m.filter = m.views[m.current].table.filter
+	}
+}
+func (m Model) viewNames() []ViewName {
+	out := make([]ViewName, len(m.resources))
+	for i, r := range m.resources {
+		out[i] = ViewName{Name: r.Name(), Aliases: r.Aliases(), Desc: r.Name() + " resources"}
+	}
+	return out
 }
 func (m Model) selectedVMName() string {
-	if v, ok := m.selectedVM(); ok {
-		return v.Name
+	if m.current != 0 {
+		return ""
+	}
+	if r, ok := m.activeTable().selectedRow(); ok {
+		return r.ID
 	}
 	return ""
 }
 func (m Model) selectedVM() (VM, bool) {
-	v := m.visible()
-	if m.selected >= 0 && m.selected < len(v) {
-		return v[m.selected], true
+	if m.current != 0 {
+		return VM{}, false
 	}
-	return VM{}, false
-}
-func (m Model) indexOf(name string) int {
-	for i, v := range m.visible() {
-		if v.Name == name {
-			return i
-		}
+	row, ok := m.activeTable().selectedRow()
+	if !ok {
+		return VM{}, false
 	}
-	return 0
+	return VM{Name: row.ID, State: row.State}, true
 }
 func (m Model) visible() []VM {
-	out := make([]VM, 0, len(m.vms))
-	needle := strings.ToLower(m.filter)
-	if m.mode == modeFilter {
-		needle = strings.ToLower(m.filterInput)
+	if m.current != 0 {
+		return nil
 	}
-	for _, v := range m.vms {
-		if (!m.showSystem && v.System) || !strings.Contains(strings.ToLower(v.Name), needle) {
+	rows := m.activeTable().filteredRows()
+	out := make([]VM, 0, len(rows))
+	for _, r := range rows {
+		if m.filter != "" && !strings.Contains(strings.ToLower(r.ID), strings.ToLower(m.filter)) {
 			continue
 		}
-		out = append(out, v)
+		out = append(out, VM{Name: r.ID, State: r.State})
 	}
 	return out
 }
 func (m *Model) setStatus(s string, bad bool) { m.status, m.statusError = s, bad }
 func (m *Model) clearStatus()                 { m.status = ""; m.statusError = false }
 
-// View draws on the alternate screen: the dashboard starts on a clean screen
-// and the shell's previous output comes back untouched when it exits.
-func (m Model) View() tea.View {
-	v := tea.NewView(m.view())
-	v.AltScreen = true
-	return v
-}
-
+func (m Model) View() tea.View { v := tea.NewView(m.view()); v.AltScreen = true; return v }
 func (m Model) view() string {
-	w := max(1, m.width)
-	h := max(1, m.height)
+	w, h := max(1, m.width), max(1, m.height)
 	if m.help {
 		return m.helpView(w, h)
 	}
 	if m.mode == modeLogs {
 		return m.logsView(w, h)
 	}
-	running := 0
-	for _, v := range m.vms {
-		if v.State == "running" {
-			running++
-		}
-	}
-	header := m.bold("mach "+m.version) + strings.Repeat(" ", max(1, w-lipgloss.Width("mach "+m.version)-len(fmt.Sprintf("%d running / %d VMs", running, len(m.vms))))) + m.dim(fmt.Sprintf("%d running / %d VMs", running, len(m.vms)))
-	columns := tableColumns(w)
-	lines := []string{header, m.bold(renderColumns(columns, "NAME", "STATE", "DISTRO", "CPUS", "MEMORY", "IP"))}
-	for i, v := range m.visible() {
-		state := v.State
-		if b := m.busy[v.Name]; b != "" {
-			state = b
-		}
-		row := renderColumns(columns, v.Name, m.stateStyle(state), v.Distro, fmt.Sprintf("%d", v.CPUs), fmt.Sprintf("%d MiB", v.MemoryMiB), v.IP)
-		if i == m.selected {
-			row = m.selectedStyle(row)
-		}
-		lines = append(lines, truncate(row, w))
-	}
-	if vm, ok := m.selectedVM(); ok {
-		lines = append(lines, m.dim(fmt.Sprintf("name: %s  distro: %s  state: %s  ip: %s", vm.Name, vm.Distro, vm.State, vm.IP)))
-		lines = append(lines, m.dim(fmt.Sprintf("cpus: %d  memory: %d MiB  disk: %d GiB  default: %t  system: %t", vm.CPUs, vm.MemoryMiB, vm.DiskGiB, vm.Default, vm.System)))
-	}
-	if len(m.engines) > 0 {
-		p := make([]string, 0, len(m.engines))
+	v := m.views[m.current]
+	rows := len(v.table.filteredRows())
+	header := m.bold("mach " + m.version + " · " + v.resource.Name() + fmt.Sprintf(" (%d)", rows))
+	if m.current == 0 {
+		sum := ""
 		for _, e := range m.engines {
-			p = append(p, e.Name+" "+m.stateStyle(e.State))
+			sum += e.Name + " " + m.stateStyle(e.State) + " · "
 		}
-		lines = append(lines, strings.Join(p, " · "))
+		if sum != "" {
+			header += strings.Repeat(" ", max(1, w-lipgloss.Width(header)-lipgloss.Width(sum))) + sum
+		}
+	}
+	lines := []string{header}
+	if v.err != nil {
+		lines = append(lines, m.red(v.err.Error()))
+	} else {
+		lines = append(lines, v.table.render(w, max(1, h-4), m.stateStyle)...)
 	}
 	if m.mode == modeFilter {
 		lines = append(lines, "filter: "+m.filterInput+" (enter applies, esc cancels)")
 	} else if m.mode == modeConfirmDelete {
-		lines = append(lines, "Delete "+m.confirmName+"? type y to confirm")
+		lines = append(lines, m.confirm.Label+" "+m.confirmRow.Cells[0]+"? y to confirm")
 	} else if m.filter != "" {
 		lines = append(lines, "filter: "+m.filter+" (esc clears)")
+	}
+	if m.mode == modeCommand {
+		cs := candidates(m.command, m.viewNames())
+		for _, c := range cs[:min(8, len(cs))] {
+			lines = append(lines, m.dim(c.Text+"  "+c.Desc))
+		}
+		lines = append(lines, ": "+m.command)
 	}
 	for len(lines) < max(1, h-2) {
 		lines = append(lines, "")
@@ -380,30 +487,32 @@ func (m Model) view() string {
 	}
 	return strings.Join(fitLines(lines[:min(len(lines), h)], w), "\n")
 }
-
 func (m Model) hints() string {
-	if m.width < 40 {
-		return m.cyan("?") + " help  " + m.cyan("q") + " quit"
+	parts := []string{m.cyan("j/k") + " move"}
+	for _, a := range m.resources[m.current].Actions() {
+		parts = append(parts, m.cyan(a.Key)+" "+a.Label)
 	}
-	if m.width < 80 {
-		return m.cyan("j/k") + " move  " + m.cyan("/") + " filter  " + m.cyan("?") + " help  " + m.cyan("q") + " quit"
+	parts = append(parts, m.cyan("d")+" describe", m.cyan(":")+" view", m.cyan("?")+" help")
+	s := strings.Join(parts, "  ")
+	if lipgloss.Width(s) <= m.width {
+		return s
 	}
-	return m.cyan("j/k") + " move  " + m.cyan("/") + " filter  " + m.cyan("s/x/r") + " action  " + m.cyan("enter") + " shell  " + m.cyan("l") + " logs  " + m.cyan("?") + " help  " + m.cyan("q") + " quit"
+	return m.cyan("j/k") + " move  " + m.cyan(":") + " view  " + m.cyan("?") + " help"
 }
 func (m Model) logsView(w, h int) string {
 	lines := strings.Split(m.logs, "\n")
 	start := min(max(0, m.logOffset), max(0, len(lines)-1))
 	end := min(len(lines), start+max(1, h-2))
-	out := []string{m.bold("logs: " + m.logsName)}
+	out := []string{m.bold(m.paneTitle)}
 	out = append(out, lines[start:end]...)
 	for len(out) < max(1, h-1) {
 		out = append(out, "")
 	}
-	out = append(out, m.cyan("j/k")+" scroll  "+m.cyan("g/G")+" top/bottom  "+m.cyan("q")+" back")
+	out = append(out, m.cyan("j/k")+" scroll  "+m.cyan("q")+" back")
 	return strings.Join(fitLines(out[:min(len(out), h)], w), "\n")
 }
 func (m Model) helpView(w, h int) string {
-	s := []string{m.bold("Mach dashboard help"), "", m.cyan("j/k arrows g/G ctrl-d/u") + " navigate", m.cyan("/") + " filter by name; enter applies, esc clears", m.cyan("s x r D") + " start, stop, restart, delete (y confirms)", m.cyan("enter o l") + " shell, logs", m.cyan("S R ? q") + " system VMs, refresh, help, quit"}
+	s := []string{m.bold("Mach dashboard help"), "", m.cyan("j/k arrows g/G ctrl-d/u") + " navigate", m.cyan("/") + " filter; " + m.cyan(":") + " switch views and complete", m.cyan("s x r D") + " VM actions (y confirms delete)", m.cyan("d") + " describe; " + m.cyan("enter o l") + " shell/logs", m.cyan("S R ? q") + " system VMs, refresh, help, quit"}
 	for len(s) < h {
 		s = append(s, "")
 	}
@@ -418,45 +527,13 @@ func truncate(s string, w int) string {
 	}
 	return ansi.Truncate(s, w, "…")
 }
-
-type tableColumn struct {
-	width int
-}
-
-func tableColumns(w int) []tableColumn {
-	columns := []tableColumn{{18}, {10}, {10}}
-	used := 18 + 1 + 10 + 1 + 10
-	for _, width := range []int{4, 8, 15} { // CPUS, MEMORY, then IP (fits a full IPv4 address).
-		if used+1+width <= w {
-			columns = append(columns, tableColumn{width})
-			used += 1 + width
-		}
-	}
-	if len(columns) == 3 && w > used {
-		columns[2].width += w - used
-	}
-	return columns
-}
-
-func renderColumns(columns []tableColumn, values ...string) string {
-	var b strings.Builder
-	for i, column := range columns {
-		if i > 0 {
-			b.WriteByte(' ')
-		}
-		b.WriteString(pad(truncate(values[i], column.width), column.width))
-	}
-	return b.String()
-}
-
-func fitLines(lines []string, width int) []string {
+func fitLines(lines []string, w int) []string {
 	for i := range lines {
-		lines[i] = truncate(lines[i], width)
+		lines[i] = truncate(lines[i], w)
 	}
 	return lines
 }
-func pad(s string, width int) string { return s + strings.Repeat(" ", max(0, width-lipgloss.Width(s))) }
-func noColor() bool                  { return os.Getenv("NO_COLOR") != "" }
+func noColor() bool { return os.Getenv("NO_COLOR") != "" }
 func (m Model) style(s string, f func(lipgloss.Style) lipgloss.Style) string {
 	if noColor() {
 		return s
@@ -485,7 +562,7 @@ func (m Model) stateStyle(s string) string {
 	switch strings.ToLower(s) {
 	case "running", "reachable":
 		return m.green(s)
-	case "starting", "stopping", "restarting", "starting…", "stopping…", "restarting…":
+	case "starting", "stopping", "restarting":
 		return m.yellow(s)
 	case "error", "failed":
 		return m.red(s)
@@ -494,6 +571,22 @@ func (m Model) stateStyle(s string) string {
 	}
 	return s
 }
+
+type tableColumn struct{ width int }
+
+func renderColumns(columns []tableColumn, values ...string) string {
+	var b strings.Builder
+	for i, column := range columns {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		if i < len(values) {
+			b.WriteString(pad(truncate(values[i], column.width), column.width))
+		}
+	}
+	return b.String()
+}
+func pad(s string, width int) string { return s + strings.Repeat(" ", max(0, width-lipgloss.Width(s))) }
 func (m Model) selectedStyle(s string) string {
 	return m.style(s, func(x lipgloss.Style) lipgloss.Style { return x.Reverse(true) })
 }
