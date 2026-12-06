@@ -2,7 +2,6 @@ package control
 
 import (
 	"bytes"
-	"encoding/base64"
 	"strings"
 	"testing"
 
@@ -10,8 +9,7 @@ import (
 )
 
 func TestAgentUserData(t *testing.T) {
-	agent := []byte{0, 1, 2, 255}
-	data, err := agentUserData("fixture-123", agent, guestIdentity{"alice", 501, 20}, false)
+	data, err := agentUserData("fixture-123", guestIdentity{"alice", 501, 20}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +25,7 @@ func TestAgentUserData(t *testing.T) {
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		t.Fatal(err)
 	}
-	if config.Users == nil || len(config.Users) != 0 || len(config.Files) != 5 || len(config.Boot) != 2 ||
+	if config.Users == nil || len(config.Users) != 0 || len(config.Files) != 4 || len(config.Boot) != 2 ||
 		len(config.Init) == 0 || config.Init[len(config.Init)-1] != "bootcmd" {
 		t.Fatalf("unexpected provisioning config: %+v", config)
 	}
@@ -38,7 +36,9 @@ func TestAgentUserData(t *testing.T) {
 	if !strings.Contains(files["/etc/systemd/system/mach-console-log.service"].Content, "/dev/hvc0") {
 		t.Fatal("console mirror unit must write to the Virtio console")
 	}
-	binary := files["/usr/local/libexec/mach-agent.next"]
+	if _, embedded := files["/usr/local/libexec/mach-agent.next"]; embedded || bytes.Contains(data, []byte("b64")) {
+		t.Fatal("user-data must not embed the guest agent; it ships as a seed file")
+	}
 	rosettaScript := files["/usr/local/libexec/mach-enable-rosetta"]
 	launcher := files["/usr/local/libexec/mach-agent-launch"]
 	service := files["/etc/systemd/system/mach-agent.service"]
@@ -48,10 +48,10 @@ func TestAgentUserData(t *testing.T) {
 		!strings.Contains(service.Content, "ExecStartPre=-"+rosettaScript.Path) {
 		t.Fatalf("invalid Rosetta setup: %+v", rosettaScript)
 	}
-	decoded, err := base64.StdEncoding.DecodeString(binary.Content)
-	if err != nil || !bytes.Equal(decoded, agent) || binary.Encoding != "b64" ||
-		binary.Path != "/usr/local/libexec/mach-agent.next" || binary.Permissions != "0755" {
-		t.Fatalf("invalid agent payload: %+v, %v", binary, err)
+	boot := strings.Join(config.Boot[0], " ")
+	if !strings.Contains(boot, `"$seed/`+seedAgentFile+`"`) || !strings.Contains(boot, "blkid -L cidata") ||
+		!strings.Contains(boot, "install -m 0755") || !strings.Contains(boot, "test -x /usr/local/bin/mach-agent") {
+		t.Fatalf("provisioning does not stage the agent from the seed: %s", boot)
 	}
 	if launcher.Permissions != "0755" ||
 		!strings.Contains(launcher.Content, "blkid -L cidata") ||
@@ -75,7 +75,7 @@ func TestAgentUserData(t *testing.T) {
 
 func TestAgentUserDataSharesUsersOnlyWhenRequested(t *testing.T) {
 	for _, share := range []bool{false, true} {
-		data, err := agentUserData("fixture-123", []byte("agent"), guestIdentity{"alice", 501, 20}, share)
+		data, err := agentUserData("fixture-123", guestIdentity{"alice", 501, 20}, share)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,7 +107,7 @@ func TestAgentUserDataRejectsInvalidGuestIdentities(t *testing.T) {
 		{"alice", 501, 0},
 		{"alice\nEnvironment=OTHER=value", 501, 20},
 	} {
-		if _, err := agentUserData("fixture-123", nil, identity, false); err == nil {
+		if _, err := agentUserData("fixture-123", identity, false); err == nil {
 			t.Errorf("accepted invalid identity %+v", identity)
 		}
 	}
@@ -124,5 +124,22 @@ func TestAgentMetadataUsesLocalNoCloudMode(t *testing.T) {
 	}
 	if metadata["instance-id"] != "fixture-123" || metadata["local-hostname"] != "fixture" || metadata["dsmode"] != "local" {
 		t.Fatalf("unexpected NoCloud metadata: %#v", metadata)
+	}
+}
+
+// Regression: "optional: true" made systemd-networkd-wait-online time out on
+// every boot, delaying dockerd (machctl docker start) by about two minutes.
+func TestAgentNetworkConfigKeepsNICRequiredForOnline(t *testing.T) {
+	config := agentNetworkConfig("52:54:00:12:34:56")
+	for _, want := range []string{"version: 2", `macaddress: "52:54:00:12:34:56"`, "dhcp4: true", "dhcp-identifier: mac"} {
+		if !strings.Contains(config, want) {
+			t.Errorf("network-config lacks %q:\n%s", want, config)
+		}
+	}
+	if strings.Contains(config, "optional") {
+		t.Fatalf("network-config marks the NIC optional:\n%s", config)
+	}
+	if got := agentNetworkConfig(""); got != "version: 1\nconfig: []\n" {
+		t.Fatalf("isolated network-config = %q", got)
 	}
 }

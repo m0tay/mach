@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"debug/elf"
-	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
@@ -193,9 +192,25 @@ func hostGuestIdentity() (guestIdentity, error) {
 	return guestIdentity{name: account.Username, uid: uint32(os.Geteuid()), gid: uint32(os.Getegid())}, nil
 }
 
+// seedAgentFile is the guest agent's file name on the NoCloud seed ISO. It is
+// kept out of user-data: cloud-init parses and schema-checks user-data on every
+// boot, and a base64 agent there cost about 15 s before networking started.
+const seedAgentFile = "mach-agent"
+
 const provisionGuestUser = `set -eu
 marker=/var/lib/mach/agent-provisioned
 machine_id=$1 name=$2 uid=$3 gid=$4
+seed=/run/mach-cidata-provision
+device=$(blkid -L cidata 2>/dev/null || true)
+if [ -n "$device" ]; then
+    mkdir -p "$seed"
+    if timeout --kill-after=1s 5s mount -o ro,nosuid,nodev,noexec "$device" "$seed"; then
+        if [ -f "$seed/` + seedAgentFile + `" ] && ! cmp -s "$seed/` + seedAgentFile + `" /usr/local/bin/mach-agent; then
+            install -m 0755 "$seed/` + seedAgentFile + `" /usr/local/libexec/mach-agent.next
+        fi
+        timeout --kill-after=1s 5s umount "$seed" || true
+    fi
+fi
 if ! getent group "$gid" >/dev/null; then
     groupadd --gid "$gid" "mach-host-$gid"
 fi
@@ -209,12 +224,13 @@ if [ -f /usr/local/libexec/mach-agent.next ]; then
     mv -f /usr/local/libexec/mach-agent.next /usr/local/bin/mach-agent
     systemctl daemon-reload
 fi
+test -x /usr/local/bin/mach-agent
 systemctl enable --now mach-agent.service
 mkdir -p "${marker%/*}"
 printf '%s\n' "$machine_id" > "$marker"
 `
 
-func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers bool) ([]byte, error) {
+func agentUserData(id string, identity guestIdentity, shareUsers bool) ([]byte, error) {
 	if !guestUserName.MatchString(identity.name) || identity.name == "root" || identity.uid == 0 || identity.gid == 0 {
 		return nil, fmt.Errorf("cannot provision guest identity %q (%d:%d)", identity.name, identity.uid, identity.gid)
 	}
@@ -227,7 +243,6 @@ func agentUserData(id string, agent []byte, identity guestIdentity, shareUsers b
 		Init:  localCloudInitModules,
 		Users: []any{},
 		Files: []cloudFile{
-			{Path: "/usr/local/libexec/mach-agent.next", Permissions: "0755", Content: base64.StdEncoding.EncodeToString(agent), Encoding: "b64"},
 			{Path: "/usr/local/libexec/mach-enable-rosetta", Permissions: "0755", Content: enableRosetta},
 			{Path: "/usr/local/libexec/mach-agent-launch", Permissions: "0755", Content: launchGuestAgent},
 			{Path: "/etc/systemd/system/mach-console-log.service", Permissions: "0644", Content: consoleLogService},
@@ -265,6 +280,26 @@ func agentMetadata(id, name string) ([]byte, error) {
 	})
 }
 
+// agentNetworkConfig renders the NoCloud network-config. The NIC must stay
+// required for online (no netplan "optional: true"): with the only link
+// optional, systemd-networkd-wait-online can never succeed and times out after
+// two minutes, holding back network-online.target and with it dockerd, K3s and
+// cloud-init's later stages on every boot. The guest agent does not wait for
+// network-online, so a VM without DHCP still becomes reachable.
+func agentNetworkConfig(networkMAC string) string {
+	if networkMAC == "" {
+		return "version: 1\nconfig: []\n"
+	}
+	return fmt.Sprintf(`version: 2
+ethernets:
+  mach:
+    match:
+      macaddress: %q
+    dhcp4: true
+    dhcp-identifier: mac
+`, networkMAC)
+}
+
 func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkMAC string) error {
 	source, err := os.MkdirTemp(directory, ".cidata-")
 	if err != nil {
@@ -279,7 +314,7 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 	if err != nil {
 		return err
 	}
-	userData, err := agentUserData(id, agent, identity, shareUsers)
+	userData, err := agentUserData(id, identity, shareUsers)
 	if err != nil {
 		return err
 	}
@@ -292,19 +327,10 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 	if err := os.WriteFile(filepath.Join(source, "user-data"), userData, 0o600); err != nil {
 		return err
 	}
-	networkConfig := "version: 1\nconfig: []\n"
-	if networkMAC != "" {
-		networkConfig = fmt.Sprintf(`version: 2
-ethernets:
-  mach:
-    match:
-      macaddress: %q
-    dhcp4: true
-    dhcp-identifier: mac
-    optional: true
-`, networkMAC)
+	if err := os.WriteFile(filepath.Join(source, seedAgentFile), agent, 0o755); err != nil {
+		return err
 	}
-	if err := os.WriteFile(filepath.Join(source, "network-config"), []byte(networkConfig), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "network-config"), []byte(agentNetworkConfig(networkMAC)), 0o600); err != nil {
 		return err
 	}
 	seed := filepath.Join(directory, "cidata.iso")
