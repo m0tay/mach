@@ -1,8 +1,8 @@
 class Mach < Formula
   desc "Supersonic Linux virtualization & container engine for Apple Silicon"
   homepage "https://github.com/m0tay/mach"
-  url "https://github.com/m0tay/mach/releases/download/v0.18.0/mach-0.18.0-aarch64-apple-darwin.tar.gz"
-  sha256 "ce0554f15134485a4bc1524c124d43ce9e42bcc7f2eae773cadead8dfa4fe06f"
+  url "https://github.com/m0tay/mach/releases/download/v0.19.0/mach-0.19.0-aarch64-apple-darwin.tar.gz"
+  sha256 "ebe242d8443f20261fcadc75cae5119a33377ac003b441186389f87f99939af7"
   license "MIT"
 
   depends_on arch: :arm64
