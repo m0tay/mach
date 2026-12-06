@@ -1,10 +1,114 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"strings"
 )
+
+// splitWords is the small shell lexer used by the prompt. It deliberately
+// handles words, quotes, and escapes only; expansion belongs to the shell
+// command being executed.
+func splitWords(input string) ([]string, error) {
+	var words []string
+	var word strings.Builder
+	inWord := false
+	quote := rune(0)
+	escaped := false
+	for _, r := range input {
+		if escaped {
+			word.WriteRune(r)
+			inWord = true
+			escaped = false
+			continue
+		}
+		if quote == '\'' {
+			if r == '\'' {
+				quote = 0
+			} else {
+				word.WriteRune(r)
+				inWord = true
+			}
+			continue
+		}
+		if quote == '"' {
+			switch r {
+			case '"':
+				quote = 0
+			case '\\':
+				escaped = true
+			default:
+				word.WriteRune(r)
+				inWord = true
+			}
+			continue
+		}
+		switch r {
+		case '\\':
+			escaped = true
+			inWord = true
+		case '\'', '"':
+			quote = r
+			inWord = true
+		case ' ', '\t', '\n', '\r':
+			if inWord {
+				words = append(words, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteRune(r)
+			inWord = true
+		}
+	}
+	if escaped {
+		return nil, fmt.Errorf("unfinished escape")
+	}
+	if quote != 0 {
+		return nil, fmt.Errorf("unclosed quote")
+	}
+	if inWord {
+		words = append(words, word.String())
+	}
+	return words, nil
+}
+
+func promptWords(input string) ([]string, error) {
+	words, err := splitWords(input)
+	if err != nil {
+		return nil, err
+	}
+	if trailingSpace(input) {
+		words = append(words, "")
+	}
+	return words, nil
+}
+
+func trailingSpace(input string) bool {
+	quote, escaped := rune(0), false
+	var last rune
+	for _, r := range input {
+		last = r
+		if escaped {
+			escaped = false
+			continue
+		}
+		if quote != 0 {
+			if quote == '"' && r == '\\' {
+				escaped = true
+			} else if r == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch r {
+		case '\\':
+			escaped = true
+		case '\'', '"':
+			quote = r
+		}
+	}
+	return !escaped && quote == 0 && (last == ' ' || last == '\t' || last == '\n' || last == '\r')
+}
 
 // ViewName describes a resource name accepted by the command line.
 type ViewName struct {
@@ -97,7 +201,7 @@ func ambiguity(name string, matches []string) error {
 
 // candidates returns entries for the first word of input. It returns no
 // entries once a filter has started.
-func candidates(input string, views []ViewName, commands ...[]Command) []Candidate {
+func candidates(input string, views []ViewName) []Candidate {
 	words := strings.Fields(input)
 	if len(words) > 1 || (len(words) == 1 && strings.HasSuffix(input, " ")) {
 		return nil
@@ -121,23 +225,10 @@ func candidates(input string, views []ViewName, commands ...[]Command) []Candida
 			}
 		}
 	}
-	if len(commands) > 0 {
-		for _, command := range commands[0] {
-			if len(command.Path) == 0 || !strings.HasPrefix(strings.ToLower(command.Path[0]), needle) {
-				continue
-			}
-			group := command.Path[0]
-			if seen[strings.ToLower(group)] || viewWord(views, group) {
-				continue
-			}
-			seen[strings.ToLower(group)] = true
-			out = append(out, Candidate{Text: group, Desc: command.Desc})
-		}
-	}
 	return out
 }
 
-func completionWords(input string, views []ViewName, commands ...[]Command) []string {
+func completionWords(input string, views []ViewName) []string {
 	fields := strings.Fields(input)
 	word := ""
 	if len(fields) > 0 {
@@ -159,37 +250,6 @@ func completionWords(input string, views []ViewName, commands ...[]Command) []st
 			for _, alias := range view.Aliases {
 				if strings.HasPrefix(strings.ToLower(alias), needle) {
 					candidates = append(candidates, alias)
-				}
-			}
-		}
-	}
-	if len(commands) > 0 {
-		fields := strings.Fields(input)
-		if len(fields) == 0 || (len(fields) == 1 && !trailing) {
-			for _, command := range commands[0] {
-				if len(command.Path) > 0 && strings.HasPrefix(strings.ToLower(command.Path[0]), needle) && !containsFold(candidates, command.Path[0]) {
-					candidates = append(candidates, command.Path[0])
-				}
-			}
-		} else if len(fields) == 1 && trailing {
-			for _, command := range commands[0] {
-				if len(command.Path) > 1 && strings.EqualFold(fields[0], command.Path[0]) {
-					candidates = append(candidates, command.Path[1])
-				}
-			}
-		} else {
-			for _, command := range commands[0] {
-				if len(fields) < len(command.Path) || !equalWords(fields[:len(command.Path)], command.Path) || command.Args == nil {
-					continue
-				}
-				argIndex := len(fields) - len(command.Path) - 1
-				if trailing {
-					argIndex++
-				}
-				for _, arg := range command.Args(context.Background(), argIndex) {
-					if trailing || strings.HasPrefix(strings.ToLower(arg), needle) {
-						candidates = append(candidates, arg)
-					}
 				}
 			}
 		}
@@ -241,8 +301,8 @@ type completer struct {
 }
 
 // complete handles one Tab press. backwards is true for Shift-Tab.
-func (c *completer) complete(input string, views []ViewName, backwards bool, commands ...[]Command) (string, int) {
-	words := completionWords(input, views, commands...)
+func (c *completer) complete(input string, views []ViewName, backwards bool) (string, int) {
+	words := completionWords(input, views)
 	if !c.active || (input != c.input && input != c.output) {
 		c.input, c.output, c.words, c.index, c.active = input, input, words, -1, true
 		if len(words) == 0 {

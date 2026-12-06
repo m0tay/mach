@@ -2,16 +2,50 @@ package tui
 
 import (
 	"context"
-	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type commandTestResource struct {
 	name    string
 	aliases []string
+}
+
+func TestSplitWords(t *testing.T) {
+	got, err := splitWords(`vm create 'de bian' "--name" dev\ box`)
+	if err != nil || strings.Join(got, "|") != "vm|create|de bian|--name|dev box" {
+		t.Fatalf("split = %#v, %v", got, err)
+	}
+	if _, err := splitWords(`vm create "debian`); err == nil {
+		t.Fatal("unclosed quote accepted")
+	}
+}
+
+func TestShellPromptRouting(t *testing.T) {
+	var got []string
+	m := NewModel(context.Background(), nil, "test")
+	r := commandTestResource{name: "containers", aliases: []string{"docker"}}
+	m.resources = append(m.resources, r)
+	m.views = append(m.views, viewState{resource: r, table: newTable(r.Name(), r.Columns())})
+	m.shell = Shell{Groups: []string{"vm", "help", "version", "system"}, Command: func(args []string) *exec.Cmd {
+		got = append([]string(nil), args...)
+		return exec.Command("true")
+	}}
+	for _, test := range []struct {
+		line, want string
+	}{
+		{"vm", ""}, {"vm ls", "vm ls"}, {"docker", ""}, {"help", "help"}, {"--help", "--help"}, {"pods kube", ""},
+	} {
+		got = nil
+		m, _ = enterCommand(m, test.line)
+		if strings.Join(got, " ") != test.want {
+			t.Fatalf("%q routed to %#v, want %q", test.line, got, test.want)
+		}
+	}
 }
 
 func (r commandTestResource) Name() string                                  { return r.name }
@@ -21,19 +55,6 @@ func (r commandTestResource) List(context.Context) ([]Row, error)           { re
 func (r commandTestResource) Actions() []Action                             { return nil }
 func (r commandTestResource) Describe(context.Context, Row) (string, error) { return "", nil }
 
-func commandModel(execFn func([]string) (string, error)) Model {
-	m := NewModel(context.Background(), nil, "test")
-	r := commandTestResource{name: "containers", aliases: []string{"docker"}}
-	m.resources = append(m.resources, r)
-	m.views = append(m.views, viewState{resource: r, table: newTable(r.Name(), r.Columns())})
-	m.commands = []Command{
-		{Path: []string{"docker", "start"}, Usage: "docker start [CONTAINER]", Desc: "start a container", Args: func(context.Context, int) []string { return []string{"alpha", "beta"} }},
-		{Path: []string{"vm", "start"}, Usage: "vm start [MACHINE]", Desc: "start a VM", Args: func(context.Context, int) []string { return []string{"debian", "fedora"} }},
-	}
-	m.exec = func(_ context.Context, args []string) (string, error) { return execFn(args) }
-	return m
-}
-
 func enterCommand(m Model, input string) (Model, tea.Cmd) {
 	m, _ = update(m, key(":"))
 	for _, r := range input {
@@ -42,72 +63,91 @@ func enterCommand(m Model, input string) (Model, tea.Cmd) {
 	return update(m, special(tea.KeyEnter))
 }
 
-func TestCommandPromptAndExecution(t *testing.T) {
-	var got []string
-	m := commandModel(func(args []string) (string, error) { got = args; return "started", nil })
-	m, _ = enterCommand(m, "docker")
-	if m.current != 1 || len(got) != 0 {
-		t.Fatalf("docker view = %d, exec = %#v", m.current, got)
+func shellModel(calls *int) Model {
+	m := NewModel(context.Background(), nil, "test")
+	m.width, m.height = 80, 24
+	m.shell = Shell{
+		Groups: []string{"vm", "config", "help"},
+		Complete: func(_ context.Context, args []string) []Completion {
+			*calls++
+			all := map[string][]Completion{
+				"vm":        {{Value: "create", Args: "DISTRO [--name NAME]", Desc: "Create a VM"}, {Value: "ls", Args: "[--system]", Desc: "List VMs"}},
+				"vm create": {{Value: "debian"}, {Value: "ubuntu"}},
+				"config":    {{Value: "get", Args: "KEY", Desc: "One value"}, {Value: "list", Desc: "All"}, {Value: "set", Args: "KEY VALUE", Desc: "Change"}, {Value: "a1"}, {Value: "a2"}, {Value: "a3"}, {Value: "a4"}, {Value: "a5"}, {Value: "a6"}},
+			}
+			key := strings.Join(args[:len(args)-1], " ")
+			var out []Completion
+			for _, c := range all[key] {
+				if strings.HasPrefix(c.Value, args[len(args)-1]) {
+					out = append(out, c)
+				}
+			}
+			return out
+		},
+		Usage: func(args []string) string {
+			if len(args) >= 2 && args[0] == "vm" && args[1] == "create" {
+				return "machctl vm create DISTRO [--name NAME]"
+			}
+			return ""
+		},
+		Command: func([]string) *exec.Cmd { return exec.Command("true") },
 	}
-	m, cmd := enterCommand(m, "docker start")
-	m = run(m, cmd)
-	if strings.Join(got, " ") != "docker start" || m.mode != modeLogs || !strings.Contains(m.logs, "started") {
-		t.Fatalf("exec = %#v, mode=%d, logs=%q", got, m.mode, m.logs)
-	}
-
-	m = commandModel(func(args []string) (string, error) { got = args; return "", nil })
-	m, cmd = enterCommand(m, "vm start debian")
-	if !strings.Contains(m.View().Content, "running: machctl vm start debian") {
-		t.Fatal("running status missing")
-	}
-	m = run(m, cmd)
-	if strings.Join(got, " ") != "vm start debian" || !strings.Contains(m.View().Content, "done") {
-		t.Fatalf("args=%#v, view=%q", got, m.View().Content)
-	}
-
-	m = commandModel(func(args []string) (string, error) { return "partial", errors.New("failed") })
-	m, cmd = enterCommand(m, "docker start")
-	m = run(m, cmd)
-	if m.mode != modeLogs || !strings.Contains(m.logs, "partial\nfailed") || !strings.Contains(m.paneTitle, "failed") {
-		t.Fatal("error pane missing")
-	}
+	return m
 }
 
-func TestCommandPromptBottomAndCompletion(t *testing.T) {
-	m := commandModel(func([]string) (string, error) { return "", nil })
-	m.mode, m.command = modeCommand, "docker "
-	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	lines := strings.Split(m.View().Content, "\n")
-	if !strings.HasSuffix(lines[len(lines)-1], ": docker ") || !strings.Contains(lines[len(lines)-2], "start") {
-		t.Fatalf("bottom prompt = %#v", lines[len(lines)-2:])
+func typeCommand(m Model, input string) Model {
+	m, _ = update(m, key(":"))
+	for _, r := range input {
+		m, _ = update(m, key(string(r)))
 	}
-	var c completer
-	if got, _ := c.complete("docker ", m.viewNames(), false, m.commands); got != "docker start" {
-		t.Fatalf("verb completion = %q", got)
-	}
-	c.reset()
-	if got, _ := c.complete("vm start d", m.viewNames(), false, m.commands); got != "vm start debian" {
-		t.Fatalf("arg completion = %q", got)
-	}
-	c.reset()
-	if got, _ := c.complete("vm start de", m.viewNames(), false, m.commands); got != "vm start debian" {
-		t.Fatalf("prefix completion = %q", got)
-	}
+	return m
 }
 
-func TestArgPopupAfterVerb(t *testing.T) {
+func TestPromptPopupAndUsage(t *testing.T) {
 	calls := 0
-	cmds := cacheArgs([]Command{
-		{Path: []string{"config", "get"}, Args: func(context.Context, int) []string { calls++; return []string{"rosetta", "dns.enabled"} }},
-		{Path: []string{"config", "list"}},
-	})
-	for range 3 {
-		got := completionCandidates("config get ", nil, cmds)
-		if len(got) != 2 || got[0].Text != "rosetta" {
-			t.Fatalf("candidates = %#v, want config keys", got)
-		}
+	m := typeCommand(shellModel(&calls), "vm ")
+	lines := strings.Split(ansi.Strip(m.view()), "\n")
+	last := lines[len(lines)-1]
+	if !strings.HasPrefix(last, ":vm ") {
+		t.Fatalf("prompt line = %q, want \":vm \" with no space after the colon", last)
 	}
-	if calls != 1 {
-		t.Fatalf("Args called %d times, want 1 (cached)", calls)
+	create, ls := lines[len(lines)-3], lines[len(lines)-2]
+	if !strings.HasPrefix(create, "create") || !strings.HasPrefix(ls, "ls") || strings.Index(create, "DISTRO") != strings.Index(ls, "[--system]") {
+		t.Fatalf("popup columns not aligned:\n%s\n%s", create, ls)
+	}
+	if strings.Contains(create, "vm create") {
+		t.Fatalf("popup repeats the command path: %q", create)
+	}
+	m = typeCommand(shellModel(&calls), "vm create ")
+	lines = strings.Split(ansi.Strip(m.view()), "\n")
+	if got := lines[len(lines)-2]; !strings.HasPrefix(got, "machctl vm create DISTRO") {
+		t.Fatalf("usage line = %q", got)
+	}
+	m = typeCommand(shellModel(&calls), "config ")
+	if !strings.Contains(ansi.Strip(m.view()), "more") {
+		t.Fatal("popup with over 8 candidates has no \"more\" line")
+	}
+}
+
+func TestCompleteCachedAndTab(t *testing.T) {
+	calls := 0
+	m := typeCommand(shellModel(&calls), "vm c")
+	_ = m.view()
+	before := calls
+	for range 5 {
+		_ = m.view()
+	}
+	if calls != before {
+		t.Fatalf("Complete called %d more times across redraws, want cached", calls-before)
+	}
+	m, _ = update(m, special(tea.KeyTab))
+	if m.command != "vm create " {
+		t.Fatalf("unique completion = %q, want trailing space", m.command)
+	}
+	m = typeCommand(shellModel(&calls), "config ")
+	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, special(tea.KeyTab))
+	if m.command != "config get " {
+		t.Fatalf("cycling = %q, want \"config get \"", m.command)
 	}
 }
