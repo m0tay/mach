@@ -350,7 +350,11 @@ func TestDockerMutationContract(t *testing.T) {
 		if !ok || engine != "docker" || got != desired {
 			t.Errorf("%s mapped to %q %q, %v", command, engine, got, ok)
 		}
-		if got := adminCommandTimeout(command); got != 5*time.Minute {
+		want := 5 * time.Minute
+		if command == "docker enable" || command == "docker start" {
+			want = 25 * time.Minute // may provision mach-system on a fresh install
+		}
+		if got := adminCommandTimeout(command); got != want {
 			t.Errorf("%s timeout = %s", command, got)
 		}
 		args := strings.Fields(command)

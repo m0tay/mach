@@ -521,7 +521,11 @@ func adminCommandTimeout(command string) time.Duration {
 	switch command {
 	case "vm clone", "vm create":
 		return 15 * time.Minute
-	case "docker enable", "docker disable", "docker start", "docker stop", "docker restart",
+	case "docker enable", "docker start":
+		// The first enable or start on a fresh install creates mach-system and
+		// installs Docker and K3s inside it.
+		return 25 * time.Minute
+	case "docker disable", "docker stop", "docker restart",
 		"vm start", "vm restart": // starts may queue behind the controller's boot gate
 		return 5 * time.Minute
 	case "docker import", "vm export", "vm import":
