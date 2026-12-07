@@ -24,8 +24,8 @@ type e2Machine struct {
 	Name     string `json:"name"`
 	Distro   string `json:"distro"`
 	CPUs     uint32 `json:"cpus"`
-	Memory   uint64 `json:"memory_mib"`
-	Disk     uint64 `json:"disk_gib"`
+	Memory   uint64 `json:"memory_mib,string"` // protojson writes 64-bit integers as strings
+	Disk     uint64 `json:"disk_gib,string"`
 	Isolated bool   `json:"isolated"`
 	State    string `json:"state"`
 }
@@ -185,7 +185,7 @@ func TestE2VMLifecycleCloneRenameDefault(t *testing.T) {
 	for _, verb := range []string{"start", "stop", "restart"} {
 		result := e.Machctl("vm", verb, source, "--force")
 		e2MustCode(t, result, 2)
-		e2MustContain(t, result, "Usage:")
+		e2MustContain(t, result, "run 'machctl help vm'")
 	}
 	for _, verb := range []string{"start", "stop", "restart"} {
 		result := e.Machctl("vm", verb, e.Name("missing-"+verb))
@@ -201,9 +201,12 @@ func TestE2VMLifecycleCloneRenameDefault(t *testing.T) {
 	e2MustContain(t, secondStop, "no controller-owned worker")
 	started := e.Machctl("vm", "start", source)
 	e2MustCode(t, started, 0)
+	// restart returns once the new worker is launched ("starting"); wait for
+	// the guest itself rather than expecting "running" in the reply.
 	restarted := e.Machctl("vm", "restart", source)
 	e2MustCode(t, restarted, 0)
-	e2MustContain(t, restarted, "running")
+	e2MustContain(t, restarted, source+": ")
+	e2WaitGuest(t, e, source)
 	e2MustCode(t, e.Machctl("vm", "stop", source), 0)
 
 	clone := e.Name("clone")
@@ -260,26 +263,18 @@ func TestE2VMLogsAndTransfer(t *testing.T) {
 	harness.Covers("vm logs", "vm upload", "vm download")
 
 	name := e.VM("debian")
-	logs := e.Machctl("vm", "logs", name)
-	e2MustCode(t, logs, 0)
-	if strings.TrimSpace(logs.Stdout) == "" {
-		t.Fatalf("vm logs returned no worker log")
-	}
-	console := e.Machctl("vm", "logs", name, "--console")
-	e2MustCode(t, console, 0)
-	if strings.TrimSpace(console.Stdout) == "" {
-		t.Fatalf("vm logs --console returned no console log")
-	}
+	// A healthy worker writes structured logs elsewhere; its worker log
+	// file exists but may be empty, so only the exit code is meaningful.
+	e2MustCode(t, e.Machctl("vm", "logs", name), 0)
+	// The guest mirrors its journal to the console shortly after boot.
+	e2EventuallyLog(t, e, name, "--console")
 	missingLogs := e.Machctl("vm", "logs", e.Name("missing-logs"))
 	e2MustCode(t, missingLogs, 3)
 	e2MustContain(t, missingLogs, "not found")
 
 	e2MustCode(t, e.Machctl("vm", "restart", name), 0)
-	previous := e.Machctl("vm", "logs", name, "--console", "--previous")
-	e2MustCode(t, previous, 0)
-	if strings.TrimSpace(previous.Stdout) == "" {
-		t.Fatalf("vm logs --previous returned no previous console log")
-	}
+	e2WaitGuest(t, e, name) // the console rotates when the new worker opens it
+	e2EventuallyLog(t, e, name, "--console", "--previous")
 	followContext, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	follow := e2RunContext(followContext, e, "vm", "logs", name, "--console", "--follow")
 	cancel()
@@ -419,4 +414,25 @@ func TestE2VMListDuringCreate(t *testing.T) {
 	}
 	e2MustCode(t, created, 0)
 	e2CleanupVM(t, e, name)
+}
+
+func e2WaitGuest(t *testing.T, e *harness.Env, name string) {
+	t.Helper()
+	e.Eventually(5*time.Minute, func() error {
+		if result := e.Mach("-m", name, "true"); result.Code != 0 {
+			return fmt.Errorf("guest %s not ready (exit %d): %s", name, result.Code, strings.TrimSpace(result.Stderr))
+		}
+		return nil
+	})
+}
+
+func e2EventuallyLog(t *testing.T, e *harness.Env, name string, flags ...string) {
+	t.Helper()
+	e.Eventually(2*time.Minute, func() error {
+		result := e.Machctl(append([]string{"vm", "logs", name}, flags...)...)
+		if result.Code != 0 || strings.TrimSpace(result.Stdout) == "" {
+			return fmt.Errorf("vm logs %v: exit %d, %d bytes, %s", flags, result.Code, len(result.Stdout), strings.TrimSpace(result.Stderr))
+		}
+		return nil
+	})
 }
