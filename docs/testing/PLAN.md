@@ -91,6 +91,31 @@ Tests run on the user's own Mac, alongside their real Mach install (Homebrew, ni
 
 The user's real VMs may be running during tests. The guard proves they were left alone.
 
+## Baseline live results (C0, 2026-12-07)
+
+All nine suites ran one at a time, each wrapped in `scripts/guarded.sh`. Each used a private state root, and the user's `nabo` VM kept running throughout. The final host verify was clean, and no scratch folders, worktrees or processes were left behind.
+
+| Suite | Result | Time |
+| --- | --- | ---: |
+| `test-cli` | pass | 62 s |
+| `test-go-live-isolated` | pass | 138 s |
+| `test-live` | pass | 153 s |
+| `test-go-export-import-live` | pass | 98 s |
+| `test-go-legacy-bootstrap` | pass | 48 s |
+| `test-go-lease-live` | pass | 50 s |
+| `test-go-concurrent-boot-live` (`N=2 ROUNDS=2`, capped for a 16 GiB Mac with a VM running) | pass | 46 s |
+| `test-go-upgrade-live` | pass | 48 s |
+| `test-go-fresh-engine-live` | pass | 89 s |
+
+Not run, by the machine-safety rules:
+- `test-go-resolver-live` and `test-go-apple-container-live` (sudo, `/etc/resolver`);
+- `test-go-package-install` (drives the user's Homebrew);
+- `test-go-migration` (needs the user's legacy VM directory).
+
+Guard tuning found on the first attempt: a running VM's `efi_vars.bin` is rewritten by Virtualization.framework (same content, new mtime), so it now counts as VM runtime state.
+
+Unit gate (U1, real run outside the agent sandbox): **62.1 %** of 9822 statements with glue excluded. Every package threshold starts at its current floor in `coverage/thresholds.json`.
+
 ## Coverage policy
 
 - `coverage/thresholds.json` lists a minimum per package (target 95, raised over time and never lowered), plus an **explicit, reviewed exclusion list** of files whose code only runs against real Apple frameworks:

@@ -6,4 +6,5 @@
 .idea/
 .claude/settings.local.json
 /dist
-coverage.out
+/coverage/*.out
+/coverage/*.html

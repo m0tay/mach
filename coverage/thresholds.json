@@ -1,0 +1,41 @@
+{
+  "default": 95,
+  "packages": {
+    "github.com/m0tay/mach/cmd/mach": 54,
+    "github.com/m0tay/mach/cmd/mach-agent": 0,
+    "github.com/m0tay/mach/internal/applecontainer": 57,
+    "github.com/m0tay/mach/internal/control": 55,
+    "github.com/m0tay/mach/internal/dockerapi": 76,
+    "github.com/m0tay/mach/internal/dockercontext": 95,
+    "github.com/m0tay/mach/internal/fdpass": 83,
+    "github.com/m0tay/mach/internal/guest": 90,
+    "github.com/m0tay/mach/internal/kubeapi": 75,
+    "github.com/m0tay/mach/internal/kubecontext": 71,
+    "github.com/m0tay/mach/internal/legacy": 82,
+    "github.com/m0tay/mach/internal/logx": 65,
+    "github.com/m0tay/mach/internal/machdns": 82,
+    "github.com/m0tay/mach/internal/menu": 91,
+    "github.com/m0tay/mach/internal/portfwd": 92,
+    "github.com/m0tay/mach/internal/sshclient": 68,
+    "github.com/m0tay/mach/internal/tui": 82,
+    "github.com/m0tay/mach/internal/worker": 60
+  },
+  "exclude": [
+    {
+      "glob": "internal/worker/*_darwin_arm64.go",
+      "reason": "Apple Virtualization.framework glue; covered by e2e."
+    },
+    {
+      "glob": "internal/menu/appkit_darwin.go",
+      "reason": "AppKit glue; covered by e2e."
+    },
+    {
+      "glob": "internal/gen/**",
+      "reason": "Generated protobuf code; covered by e2e."
+    },
+    {
+      "glob": "cmd/mach-agent/main.go",
+      "reason": "Guest entrypoint; covered by e2e."
+    }
+  ]
+}

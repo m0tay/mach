@@ -41,7 +41,35 @@ test:
     scripts/guarded.sh go test ./...
 
 coverage:
-    scripts/guarded.sh go test ./... -coverprofile=coverage.out
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p coverage
+    TMPDIR=/private/tmp/mg CGO_ENABLED=0 scripts/guarded.sh go test ./... -coverprofile=coverage/unit.raw.out
+    python3 scripts/coverage.py coverage/unit.raw.out --output coverage/unit.out --thresholds coverage/thresholds.json
+
+coverage-html:
+    mkdir -p coverage
+    python3 scripts/coverage.py coverage/unit.raw.out --output coverage/unit.out --html coverage/report.html --thresholds coverage/thresholds.json
+
+coverage-all:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p coverage
+    if [[ -z "${GOCOVERDIR:-}" ]]; then
+        echo "No e2e coverage data found (GOCOVERDIR is unset)."
+        exit 0
+    fi
+    dirs=$(IFS=,; echo "${GOCOVERDIR//:/,}")
+    if [[ ! -d "${GOCOVERDIR%%:*}" ]]; then
+        echo "No e2e coverage data found."
+        exit 0
+    fi
+    go tool covdata textfmt -i="$dirs" -o=coverage/e2e.raw.out
+    inputs=()
+    [[ -f coverage/unit.raw.out ]] && inputs+=(coverage/unit.raw.out)
+    inputs+=(coverage/e2e.raw.out)
+    python3 scripts/coverage.py --merge-output coverage/all.raw.out --merge-inputs "${inputs[@]}"
+    python3 scripts/coverage.py coverage/all.raw.out --include-excluded --report-only
 
 # Placeholder until the e2e harness (task E1) lands; always guard-wrapped.
 test-e2e *ARGS:
@@ -60,6 +88,7 @@ go-check:
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_homebrew_go.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_port_perf_extra.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_machine_guard.py
+    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_coverage.py
     ./scripts/test_stage_go_install.sh
     git diff --exit-code -- internal/gen
 
