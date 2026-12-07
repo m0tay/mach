@@ -122,6 +122,9 @@ func Start(t *testing.T, opts ...Option) *Env {
 	if err := e1InstallBinaries(e.bin); err != nil {
 		e1StartFailure(t, e, fmt.Errorf("install e2e binaries: %w", err))
 	}
+	if err := e1LinkHostTools(filepath.Join(root, "hostbin")); err != nil {
+		e1StartFailure(t, e, fmt.Errorf("link host tools: %w", err))
+	}
 	if err := e1SeedCache(root); err != nil {
 		e1StartFailure(t, e, fmt.Errorf("seed e2e image cache: %w", err))
 	}
@@ -444,7 +447,9 @@ func e1Env(e *Env) []string {
 	values = e1SetEnv(values, "MACH_DNS_ADDRESS", e.dns)
 	values = e1SetEnv(values, "MACH_PROXY_ADDRESS", e.proxy)
 	values = e1SetEnv(values, "GOCOVERDIR", filepath.Join(e.root, "cover"))
-	values = e1SetEnv(values, "PATH", e.bin+":/usr/bin:/bin:/usr/sbin:/sbin")
+	// hostbin holds only symlinks to docker and kubectl: the directories
+	// they live in may also hold the user's installed mach.
+	values = e1SetEnv(values, "PATH", e.bin+":"+filepath.Join(e.root, "hostbin")+":/usr/bin:/bin:/usr/sbin:/sbin")
 	return values
 }
 
@@ -886,4 +891,25 @@ func e1SeedCache(root string) error {
 func e1WriteK3sPort(root, address string) error {
 	port := strings.TrimPrefix(address, "127.0.0.1:")
 	return os.WriteFile(filepath.Join(root, "config.yaml"), []byte("k8s:\n  port: "+port+"\n"), 0o600)
+}
+
+// e1LinkHostTools exposes the host docker and kubectl CLIs (which machctl
+// drives for context handoff) without the rest of their directories.
+func e1LinkHostTools(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	for _, name := range []string{"docker", "kubectl"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		if path, err = filepath.Abs(path); err != nil {
+			return err
+		}
+		if err := os.Symlink(path, filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

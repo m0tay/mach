@@ -45,8 +45,8 @@ func TestEngineCommands(t *testing.T) {
 			path string
 			want string
 		}{
-			{name: "relative", path: "relative", want: "Usage: machctl docker import"},
-			{name: "missing", path: filepath.Join(t.TempDir(), "missing"), want: "Docker import source"},
+			{name: "relative", path: "relative", want: "expected DIR; run 'machctl help docker'"},
+			{name: "missing", path: filepath.Join(t.TempDir(), "missing"), want: "inspect import source: lstat"},
 			{name: "state overlap", path: overlap, want: "state roots overlap"},
 		}
 		for _, tc := range cases {
@@ -68,7 +68,7 @@ func TestEngineCommands(t *testing.T) {
 		if result := e.Machctl("docker", "enable"); result.Code != 0 || !strings.Contains(result.Stdout, "docker: running") {
 			t.Fatalf("docker enable: %+v", result)
 		}
-		if result := e.Machctl("docker", "status"); result.Code != 0 || !strings.Contains(result.Stdout, "state: running") {
+		if result := e.Machctl("docker", "status"); result.Code != 0 || !e3Field(result.Stdout, "state", "running") {
 			t.Fatalf("docker status after enable: %+v", result)
 		}
 		if result := e.Machctl("docker", "logs", "--lines", "20"); result.Code != 0 {
@@ -78,7 +78,7 @@ func TestEngineCommands(t *testing.T) {
 			t.Fatalf("docker stop: %+v", result)
 		}
 		stopped := e.Machctl("docker", "status")
-		if stopped.Code != 0 || (!strings.Contains(stopped.Stdout, "state: stopped") && !strings.Contains(stopped.Stdout, "state: unavailable")) {
+		if stopped.Code != 0 || (!e3Field(stopped.Stdout, "state", "stopped") && !e3Field(stopped.Stdout, "state", "unavailable")) {
 			t.Fatalf("docker status after stop: %+v", stopped)
 		}
 		if result := e.Machctl("docker", "start"); result.Code != 0 || !strings.Contains(result.Stdout, "docker: running") {
@@ -90,7 +90,7 @@ func TestEngineCommands(t *testing.T) {
 		if result := e.Machctl("docker", "disable"); result.Code != 0 || !strings.Contains(result.Stdout, "docker: disabled") {
 			t.Fatalf("docker disable: %+v", result)
 		}
-		if result := e.Machctl("docker", "status"); result.Code != 0 || !strings.Contains(result.Stdout, "state: disabled") {
+		if result := e.Machctl("docker", "status"); result.Code != 0 || !e3Field(result.Stdout, "state", "disabled") {
 			t.Fatalf("docker status after disable: %+v", result)
 		}
 		if result := e.Machctl("docker", "enable"); result.Code != 0 || !strings.Contains(result.Stdout, "docker: running") {
@@ -133,7 +133,7 @@ func TestEngineCommands(t *testing.T) {
 	t.Run("k8s workload and kubeconfig", func(t *testing.T) {
 		harness.Covers("k8s status", "k8s kubeconfig")
 		kubectl := harness.LookHost(t, "kubectl")
-		if result := e.Machctl("k8s", "status"); result.Code != 0 || !strings.Contains(result.Stdout, "state: reachable") {
+		if result := e.Machctl("k8s", "status"); result.Code != 0 || !e3Field(result.Stdout, "state", "reachable") {
 			t.Fatalf("k8s status: %+v", result)
 		}
 		config := e.Machctl("k8s", "kubeconfig")
@@ -194,7 +194,7 @@ exit 1
 
 	t.Run("docker and k3s image stores are separate", func(t *testing.T) {
 		harness.Covers("k8s status")
-		if result := e.Machctl("k8s", "status"); result.Code != 0 || !strings.Contains(result.Stdout, "state: reachable") {
+		if result := e.Machctl("k8s", "status"); result.Code != 0 || !e3Field(result.Stdout, "state", "reachable") {
 			t.Fatalf("k8s status before image-store check: %+v", result)
 		}
 		dockerOnlyImage = strings.ToLower(e.Name("docker-only")) + ":local"
@@ -206,13 +206,39 @@ exit 1
 		if inspect.Code != 0 {
 			t.Fatalf("docker image inspect: %+v", inspect)
 		}
-		images := e.Mach("-m", "mach-system", "-u", "root", "ctr", "--namespace", "k8s.io", "images", "list")
+		// k3s ctr talks to K3s's own containerd (/run/k3s/containerd), not the
+		// default containerd socket Docker uses.
+		images := e.Mach("-m", "mach-system", "-u", "root", "k3s", "ctr", "--namespace", "k8s.io", "images", "list")
 		if images.Code != 0 {
 			t.Fatalf("k3s containerd image list: %+v", images)
+		}
+		// The workload subtest pulled nginx through K3s: seeing it proves this
+		// is the K3s store before asserting the Docker-only tag is absent.
+		if !strings.Contains(images.Stdout, "nginx") {
+			t.Fatalf("K3s containerd store does not list the workload's nginx image:\n%s", images.Stdout)
 		}
 		if strings.Contains(images.Stdout, dockerOnlyImage) {
 			t.Fatalf("Docker-only image appeared in K3s containerd: %s", dockerOnlyImage)
 		}
+	})
+
+	t.Run("dashboard shows live engine objects", func(t *testing.T) {
+		harness.Covers("docker status", "k8s status")
+		if dockerContainer == "" {
+			t.Skip("published-port subtest did not start a container")
+		}
+		u := e.TUI(160, 30)
+		u.WaitFor("· vm", 10*time.Second)
+		for view, want := range map[string]string{"containers": "nginx:alpine", "nodes": "Ready"} {
+			u.Send(":")
+			u.Type(view)
+			u.Send("Enter")
+			u.WaitFor("· "+view, 10*time.Second)
+			u.WaitFor(want, 30*time.Second)
+		}
+		u.Send(":")
+		u.Type("q")
+		u.Send("Enter")
 	})
 
 	t.Run("apple container read-only commands", func(t *testing.T) {
@@ -257,4 +283,15 @@ func e3FreePort(t *testing.T) int {
 	}
 	defer listener.Close()
 	return listener.Addr().(*net.TCPAddr).Port
+}
+
+// e3Field reports whether status output has "key:" followed by value; the
+// status renderer pads keys into an aligned column.
+func e3Field(output, key, value string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == key && strings.TrimSpace(v) == value {
+			return true
+		}
+	}
+	return false
 }
