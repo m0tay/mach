@@ -25,6 +25,22 @@ type dockerBackend interface {
 
 type controllerDockerBackend struct{ server *server }
 
+var (
+	dockerBackendStartGuest = func(b controllerDockerBackend, ctx context.Context, machine *api.Machine) (guest.GuestServiceClient, func() error, error) {
+		return b.startGuest(ctx, machine)
+	}
+	dockerBackendStartDockerRelay = func(s *server, ctx context.Context, machineID string) error {
+		return s.startManagedDockerRelay(ctx, machineID)
+	}
+	dockerBackendStopDockerRelay = func(s *server, ctx context.Context) error { return s.stopManagedDockerRelay(ctx) }
+	dockerBackendStartK3sRelay   = func(s *server, ctx context.Context, machine *api.Machine) error {
+		return s.startManagedK3sRelay(ctx, machine)
+	}
+	dockerBackendStopK3sRelay     = func(s *server, ctx context.Context) error { return s.stopManagedK3sRelay(ctx) }
+	dockerBackendStartPortForward = func(s *server, machineID string) { s.startManagedPortForwarding(machineID) }
+	dockerBackendStopPortForward  = func(s *server) { s.stopManagedPortForwarding() }
+)
+
 func (s *server) activeDockerBackend() dockerBackend {
 	if s.dockerBackend != nil {
 		return s.dockerBackend
@@ -33,7 +49,7 @@ func (s *server) activeDockerBackend() dockerBackend {
 }
 
 func (b controllerDockerBackend) Start(ctx context.Context, machine *api.Machine) error {
-	client, cleanup, err := b.startGuest(ctx, machine)
+	client, cleanup, err := dockerBackendStartGuest(b, ctx, machine)
 	if err != nil {
 		return err
 	}
@@ -41,31 +57,31 @@ func (b controllerDockerBackend) Start(ctx context.Context, machine *api.Machine
 	if err := runDockerSystemctl(ctx, client, "start"); err != nil {
 		return err
 	}
-	if err := b.server.startManagedDockerRelay(ctx, machine.GetId()); err != nil {
+	if err := dockerBackendStartDockerRelay(b.server, ctx, machine.GetId()); err != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = runDockerSystemctl(cleanupCtx, client, "stop")
 		return err
 	}
-	if err := b.server.startManagedK3sRelay(ctx, machine); err != nil {
-		_ = b.server.stopManagedDockerRelay(context.Background())
+	if err := dockerBackendStartK3sRelay(b.server, ctx, machine); err != nil {
+		_ = dockerBackendStopDockerRelay(b.server, context.Background())
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = runDockerSystemctl(cleanupCtx, client, "stop")
 		return err
 	}
-	b.server.startManagedPortForwarding(machine.GetId())
+	dockerBackendStartPortForward(b.server, machine.GetId())
 	return nil
 }
 
 func (b controllerDockerBackend) Stop(ctx context.Context, machine *api.Machine) error {
-	b.server.stopManagedPortForwarding()
-	if err := b.server.stopManagedK3sRelay(ctx); err != nil {
-		b.server.startManagedPortForwarding(machine.GetId())
+	dockerBackendStopPortForward(b.server)
+	if err := dockerBackendStopK3sRelay(b.server, ctx); err != nil {
+		dockerBackendStartPortForward(b.server, machine.GetId())
 		return err
 	}
-	if err := b.server.stopManagedDockerRelay(ctx); err != nil {
-		b.server.startManagedPortForwarding(machine.GetId())
+	if err := dockerBackendStopDockerRelay(b.server, ctx); err != nil {
+		dockerBackendStartPortForward(b.server, machine.GetId())
 		return err
 	}
 	if b.server.workers.state(machine.GetId()) == "unknown" {
@@ -80,7 +96,7 @@ func (b controllerDockerBackend) Stop(ctx context.Context, machine *api.Machine)
 }
 
 func (b controllerDockerBackend) Restart(ctx context.Context, machine *api.Machine) error {
-	client, cleanup, err := b.startGuest(ctx, machine)
+	client, cleanup, err := dockerBackendStartGuest(b, ctx, machine)
 	if err != nil {
 		return err
 	}
@@ -88,21 +104,21 @@ func (b controllerDockerBackend) Restart(ctx context.Context, machine *api.Machi
 	if err := runDockerSystemctl(ctx, client, "restart"); err != nil {
 		return err
 	}
-	b.server.stopManagedPortForwarding()
-	if err := b.server.startManagedDockerRelay(ctx, machine.GetId()); err != nil {
+	dockerBackendStopPortForward(b.server)
+	if err := dockerBackendStartDockerRelay(b.server, ctx, machine.GetId()); err != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = runDockerSystemctl(cleanupCtx, client, "stop")
 		return err
 	}
-	if err := b.server.startManagedK3sRelay(ctx, machine); err != nil {
-		_ = b.server.stopManagedDockerRelay(context.Background())
+	if err := dockerBackendStartK3sRelay(b.server, ctx, machine); err != nil {
+		_ = dockerBackendStopDockerRelay(b.server, context.Background())
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = runDockerSystemctl(cleanupCtx, client, "stop")
 		return err
 	}
-	b.server.startManagedPortForwarding(machine.GetId())
+	dockerBackendStartPortForward(b.server, machine.GetId())
 	return nil
 }
 
