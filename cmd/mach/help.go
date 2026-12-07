@@ -44,6 +44,9 @@ func formatUsage(commands []adminCommandMetadata, overview bool) string {
 }
 
 func formatUsageFor(commands []adminCommandMetadata, overview bool, style styler) string {
+	if len(commands) == 0 {
+		return ""
+	}
 	var out strings.Builder
 	table := tabwriter.NewWriter(&out, 0, 8, 2, ' ', 0)
 	for _, command := range commands {
