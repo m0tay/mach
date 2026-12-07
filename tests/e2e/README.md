@@ -7,6 +7,9 @@ just test-e2e
 just test-e2e-one TestName
 ```
 
+The upgrade journey is covered by `just test-go-upgrade-live`, so it is not
+duplicated in the e2e journey tests.
+
 The harness builds cover-instrumented `machd`, `machctl`, and `mach` binaries
 once per test process, starts a foreground controller, and gives every child a
 private state root under `/private/tmp/me-<run>`. It also isolates `HOME`,
@@ -38,3 +41,8 @@ copies logs to `tests/e2e/artifacts/<run>/`.
 - `e.RestartController()` stops the private controller by its PID and starts
   it again (never launchd); running VMs stop with it. `e.DNSAddress()` is the
   private DNS listener for `dig @127.0.0.1 -p PORT`.
+
+The Linux guest unit recipe may also use Docker Sandboxes (`sbx`) as an
+optional alternative Linux runner. `sbx` cannot run the macOS
+Virtualization.framework controller, so host e2e journeys still run on Apple
+Silicon with Mach.

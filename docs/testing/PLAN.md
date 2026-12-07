@@ -125,10 +125,14 @@ Unit gate (U1, real run outside the agent sandbox): **62.1 %** of 9822 statement
 | E1 harness | private controller, cover-built `machd` + `mach-agent`, preflight refusals, private tmux, read-only APFS-clone image seeding |
 | E2–E6 | 37 e2e tests; `just test-e2e` passes in 11 min under the guard, processes unchanged, no state left behind |
 | Unit + e2e (`just coverage-all`, same file set as the unit gate) | **83.9 %** (1585 of 9869 statements uncovered) |
+| E7 journeys | first run (create prompt, shell, reuse), controller restart survival with Docker, DNS + published port through the private listener, request-ID tracing of a failed dashboard job; upgrade stays with `just test-go-upgrade-live` |
+| `just test-guest` | the Linux-only `internal/guest` tests cross-compiled and run in a private VM for the first time; coverage returns to `$GOCOVERDIR/guest-<run>` |
 
 E2e exclusions, each unit-tested through fakes and listed in `tests/e2e/commands_test.go`: `dns enable|disable` (sudo, `/etc/resolver`), `system start|stop|restart|install|uninstall` (real launchd labels), `container setup|dns|start|stop` (the system-wide Apple container service). `container status|doctor` run read-only.
 
 The `control` and `dockerapi` floors were corrected from 70/93 to 69/92: pass 2 raised them from the rounded report value (69.96 %, 92.96 %), which put them above the measured coverage.
+
+Linux-only guest tests that had never run before were stale and are fixed: the transfer test still assumed the old 64 KiB upload/download chunk (the limit is 256 KiB), and the retained-child signal fixture relied on bash resetting `trap '' TERM` in a subshell, which dash does not.
 
 Product findings from the live runs (not yet fixed):
 - `mach` on a pty that reports 0×0 fails with "terminal dimensions must be between 1 and 65535" instead of using a default size.

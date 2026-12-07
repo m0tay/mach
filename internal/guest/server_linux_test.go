@@ -188,9 +188,11 @@ func TestAgentHealthAndExec(t *testing.T) {
 }
 
 func TestSignalCommandReachesRetainedChild(t *testing.T) {
-	cmd := exec.Command("/bin/sh", "-c", `trap '' TERM
-(trap - TERM; exec sleep 60) &
+	// Start the child before the parent ignores TERM: dash (Debian's sh)
+	// keeps a trap '' TERM ignored in subshells even after trap - TERM.
+	cmd := exec.Command("/bin/sh", "-c", `sleep 60 &
 child=$!
+trap '' TERM
 printf ready
 wait "$child"
 exit 47`)

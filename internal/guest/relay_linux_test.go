@@ -51,7 +51,9 @@ func TestGuestTransfer(t *testing.T) {
 	if err := invalid.Send(header); err != nil {
 		t.Fatal(err)
 	}
-	if err := invalid.Send(&api.TransferRequest{Payload: &api.TransferRequest_Data{Data: make([]byte, maxChunk+1)}}); err != nil {
+	// Upload chunks are capped at transferChunk (256 KiB), not the 64 KiB
+	// exec/proxy maxChunk; a maxChunk+1 chunk is valid and would just wait.
+	if err := invalid.Send(&api.TransferRequest{Payload: &api.TransferRequest_Data{Data: make([]byte, transferChunk+1)}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := invalid.Recv(); status.Code(err) != codes.InvalidArgument {
@@ -77,7 +79,7 @@ func TestGuestTransfer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(message.GetData()) > maxChunk {
+		if len(message.GetData()) > transferChunk {
 			t.Fatalf("oversized response: %d", len(message.GetData()))
 		}
 		got = append(got, message.GetData()...)

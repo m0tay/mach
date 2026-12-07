@@ -79,6 +79,9 @@ test-e2e-one PATTERN:
     GOCOVERDIR=/private/tmp/mg/e2e-cover MACH_E2E=1 scripts/guarded.sh go test -tags e2e -timeout 90m -p 1 ./tests/e2e/... -run '{{PATTERN}}'
     @echo "E2E coverage data: /private/tmp/mg/e2e-cover"
 
+test-guest:
+    just test-e2e-one TestGuestUnits
+
 # Check a snapshot taken with `scripts/machine_guard.py snapshot FILE`.
 guard-verify FILE:
     python3 scripts/machine_guard.py verify "{{FILE}}"
