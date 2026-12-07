@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -19,6 +20,10 @@ const (
 	maxGuestStreamChunk = 64 << 10
 	transferChunk       = 256 << 10
 )
+
+var p6TransferClient = func(s *server, ctx context.Context, name string) (guest.GuestServiceClient, func() error, error) {
+	return s.machineGuestClient(ctx, name)
+}
 
 func (s *server) Transfer(stream grpc.BidiStreamingServer[api.TransferRequest, api.TransferResponse]) error {
 	first, err := stream.Recv()
@@ -41,7 +46,7 @@ func (s *server) Transfer(stream grpc.BidiStreamingServer[api.TransferRequest, a
 		}
 		defer file.Close()
 	}
-	client, cleanup, err := s.machineGuestClient(stream.Context(), start.GetMachine())
+	client, cleanup, err := p6TransferClient(s, stream.Context(), start.GetMachine())
 	if err != nil {
 		return err
 	}

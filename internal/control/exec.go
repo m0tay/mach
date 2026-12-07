@@ -18,6 +18,10 @@ import (
 
 var errAgentStartupTimeout = errors.New("guest agent startup timed out")
 
+var p6ExecClient = func(s *server, ctx context.Context, start *api.ExecStart) (guest.GuestServiceClient, func() error, error) {
+	return s.execClient(ctx, start)
+}
+
 func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecResponse]) (resultErr error) {
 	first, err := stream.Recv()
 	if err == io.EOF || (err == nil && first.GetStart() == nil) {
@@ -29,7 +33,7 @@ func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecR
 	start := first.GetStart()
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
-	client, cleanup, err := s.execClient(ctx, start)
+	client, cleanup, err := p6ExecClient(s, ctx, start)
 	if err != nil {
 		return err
 	}
@@ -48,7 +52,7 @@ func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecR
 		// Nothing has run yet, so reconnect, re-verify, and try once more.
 		s.dropGuestConn(ctx, start.GetMachine())
 		_ = cleanup()
-		client, cleanup, err = s.execClient(ctx, start)
+		client, cleanup, err = p6ExecClient(s, ctx, start)
 		if err != nil {
 			return err
 		}
