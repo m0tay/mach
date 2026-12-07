@@ -224,7 +224,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.current == 0 && x.label == "logs" {
 					title = "logs: " + x.name
 				}
-				m.mode, m.logs, m.logsName, m.paneTitle, m.logOffset = modeLogs, x.text, x.name, title, 0
+				// Not a job pane: forget the last job so its output and result
+				// cannot land in this pane or be reported when it closes.
+				m.mode, m.logs, m.logsName, m.paneTitle, m.logOffset, m.logJob = modeLogs, x.text, x.name, title, 0, 0
 			}
 			m.setStatus(x.label+" "+x.name, false)
 		}
@@ -261,6 +263,12 @@ func (m Model) handleKey(k tea.Key) (tea.Model, tea.Cmd) {
 		switch key {
 		case "q", "esc":
 			m.mode = modeList
+			// The pane hides the status line, so report a finished job's
+			// result on the table it returns to.
+			if j := m.jobs[m.logJob]; j != nil && !j.running {
+				m.setJobStatus(j)
+				return m, clearStatus()
+			}
 		case "j", "down":
 			m.logFollow = false
 			m.logOffset = min(lines-1, m.logOffset+1)
@@ -518,12 +526,7 @@ func (m Model) jobOutput(x jobOutputMsg) (tea.Model, tea.Cmd) {
 		if m.mode == modeLogs && m.logJob == x.id {
 			m.logs, m.paneTitle = job.output, m.jobTitle(job)
 		}
-		if job.exitCode == 0 && x.err == nil {
-			m.setStatus("✓ machctl "+strings.Join(job.args, " "), false)
-		} else {
-			m.setStatus(fmt.Sprintf("✗ machctl %s · exit %d", strings.Join(job.args, " "), job.exitCode), true)
-		}
-		m.statusUntil = time.Now().Add(5 * time.Second)
+		m.setJobStatus(job)
 		return m, tea.Batch(m.load(), clearStatus())
 	}
 	return m, readJobMessage(job)
@@ -728,7 +731,17 @@ func (m Model) visible() []VM {
 	return out
 }
 func (m *Model) setStatus(s string, bad bool) { m.status, m.statusError = s, bad }
-func (m *Model) clearStatus()                 { m.status = ""; m.statusError = false }
+
+// setJobStatus shows a finished job's result for five seconds.
+func (m *Model) setJobStatus(j *commandJob) {
+	if j.exitCode == 0 && j.err == nil {
+		m.setStatus("✓ machctl "+strings.Join(j.args, " "), false)
+	} else {
+		m.setStatus(fmt.Sprintf("✗ machctl %s · exit %d", strings.Join(j.args, " "), j.exitCode), true)
+	}
+	m.statusUntil = time.Now().Add(5 * time.Second)
+}
+func (m *Model) clearStatus() { m.status = ""; m.statusError = false }
 
 func (m Model) View() tea.View { v := tea.NewView(m.view()); v.AltScreen = true; return v }
 func (m Model) view() string {

@@ -98,14 +98,13 @@ func TestE6TUIDashboardJobs(t *testing.T) {
 	u.Send("Enter")
 	u.WaitFor("machctl vm ls", 10*time.Second)
 	u.WaitFor("machctl vm ls · exit 0", 20*time.Second)
-	// A prompt job opens its output pane, whose footer hides the ✓ status,
-	// and the q that leaves the pane clears it; the pane title is what the
-	// user sees, so that is the success signal asserted here.
 	if !strings.Contains(u.Screen(), "NAME") {
 		t.Fatalf("vm ls output pane did not contain the table header:\n%s", u.Screen())
 	}
 	u.Send("q")
 	u.WaitFor("· vm", 5*time.Second)
+	// Leaving the job pane reports the job's result on the table.
+	u.WaitFor("✓ machctl vm ls", 5*time.Second)
 	u.Send("!")
 	u.WaitFor("machctl vm ls · exit 0", 5*time.Second)
 	u.Send("q")
