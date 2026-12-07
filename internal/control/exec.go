@@ -18,6 +18,8 @@ import (
 
 var errAgentStartupTimeout = errors.New("guest agent startup timed out")
 
+var connectGuestWorker = connectSocket
+
 var p6ExecClient = func(s *server, ctx context.Context, start *api.ExecStart) (guest.GuestServiceClient, func() error, error) {
 	return s.execClient(ctx, start)
 }
@@ -144,7 +146,7 @@ func (s *server) machineGuestClientMode(ctx context.Context, name string, start 
 	if cached, ok := s.cachedGuestClient(id); ok {
 		return cached, func() error { return nil }, nil
 	}
-	connection, err := connectSocket(GuestSocketPath(s.root, id))
+	connection, err := connectGuestWorker(GuestSocketPath(s.root, id))
 	if err != nil {
 		return nil, nil, status.Error(codes.Unavailable, err.Error())
 	}
@@ -162,7 +164,7 @@ func (s *server) machineGuestClientMode(ctx context.Context, name string, start 
 				_ = connection.Close()
 				if retry, retryErr := s.startWorkerRetry(ctx, result.GetMachine()); retryErr == nil {
 					var retryConnection *grpc.ClientConn
-					retryConnection, retryErr = connectSocket(GuestSocketPath(s.root, id))
+					retryConnection, retryErr = connectGuestWorker(GuestSocketPath(s.root, id))
 					if retryErr == nil {
 						connection = retryConnection
 						client = guest.NewGuestServiceClient(connection)
@@ -282,7 +284,7 @@ func relayExecInput(source grpc.BidiStreamingServer[api.ExecRequest, api.ExecRes
 const guestIPRefreshWindow = time.Minute
 
 func (s *server) refreshWorkerIP(worker *managedWorker, id string) {
-	conn, err := connectSocket(GuestSocketPath(s.root, id))
+	conn, err := connectGuestWorker(GuestSocketPath(s.root, id))
 	if err != nil {
 		return
 	}
@@ -310,7 +312,7 @@ func (s *server) probeWorkerIP(id string) string {
 	if worker == nil {
 		return ""
 	}
-	conn, err := connectSocket(GuestSocketPath(s.root, id))
+	conn, err := connectGuestWorker(GuestSocketPath(s.root, id))
 	if err != nil {
 		return ""
 	}

@@ -159,7 +159,7 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	locked = false
 
 	if managedImage {
-		agent, err = bundledGuestAgent()
+		agent, err = machineBundledGuestAgent()
 		if err != nil {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
@@ -650,6 +650,8 @@ func randomID() (string, error) {
 var createDiskCopy = cloneOrCopy
 
 var createMachineSeed = createAgentSeed
+
+var machineBundledGuestAgent = bundledGuestAgent
 
 func cloneOrCopy(source, target string) error {
 	if err := worker.CloneDisk(source, target); err == nil {

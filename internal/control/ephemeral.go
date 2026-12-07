@@ -24,6 +24,10 @@ import (
 
 var templateName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
+var ephemeralClientOnceCall = func(s *server, ctx context.Context, distro string) (guest.GuestServiceClient, func() error, error) {
+	return s.ephemeralClientOnce(ctx, distro)
+}
+
 type ephemeralTemplate struct {
 	MachineID string `json:"machine_id"`
 	CPUs      uint32 `json:"cpus"`
@@ -56,7 +60,7 @@ func loadEphemeralTemplate(root, distro string) (ephemeralTemplate, string, erro
 
 func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.GuestServiceClient, func() error, error) {
 	for attempt := 0; ; attempt++ {
-		client, finish, err := s.ephemeralClientOnce(ctx, distro)
+		client, finish, err := ephemeralClientOnceCall(s, ctx, distro)
 		if err == nil {
 			return client, finish, nil
 		}

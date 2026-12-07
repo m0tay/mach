@@ -127,6 +127,7 @@ Unit gate (U1, real run outside the agent sandbox): **62.1 %** of 9822 statement
 | Unit + e2e (`just coverage-all`, same file set as the unit gate) | **83.9 %** (1585 of 9869 statements uncovered) |
 | E7 journeys | first run (create prompt, shell, reuse), controller restart survival with Docker, DNS + published port through the private listener, request-ID tracing of a failed dashboard job; upgrade stays with `just test-go-upgrade-live` |
 | `just test-guest` | the Linux-only `internal/guest` tests cross-compiled and run in a private VM for the first time; coverage returns to `$GOCOVERDIR/guest-<run>` |
+| Coverage pass 3 (K1 `cmd/mach`, K2 `internal/control`) | unit **80.1 %** (1963 of 9881 statements uncovered); `cmd/mach` 75.9 → 80.2 %, `control` 70.0 → 73.1 %; floors raised to 80 and 73; test seams only (`connectGuestWorker`, `machineBundledGuestAgent`, `ephemeralClientOnceCall`) |
 
 E2e exclusions, each unit-tested through fakes and listed in `tests/e2e/commands_test.go`: `dns enable|disable` (sudo, `/etc/resolver`), `system start|stop|restart|install|uninstall` (real launchd labels), `container setup|dns|start|stop` (the system-wide Apple container service). `container status|doctor` run read-only.
 
