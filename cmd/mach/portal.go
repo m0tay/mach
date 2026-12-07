@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/signal"
 	"strings"
@@ -159,7 +160,8 @@ func streamPortal(ctx context.Context, start *api.ExecStart, stdin *os.File, std
 			return portalError(stderr, err)
 		}
 		defer term.Restore(fd, previous)
-		start.Terminal, start.Rows, start.Columns = true, uint32(rows), uint32(columns)
+		start.Terminal = true
+		start.Rows, start.Columns = terminalDimensions(rows, columns)
 		if value, ok := os.LookupEnv("TERM"); ok {
 			start.Environment = append([]string{"TERM=" + value}, start.Environment...)
 		}
@@ -290,4 +292,20 @@ func portalError(stderr io.Writer, err error) int {
 	}
 	printError(stderr, message)
 	return exitCodeForError(err)
+}
+
+// terminalDimensions turns a local terminal size into one the guest accepts
+// (1..65535). Some terminals (serial consoles, CI, fresh ptys) report 0x0;
+// those get the conventional 80x24 instead of failing the session.
+func terminalDimensions(rows, columns int) (uint32, uint32) {
+	clamp := func(value, fallback int) uint32 {
+		switch {
+		case value <= 0:
+			return uint32(fallback)
+		case value > math.MaxUint16:
+			return math.MaxUint16
+		}
+		return uint32(value)
+	}
+	return clamp(rows, 24), clamp(columns, 80)
 }

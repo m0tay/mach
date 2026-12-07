@@ -98,6 +98,13 @@ func TestPortalTTYAndWindow(t *testing.T) {
 		t.Fatalf("non-tty stdin check = code %d stdout %q stderr %q", nonTTY.Code, nonTTY.Stdout, nonTTY.Stderr)
 	}
 
+	// Regression: a terminal reporting 0x0 failed the session ("terminal
+	// dimensions must be between 1 and 65535"); it now gets 80x24.
+	zero := e5RunPTY(t, e, &pty.Winsize{}, "-m", name, "--", "sh", "-c", "stty size")
+	if zero.Code != 0 || !strings.Contains(strings.ReplaceAll(zero.Stdout, "\r", ""), "24 80") {
+		t.Fatalf("0x0 tty = code %d output %q, want 24 80", zero.Code, zero.Stdout)
+	}
+
 	tty := e5RunPTY(t, e, &pty.Winsize{Rows: 33, Cols: 99}, "-m", name, "--", "sh", "-c", "stty size")
 	if tty.Code != 0 || !strings.Contains(strings.ReplaceAll(tty.Stdout, "\r", ""), "33 99") {
 		t.Fatalf("tty size = code %d output %q, want 33 99", tty.Code, tty.Stdout)
