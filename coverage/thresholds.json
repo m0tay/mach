@@ -1,24 +1,24 @@
 {
   "default": 95,
   "packages": {
-    "github.com/m0tay/mach/cmd/mach": 64,
+    "github.com/m0tay/mach/cmd/mach": 75,
     "github.com/m0tay/mach/cmd/mach-agent": 0,
-    "github.com/m0tay/mach/internal/applecontainer": 77,
-    "github.com/m0tay/mach/internal/control": 61,
-    "github.com/m0tay/mach/internal/dockerapi": 91,
+    "github.com/m0tay/mach/internal/applecontainer": 81,
+    "github.com/m0tay/mach/internal/control": 70,
+    "github.com/m0tay/mach/internal/dockerapi": 93,
     "github.com/m0tay/mach/internal/dockercontext": 95,
-    "github.com/m0tay/mach/internal/fdpass": 84,
+    "github.com/m0tay/mach/internal/fdpass": 88,
     "github.com/m0tay/mach/internal/guest": 95,
-    "github.com/m0tay/mach/internal/kubeapi": 83,
+    "github.com/m0tay/mach/internal/kubeapi": 94,
     "github.com/m0tay/mach/internal/kubecontext": 85,
-    "github.com/m0tay/mach/internal/legacy": 85,
+    "github.com/m0tay/mach/internal/legacy": 87,
     "github.com/m0tay/mach/internal/logx": 90,
-    "github.com/m0tay/mach/internal/machdns": 83,
+    "github.com/m0tay/mach/internal/machdns": 84,
     "github.com/m0tay/mach/internal/menu": 91,
     "github.com/m0tay/mach/internal/portfwd": 93,
     "github.com/m0tay/mach/internal/sshclient": 90,
     "github.com/m0tay/mach/internal/tui": 95,
-    "github.com/m0tay/mach/internal/worker": 69
+    "github.com/m0tay/mach/internal/worker": 86
   },
   "exclude": [
     {

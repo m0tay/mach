@@ -187,9 +187,6 @@ func TestP3ContainerAndKubeBranches(t *testing.T) {
 	if code := runContainerSetup(t.Context(), []string{"--package", filepath.Join(t.TempDir(), "missing.pkg")}, &out, &errOut); code != exitFailure {
 		t.Fatalf("setup code=%d err=%q", code, errOut.String())
 	}
-	if code := runContainerDNS(t.Context(), []string{"enable"}, &out, &errOut); code != exitFailure {
-		t.Fatalf("dns code=%d", code)
-	}
 	runner := kubectlCommandRunner
 	kubectlCommandRunner = func(context.Context, string, ...string) ([]byte, error) {
 		return []byte("output"), errors.New("failed")

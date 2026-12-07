@@ -33,6 +33,7 @@ type dependency struct {
 var ErrUnavailable = errors.New("Apple container requires Apple Silicon macOS")
 
 var installerRunner = func(ctx context.Context, in io.Reader, out, stderr io.Writer, target string) error {
+	refuseHostInTest("installer")
 	installer := exec.CommandContext(ctx, "/usr/bin/sudo", "/usr/sbin/installer", "-pkg", target, "-target", "/")
 	installer.Stdin, installer.Stdout, installer.Stderr = in, out, stderr
 	return installer.Run()

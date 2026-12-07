@@ -73,7 +73,15 @@ func TestP1MachdFixtureValidation(t *testing.T) {
 	if code := runWithLogging(context.Background(), "machd", []string{"--fixture-workers"}, &out, &stderr, timeP1(), "", ""); code != exitUsage || !strings.Contains(stderr.String(), "fixture state directory must exist") {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())
 	}
-	if code := runWithLogging(context.Background(), "machd", []string{"worker-probe"}, &out, &stderr, timeP1(), "", ""); code != exitUnavailable || !strings.Contains(stderr.String(), "unsupported") {
+	// The probe only reads Virtualization.framework limits: supported hosts
+	// report them, sandboxed or unsupported ones exit unavailable.
+	out.Reset()
+	stderr.Reset()
+	code := runWithLogging(context.Background(), "machd", []string{"worker-probe"}, &out, &stderr, timeP1(), "", "")
+	switch {
+	case code == 0 && strings.Contains(out.String(), `"maximum_cpus"`):
+	case code == exitUnavailable && strings.Contains(stderr.String(), "unsupported"):
+	default:
 		t.Fatalf("worker probe code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
 	}
 }

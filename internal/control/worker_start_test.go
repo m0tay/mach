@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/m0tay/mach/internal/applecontainer"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 )
 
@@ -22,6 +23,13 @@ func TestMain(m *testing.M) {
 	// Tests that exercise launchd install a fake; anything else reaching
 	// launchctl would act on the user's real controller.
 	launchctlCommand = func(context.Context, ...string) error { panic("host side effect in test: launchctl") }
+	// The Apple container engine is the user's real system service.
+	appleContainerInspect = func(context.Context, bool) (applecontainer.Snapshot, error) {
+		panic("host side effect in test: container engine inspect")
+	}
+	appleContainerSetRunning = func(context.Context, bool) (applecontainer.Snapshot, error) {
+		panic("host side effect in test: container engine start/stop")
+	}
 	// Image downloads may only reach a local test server.
 	realDownload := downloadImageBytes
 	downloadImageBytes = func(ctx context.Context, url string, destination io.Writer, maxSize int64) error {

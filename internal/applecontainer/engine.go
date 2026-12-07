@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 )
 
@@ -28,7 +29,21 @@ var commonExecutablePaths = []string{
 
 var executableFinder = func() (string, error) { return findExecutable(os.Getenv, os.Stat, exec.LookPath) }
 var containerRunner = func(executable string) func(context.Context, ...string) ([]byte, error) {
+	refuseHostInTest("container " + executable)
 	return executableRunner(executable)
+}
+
+// refuseHostInTest stops any test binary, in any package, from driving the
+// user's real Apple container install. Fakes under os.TempDir() are allowed.
+func refuseHostInTest(what string) {
+	if !testing.Testing() {
+		return
+	}
+	fields := strings.Fields(what)
+	if len(fields) > 1 && filepath.IsAbs(fields[1]) && strings.HasPrefix(filepath.Clean(fields[1]), filepath.Clean(os.TempDir())+string(filepath.Separator)) {
+		return
+	}
+	panic("host side effect in test: " + what)
 }
 
 type Snapshot struct {
