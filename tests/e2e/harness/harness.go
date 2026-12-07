@@ -307,11 +307,12 @@ func (u *TUI) WaitFor(substr string, d time.Duration) {
 	u.t.Helper()
 	deadline := time.Now().Add(d)
 	for {
-		if strings.Contains(u.Screen(), substr) {
+		screen := u.Screen()
+		if strings.Contains(screen, substr) {
 			return
 		}
 		if time.Now().After(deadline) {
-			u.t.Fatalf("TUI did not show %q", substr)
+			u.t.Fatalf("TUI did not show %q within %s; screen:\n%s", substr, d, screen)
 		}
 		timer := time.NewTimer(50 * time.Millisecond)
 		<-timer.C

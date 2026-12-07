@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -42,14 +43,14 @@ func TestE6TUIDashboardVM(t *testing.T) {
 	harness.Covers("vm ls", "vm start", "vm stop")
 
 	u := e.TUI(120, 30)
-	u.WaitFor(name, 10*time.Second)
+	u.WaitFor(e6Cell(name), 10*time.Second)
 
 	u.Send("/")
 	u.Type(name)
 	u.WaitFor("filter: "+name+" (enter applies, esc cancels)", 5*time.Second)
 	u.Send("Enter")
 	u.WaitFor("filter: "+name+" (esc clears)", 5*time.Second)
-	u.Send("Esc")
+	e6Escape(t, e, u, "(esc clears)")
 
 	u.Send("x")
 	e6WaitAction(t, u, "stop", name)
@@ -62,12 +63,12 @@ func TestE6TUIDashboardVM(t *testing.T) {
 	u.Type("vm stop " + name[:len(name)-1])
 	u.Send("Tab")
 	u.WaitFor(":vm stop "+name+" ", 10*time.Second)
-	u.Send("Esc")
+	e6Escape(t, e, u, ":vm stop ")
 	u.Send(":")
 	u.Type("vm create debian --n")
 	u.Send("Tab")
 	u.WaitFor(":vm create debian --name ", 10*time.Second)
-	u.Send("Esc")
+	e6Escape(t, e, u, ":vm create ")
 
 	u.Send(":")
 	u.Type("vm ls")
@@ -75,7 +76,7 @@ func TestE6TUIDashboardVM(t *testing.T) {
 	if line := e6LastLine(u.Screen()); !strings.Contains(line, ":vm ls") {
 		t.Fatalf("prompt was not rendered on the last visible line: %q\n%s", line, u.Screen())
 	}
-	u.Send("Esc")
+	e6Escape(t, e, u, ":vm ls")
 	u.Send("?")
 	u.WaitFor("Mach dashboard help", 5*time.Second)
 	u.Send("q")
@@ -97,12 +98,14 @@ func TestE6TUIDashboardJobs(t *testing.T) {
 	u.Send("Enter")
 	u.WaitFor("machctl vm ls", 10*time.Second)
 	u.WaitFor("machctl vm ls · exit 0", 20*time.Second)
+	// A prompt job opens its output pane, whose footer hides the ✓ status,
+	// and the q that leaves the pane clears it; the pane title is what the
+	// user sees, so that is the success signal asserted here.
 	if !strings.Contains(u.Screen(), "NAME") {
 		t.Fatalf("vm ls output pane did not contain the table header:\n%s", u.Screen())
 	}
 	u.Send("q")
 	u.WaitFor("· vm", 5*time.Second)
-	u.WaitFor("✓ machctl vm ls", 5*time.Second)
 	u.Send("!")
 	u.WaitFor("machctl vm ls · exit 0", 5*time.Second)
 	u.Send("q")
@@ -138,11 +141,10 @@ func TestE6TUIDashboardCreateRefresh(t *testing.T) {
 	u.WaitFor("machctl vm create debian --name "+name, 10*time.Second)
 	u.WaitFor("machctl vm create debian --name "+name+" · exit 0", 5*time.Minute)
 	u.Send("q")
-	u.WaitFor("✓ machctl vm create debian --name "+name, 10*time.Second)
 	if screen := u.Screen(); strings.Contains(screen, "DeadlineExceeded") {
 		t.Fatalf("dashboard create hit a deadline:\n%s", screen)
 	}
-	u.WaitFor(name, 10*time.Second)
+	u.WaitFor(e6Cell(name), 10*time.Second)
 
 	u.Send(":")
 	u.Type("q")
@@ -194,4 +196,25 @@ func TestE6TUIKubernetesViews(t *testing.T) {
 	u.Send(":")
 	u.Type("q")
 	u.Send("Enter")
+}
+
+// e6Cell is how the dashboard's 16-column NAME cell renders a VM name.
+func e6Cell(name string) string {
+	if runes := []rune(name); len(runes) > 16 {
+		return string(runes[:15]) + "…"
+	}
+	return name
+}
+
+// e6Escape sends Escape and waits until text leaves the screen. A key sent
+// right after a bare ESC byte would be read as Alt+key.
+func e6Escape(t *testing.T, e *harness.Env, u *harness.TUI, text string) {
+	t.Helper()
+	u.Send("Escape")
+	e.Eventually(5*time.Second, func() error {
+		if strings.Contains(u.Screen(), text) {
+			return fmt.Errorf("%q still on screen after Escape", text)
+		}
+		return nil
+	})
 }
