@@ -12,6 +12,10 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+var proxyMachineGuestClient = func(s *server, ctx context.Context, name string) (guest.GuestServiceClient, func() error, error) {
+	return s.machineGuestClient(ctx, name)
+}
+
 func (s *server) Proxy(stream grpc.BidiStreamingServer[api.ProxyRequest, api.ProxyResponse]) error {
 	first, err := stream.Recv()
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -23,7 +27,7 @@ func (s *server) Proxy(stream grpc.BidiStreamingServer[api.ProxyRequest, api.Pro
 	}
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
-	client, cleanup, err := s.machineGuestClient(ctx, open.GetMachine())
+	client, cleanup, err := proxyMachineGuestClient(s, ctx, open.GetMachine())
 	if err != nil {
 		return err
 	}

@@ -12,21 +12,30 @@ import (
 	"github.com/ebitengine/purego"
 )
 
+var (
+	launchActivateSocket = func(name string, descriptors **int32, count *uintptr) int32 {
+		var activate func(string, **int32, *uintptr) int32
+		purego.RegisterLibFunc(&activate, purego.RTLD_DEFAULT, "launch_activate_socket")
+		return activate(name, descriptors, count)
+	}
+	launchFree = func(pointer unsafe.Pointer) {
+		var free func(unsafe.Pointer)
+		purego.RegisterLibFunc(&free, purego.RTLD_DEFAULT, "free")
+		free(pointer)
+	}
+)
+
 func activatedListener(path string) (net.Listener, error) {
-	var activate func(string, **int32, *uintptr) int32
-	var free func(unsafe.Pointer)
-	purego.RegisterLibFunc(&activate, purego.RTLD_DEFAULT, "launch_activate_socket")
-	purego.RegisterLibFunc(&free, purego.RTLD_DEFAULT, "free")
 	var descriptors *int32
 	var count uintptr
-	if code := activate("Control", &descriptors, &count); code != 0 {
+	if code := launchActivateSocket("Control", &descriptors, &count); code != 0 {
 		err := syscall.Errno(code)
 		if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ESRCH) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("activate launchd control socket: %w", err)
 	}
-	defer free(unsafe.Pointer(descriptors))
+	defer launchFree(unsafe.Pointer(descriptors))
 	if count != 1 || descriptors == nil {
 		if descriptors != nil && count <= 1024 {
 			for _, fd := range unsafe.Slice(descriptors, count) {

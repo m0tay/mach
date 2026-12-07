@@ -60,6 +60,13 @@ type server struct {
 	fds            *fdpass.Registry
 }
 
+var (
+	serverActivatedListener = activatedListener
+	serverListenLocal       = listenLocal
+	serverDoctorExecutable  = os.Executable
+	serverDoctorCommand     = exec.CommandContext
+)
+
 func Serve(ctx context.Context, root string) (err error) {
 	_, closeLog := logx.Setup(root, logx.ControllerFile, "machd", version.Version)
 	defer closeLog()
@@ -87,10 +94,10 @@ func errorString(err error) string {
 
 func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	path := SocketPath(root)
-	listener, err := activatedListener(path)
+	listener, err := serverActivatedListener(path)
 	activated := listener != nil
 	if err == nil && listener == nil {
-		listener, err = listenLocal(path)
+		listener, err = serverListenLocal(path)
 	}
 	if err != nil {
 		return err
@@ -119,7 +126,7 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	}
 	s.fds = fdpass.NewRegistry(30 * time.Second)
 	defer s.fds.Close()
-	fdl, err := listenLocal(FDSocketPath(root))
+	fdl, err := serverListenLocal(FDSocketPath(root))
 	if err != nil {
 		s.events.publish("transfer.fd_unavailable", "machd", err.Error(), timestamppb.Now())
 	} else {
@@ -190,13 +197,13 @@ func (s *server) Doctor(ctx context.Context, _ *api.DoctorRequest) (*api.DoctorR
 	}
 	defer s.probeMu.Unlock()
 
-	executable, err := os.Executable()
+	executable, err := serverDoctorExecutable()
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	ctx, cancel := context.WithTimeout(ctx, RequestTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, executable, "worker-probe")
+	cmd := serverDoctorCommand(ctx, executable, "worker-probe")
 	cmd.Args[0] = "machd"
 	output, err := cmd.Output()
 	if ctx.Err() != nil {
