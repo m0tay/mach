@@ -217,7 +217,7 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 				return nil, status.Error(codes.Internal, err.Error())
 			}
 		}
-		if err := createAgentSeed(ctx, directory, id, name, agent, !req.GetIsolated(), mac); err != nil {
+		if err := createMachineSeed(ctx, directory, id, name, agent, !req.GetIsolated(), mac); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 		lifecycleStep(ctx, "create", "seed build", stepStarted, "directory", directory)
@@ -401,7 +401,7 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 	}
-	if err := createAgentSeed(ctx, staging, id, name, agent, shareUsers, networkMAC); err != nil {
+	if err := createMachineSeed(ctx, staging, id, name, agent, shareUsers, networkMAC); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if err := atomicWrite(filepath.Join(staging, cloneCapabilityFile), []byte(cloneCapability), 0o600); err != nil {
@@ -648,6 +648,8 @@ func randomID() (string, error) {
 // createDiskCopy is the create path's disk copy; tests replace it to hold a
 // create in its unlocked phase.
 var createDiskCopy = cloneOrCopy
+
+var createMachineSeed = createAgentSeed
 
 func cloneOrCopy(source, target string) error {
 	if err := worker.CloneDisk(source, target); err == nil {

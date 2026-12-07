@@ -32,6 +32,21 @@ type cloudImage struct {
 	Archive     string
 }
 
+var downloadImageBytes = func(ctx context.Context, url string, destination io.Writer, maxSize int64) error {
+	var curlError strings.Builder
+	args := []string{"--disable", "--fail", "--silent", "--show-error", "--location"}
+	if maxSize > 0 {
+		args = append(args, "--max-filesize", fmt.Sprint(maxSize))
+	}
+	args = append(args, url)
+	curl := exec.CommandContext(ctx, "/usr/bin/curl", args...)
+	curl.Stdout, curl.Stderr = destination, &curlError
+	if err := curl.Run(); err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(curlError.String()))
+	}
+	return nil
+}
+
 var cloudImages = map[string]cloudImage{
 	"debian": {
 		URL:         "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-arm64.tar.xz",
@@ -129,13 +144,10 @@ func downloadImageSource(ctx context.Context, target string, image cloudImage) (
 	if err != nil {
 		return nil, err
 	}
-	var curlError strings.Builder
-	curl := exec.CommandContext(ctx, "/usr/bin/curl", "--disable", "--fail", "--silent", "--show-error", "--location", image.URL)
-	curl.Stdout, curl.Stderr = source, &curlError
-	if err := curl.Run(); err != nil {
+	if err := downloadImageBytes(ctx, image.URL, source, 0); err != nil {
 		source.Close()
 		os.Remove(source.Name())
-		return nil, fmt.Errorf("download cloud image: %w: %s", err, strings.TrimSpace(curlError.String()))
+		return nil, fmt.Errorf("download cloud image: %w", err)
 	}
 	if image.ChecksumURL != "" {
 		if err := verifyImageChecksum(ctx, source, image); err != nil {
@@ -153,11 +165,9 @@ func downloadImageSource(ctx context.Context, target string, image cloudImage) (
 }
 
 func verifyImageChecksum(ctx context.Context, source *os.File, image cloudImage) error {
-	var manifest, curlError bytes.Buffer
-	curl := exec.CommandContext(ctx, "/usr/bin/curl", "--disable", "--fail", "--silent", "--show-error", "--location", "--max-filesize", "1048576", image.ChecksumURL)
-	curl.Stdout, curl.Stderr = &manifest, &curlError
-	if err := curl.Run(); err != nil {
-		return fmt.Errorf("download cloud image checksums: %w: %s", err, strings.TrimSpace(curlError.String()))
+	var manifest bytes.Buffer
+	if err := downloadImageBytes(ctx, image.ChecksumURL, &manifest, 1048576); err != nil {
+		return fmt.Errorf("download cloud image checksums: %w", err)
 	}
 	digest, size, err := checksumHash(image.Checksum)
 	if err != nil {
