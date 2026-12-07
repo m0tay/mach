@@ -12,6 +12,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+var appleContainerInspect = applecontainer.Inspect
+var appleContainerSetRunning = applecontainer.SetRunning
+
 func (s *server) ListEngines(ctx context.Context, _ *api.ListEnginesRequest) (*api.ListEnginesResponse, error) {
 	response, err := s.GetEngine(ctx, &api.GetEngineRequest{Name: "container"})
 	if err != nil && status.Code(err) != codes.Unavailable {
@@ -47,7 +50,7 @@ func (s *server) GetEngine(ctx context.Context, req *api.GetEngineRequest) (*api
 	}
 	s.engineMu.RLock()
 	defer s.engineMu.RUnlock()
-	snapshot, err := applecontainer.Inspect(ctx, req.GetIncludeClusters())
+	snapshot, err := appleContainerInspect(ctx, req.GetIncludeClusters())
 	if err != nil {
 		return nil, engineError(ctx, err)
 	}
@@ -73,7 +76,7 @@ func (s *server) SetEngineState(ctx context.Context, req *api.SetEngineStateRequ
 	}
 	s.engineMu.Lock()
 	defer s.engineMu.Unlock()
-	snapshot, err := applecontainer.SetRunning(ctx, req.GetDesiredState() == "running")
+	snapshot, err := appleContainerSetRunning(ctx, req.GetDesiredState() == "running")
 	if err != nil {
 		return nil, engineError(ctx, err)
 	}
