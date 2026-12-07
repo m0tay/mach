@@ -1,0 +1,81 @@
+//go:build e2e
+
+package harness
+
+import (
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+)
+
+var (
+	coveredMu sync.Mutex
+	covered   = map[string]int{}
+)
+
+// Covers records that the calling case exercises each "group verb" command,
+// for example harness.Covers("vm create", "vm rm"). The command-coverage
+// meta-test reads these calls from the test sources, so pass string literals.
+func Covers(commands ...string) {
+	coveredMu.Lock()
+	defer coveredMu.Unlock()
+	for _, command := range commands {
+		covered[command]++
+	}
+}
+
+// Covered returns the commands recorded by Covers in this test process.
+func Covered() map[string]int {
+	coveredMu.Lock()
+	defer coveredMu.Unlock()
+	out := make(map[string]int, len(covered))
+	for k, v := range covered {
+		out[k] = v
+	}
+	return out
+}
+
+// hostRefused names host programs a case must never drive: they act on the
+// user's real machine (privileges, launchd, packages, processes, or the
+// system-wide Apple container service).
+var hostRefused = []string{"sudo", "launchctl", "brew", "killall", "pkill", "kill", "osascript", "container", "darwin-rebuild", "nix-darwin", "dscl", "networksetup", "scutil"}
+
+// LookHost finds a host program on the test runner's PATH and returns its
+// absolute path, skipping the test when it is not installed.
+func LookHost(t *testing.T, name string) string {
+	t.Helper()
+	path, err := exec.LookPath(name)
+	if err != nil {
+		t.Skipf("%s is not installed", name)
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return absolute
+}
+
+// Host runs a host program (docker, kubectl, bash, …) by absolute path with
+// the same isolated environment as machctl: private HOME, DOCKER_CONFIG and
+// KUBECONFIG. Get the path from LookHost. Refused programs fail the test.
+func (e *Env) Host(path string, args ...string) Result {
+	e.t.Helper()
+	if !filepath.IsAbs(path) {
+		e.t.Fatalf("harness.Host needs an absolute path, got %q", path)
+	}
+	if slices.Contains(hostRefused, filepath.Base(path)) {
+		e.t.Fatalf("harness.Host refuses %s: it acts on the real host", filepath.Base(path))
+	}
+	return e1RunPath(e, path, args...)
+}
+
+// Root is the private MACH_HOME of this run.
+func (e *Env) Root() string { return e.root }
+
+// Home is the private HOME given to every child process.
+func (e *Env) Home() string { return filepath.Join(e.root, "home") }
+
+// Bin is the directory holding the cover-built machd, machctl, mach and mach-agent.
+func (e *Env) Bin() string { return e.bin }

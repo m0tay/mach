@@ -388,8 +388,13 @@ func (u *TUI) close() {
 
 func e1Run(e *Env, name string, args ...string) Result {
 	e.t.Helper()
+	return e1RunPath(e, e.bin+"/"+name, args...)
+}
+
+func e1RunPath(e *Env, path string, args ...string) Result {
+	e.t.Helper()
 	started := time.Now()
-	command := exec.Command(e.bin+"/"+name, args...)
+	command := exec.Command(path, args...)
 	command.Env = e1Env(e)
 	input := e.stdin
 	tty := e.tty

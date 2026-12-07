@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -160,4 +161,16 @@ func TestU1TUI(t *testing.T) {
 	u.Type("hello")
 	u.Send("Enter")
 	u.WaitFor("got:hello", time.Second)
+}
+
+func TestU1HostRefusesRealHostTools(t *testing.T) {
+	for _, name := range []string{"sudo", "launchctl", "container", "pkill"} {
+		if !slices.Contains(hostRefused, name) {
+			t.Fatalf("%s is not refused", name)
+		}
+	}
+	Covers("vm ls", "vm ls")
+	if Covered()["vm ls"] < 2 {
+		t.Fatalf("covered=%v", Covered())
+	}
 }

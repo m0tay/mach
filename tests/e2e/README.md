@@ -24,3 +24,14 @@ launchd state; never call `sudo`, `brew`, `launchctl`, `killall`, or `pkill`;
 create only `e2e-<run>-…` VM names; and keep host-side effects behind the
 harness or the package's fakes. A failed test retains its private state and
 copies logs to `tests/e2e/artifacts/<run>/`.
+
+## Helpers for cases
+
+- `harness.Covers("vm create", "vm rm")` marks which public `group verb`
+  commands a case exercises. Pass string literals: the command-coverage
+  meta-test reads these calls from the sources.
+- `harness.LookHost(t, "docker")` returns the absolute path of a host CLI (or
+  skips); `e.Host(path, args...)` runs it with the isolated environment.
+  `sudo`, `launchctl`, `brew`, kill tools and Apple's `container` CLI are
+  refused: they act on the real machine.
+- `e.Root()`, `e.Home()` and `e.Bin()` expose the private paths.
