@@ -38,6 +38,12 @@ var installerRunner = func(ctx context.Context, in io.Reader, out, stderr io.Wri
 	return installer.Run()
 }
 
+var installerCommandRunner = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+	command := exec.CommandContext(ctx, name, args...)
+	command.Env = append(os.Environ(), "LC_ALL=C")
+	return command.CombinedOutput()
+}
+
 // Setup verifies the locked package before launching the interactive installer.
 func Setup(ctx context.Context, source string, verifyOnly bool, in io.Reader, out, stderr io.Writer) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
@@ -132,17 +138,14 @@ func copyPackage(out io.Writer, in io.Reader, pinned dependency) error {
 }
 
 func verifySignature(ctx context.Context, target, identity string) error {
-	signature := exec.CommandContext(ctx, "/usr/sbin/pkgutil", "--check-signature", target)
-	signature.Env = append(os.Environ(), "LC_ALL=C")
-	output, err := signature.CombinedOutput()
+	output, err := installerCommandRunner(ctx, "/usr/sbin/pkgutil", "--check-signature", target)
 	if err != nil {
 		return fmt.Errorf("check Apple installer signature: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	if !hasInstallerIdentity(string(output), identity) {
 		return errors.New("installer signer differs from the locked identity")
 	}
-	assessment := exec.CommandContext(ctx, "/usr/sbin/spctl", "--assess", "--type", "install", target)
-	if output, err := assessment.CombinedOutput(); err != nil {
+	if output, err := installerCommandRunner(ctx, "/usr/sbin/spctl", "--assess", "--type", "install", target); err != nil {
 		return fmt.Errorf("assess Apple installer trust: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	return nil

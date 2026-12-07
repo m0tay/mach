@@ -26,6 +26,11 @@ var commonExecutablePaths = []string{
 	"/opt/homebrew/bin/container",
 }
 
+var executableFinder = func() (string, error) { return findExecutable(os.Getenv, os.Stat, exec.LookPath) }
+var containerRunner = func(executable string) func(context.Context, ...string) ([]byte, error) {
+	return executableRunner(executable)
+}
+
 type Snapshot struct {
 	Version    string
 	State      string
@@ -48,13 +53,13 @@ func Inspect(ctx context.Context, includeClusters bool) (Snapshot, error) {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		return Snapshot{}, ErrUnavailable
 	}
-	executable, err := findExecutable(os.Getenv, os.Stat, exec.LookPath)
+	executable, err := executableFinder()
 	if errors.Is(err, os.ErrNotExist) {
 		return Snapshot{State: "not installed"}, nil
 	} else if err != nil {
 		return Snapshot{}, err
 	}
-	return inspectEngine(ctx, executableRunner(executable), includeClusters)
+	return inspectEngine(ctx, containerRunner(executable), includeClusters)
 }
 
 func findExecutable(getenv func(string) string, stat func(string) (os.FileInfo, error), lookPath func(string) (string, error)) (string, error) {
@@ -238,11 +243,11 @@ func SetRunning(ctx context.Context, wantRunning bool) (Snapshot, error) {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		return Snapshot{}, ErrUnavailable
 	}
-	executable, err := findExecutable(os.Getenv, os.Stat, exec.LookPath)
+	executable, err := executableFinder()
 	if err != nil {
 		return Snapshot{}, err
 	}
-	run := executableRunner(executable)
+	run := containerRunner(executable)
 	inspect := func(ctx context.Context) (Snapshot, error) { return inspectEngine(ctx, run, false) }
 	return setRunning(ctx, wantRunning, inspect, run, waitContext)
 }

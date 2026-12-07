@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -147,10 +146,6 @@ func waitForAgent(ctx context.Context, dial virtioDial, expected string, retryId
 		time.Since(started).Round(time.Millisecond), attempts, errors.Join(ErrAgentStartupTimeout, ctx.Err(), lastErr))
 }
 
-func finishAgentWait(err error, retryIdentityMismatch bool) bool {
-	return err == nil || (errors.Is(err, errUnexpectedAgentIdentity) && !retryIdentityMismatch)
-}
-
 func relayGuest(ctx context.Context, listener net.Listener, dial virtioDial, pump, wake func(), running func() bool) error {
 	const maxConnections = 32
 	accepted := make(chan net.Conn, 1)
@@ -255,28 +250,6 @@ func healthRPC(ctx context.Context, file *os.File, expected string, pump func())
 		return err
 	})
 	return capable, err
-}
-
-func recordCloneCapability(directory string) error {
-	temporary, err := os.CreateTemp(directory, ".clone-capability-")
-	if err != nil {
-		return err
-	}
-	name := temporary.Name()
-	defer os.Remove(name)
-	if err := temporary.Chmod(0o600); err == nil {
-		_, err = temporary.WriteString(cloneCapability)
-	}
-	if err == nil {
-		err = temporary.Sync()
-	}
-	if closeErr := temporary.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(name, filepath.Join(directory, cloneCapabilityFile))
 }
 
 func shutdownAgent(ctx context.Context, dial virtioDial, pump func()) error {

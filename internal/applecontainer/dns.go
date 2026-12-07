@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -38,11 +37,11 @@ func ConfigureDNS(ctx context.Context, enable, force bool, configPath string, su
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		return ErrUnavailable
 	}
-	executable, err := findExecutable(os.Getenv, os.Stat, exec.LookPath)
+	executable, err := executableFinder()
 	if err != nil {
 		return fmt.Errorf("Apple container is not installed (run machctl container setup): %w", err)
 	}
-	run := executableRunner(executable)
+	run := containerRunner(executable)
 	inspect := func(ctx context.Context) (Snapshot, error) { return inspectEngine(ctx, run, false) }
 	return configureDNS(ctx, enable, force, configPath, executable, inspect, run, sudo, waitContext, out)
 }
