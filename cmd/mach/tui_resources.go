@@ -42,7 +42,19 @@ func shortID(id string) string {
 func age(t time.Time) string        { return kubeapi.Age(t, time.Now()) }
 func humanImageSize(n int64) string { return humanBytes(uint64(max(0, n))) }
 
-type dockerContainers struct{ client *dockerapi.Client }
+type p2DockerClient interface {
+	Containers(context.Context, bool) ([]dockerapi.Container, error)
+	Images(context.Context) ([]dockerapi.Image, error)
+	Start(context.Context, string) error
+	Stop(context.Context, string) error
+	Restart(context.Context, string) error
+	RemoveContainer(context.Context, string, bool) error
+	RemoveImage(context.Context, string, bool) error
+	Logs(context.Context, string, int) (string, error)
+	Inspect(context.Context, string, string) (string, error)
+}
+
+type dockerContainers struct{ client p2DockerClient }
 
 func (*dockerContainers) Name() string      { return "containers" }
 func (*dockerContainers) Aliases() []string { return []string{"docker", "ctr", "ps"} }
@@ -71,7 +83,7 @@ func (r *dockerContainers) Describe(ctx context.Context, row tui.Row) (string, e
 	return r.client.Inspect(ctx, "container", row.ID)
 }
 
-type dockerImages struct{ client *dockerapi.Client }
+type dockerImages struct{ client p2DockerClient }
 
 func (*dockerImages) Name() string      { return "images" }
 func (*dockerImages) Aliases() []string { return []string{"img"} }
@@ -103,10 +115,21 @@ func (r *dockerImages) Describe(ctx context.Context, row tui.Row) (string, error
 type lazyKube struct {
 	conn   *grpc.ClientConn
 	root   string
-	client *kubeapi.Client
+	client p2KubeClient
 }
 
-func (k *lazyKube) get(ctx context.Context) (*kubeapi.Client, error) {
+type p2KubeClient interface {
+	Pods(context.Context) ([]kubeapi.Pod, error)
+	Deployments(context.Context) ([]kubeapi.Deployment, error)
+	Services(context.Context) ([]kubeapi.Service, error)
+	Nodes(context.Context) ([]kubeapi.Node, error)
+	PodLogs(context.Context, string, string, int) (string, error)
+	DeletePod(context.Context, string, string) error
+	RestartDeployment(context.Context, string, string) error
+	Get(context.Context, string, string, string) (string, error)
+}
+
+func (k *lazyKube) get(ctx context.Context) (p2KubeClient, error) {
 	if k.client != nil {
 		return k.client, nil
 	}
@@ -340,7 +363,7 @@ func (r *kvResource) Describe(ctx context.Context, row tui.Row) (string, error) 
 
 type networkResource struct {
 	conn   *grpc.ClientConn
-	docker *dockerapi.Client
+	docker p2DockerClient
 }
 
 func (r *networkResource) Name() string    { return "network" }
