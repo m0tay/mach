@@ -35,20 +35,28 @@ check: agent-check
 
 # Run unit and example tests (short TMPDIR keeps Unix-socket paths under the sun_path limit).
 test:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    export TMPDIR="${MACH_TEST_TMPDIR:-/private/tmp/mg}"
-    mkdir -p "$TMPDIR"
-    go test ./...
+    scripts/guarded.sh go test ./...
+
+coverage:
+    scripts/guarded.sh go test ./... -coverprofile=coverage.out
+
+# Placeholder until the e2e harness (task E1) lands; always guard-wrapped.
+test-e2e *ARGS:
+    scripts/guarded.sh go test -tags e2e ./tests/e2e/... {{ARGS}}
+
+# Check a snapshot taken with `scripts/machine_guard.py snapshot FILE`.
+guard-verify FILE:
+    python3 scripts/machine_guard.py verify "{{FILE}}"
 
 # Generate protobuf bindings and test the Go implementation and release scripts.
 go-check:
     nix develop --command buf lint
     nix develop --command buf generate
-    nix develop --command go test ./...
+    scripts/guarded.sh nix develop --command go test ./...
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_go_release_archive.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_homebrew_go.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_port_perf_extra.py
+    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_machine_guard.py
     ./scripts/test_stage_go_install.sh
     git diff --exit-code -- internal/gen
 

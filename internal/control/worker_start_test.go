@@ -1,7 +1,9 @@
 package control
 
 import (
+	"context"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +15,12 @@ import (
 // TestMain doubles as a fake VM worker: startWorkerMode re-executes
 // os.Executable(), which under `go test` is this test binary.
 func TestMain(m *testing.M) {
+	if current, err := user.Current(); err == nil && os.Getenv("HOME") == current.HomeDir {
+		panic("host side effect in test: real HOME")
+	}
+	// Tests that exercise launchd install a fake; anything else reaching
+	// launchctl would act on the user's real controller.
+	launchctlCommand = func(context.Context, ...string) error { panic("host side effect in test: launchctl") }
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "worker-agent-") {
 		time.Sleep(30 * time.Second)
 		os.Exit(0)

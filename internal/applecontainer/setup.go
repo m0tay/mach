@@ -32,6 +32,12 @@ type dependency struct {
 
 var ErrUnavailable = errors.New("Apple container requires Apple Silicon macOS")
 
+var installerRunner = func(ctx context.Context, in io.Reader, out, stderr io.Writer, target string) error {
+	installer := exec.CommandContext(ctx, "/usr/bin/sudo", "/usr/sbin/installer", "-pkg", target, "-target", "/")
+	installer.Stdin, installer.Stdout, installer.Stderr = in, out, stderr
+	return installer.Run()
+}
+
 // Setup verifies the locked package before launching the interactive installer.
 func Setup(ctx context.Context, source string, verifyOnly bool, in io.Reader, out, stderr io.Writer) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
@@ -59,9 +65,7 @@ func Setup(ctx context.Context, source string, verifyOnly bool, in io.Reader, ou
 	if verifyOnly {
 		return nil
 	}
-	installer := exec.CommandContext(ctx, "/usr/bin/sudo", "/usr/sbin/installer", "-pkg", target, "-target", "/")
-	installer.Stdin, installer.Stdout, installer.Stderr = in, out, stderr
-	return installer.Run()
+	return installerRunner(ctx, in, out, stderr, target)
 }
 
 func readDependency() (dependency, error) {

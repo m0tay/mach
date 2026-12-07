@@ -17,8 +17,12 @@ import (
 
 type dockerCLIRunner struct{ executable string }
 
+var dockerCommandRunner = func(ctx context.Context, executable string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, executable, args...).CombinedOutput()
+}
+
 func (r dockerCLIRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
-	output, err := exec.CommandContext(ctx, r.executable, args...).CombinedOutput()
+	output, err := dockerCommandRunner(ctx, r.executable, args...)
 	if err == nil {
 		return output, nil
 	}

@@ -19,8 +19,12 @@ const defaultK3sPort = 26443
 
 type kubectlRunner struct{ executable string }
 
+var kubectlCommandRunner = func(ctx context.Context, executable string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, executable, args...).CombinedOutput()
+}
+
 func (r kubectlRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
-	output, err := exec.CommandContext(ctx, r.executable, args...).CombinedOutput()
+	output, err := kubectlCommandRunner(ctx, r.executable, args...)
 	if err != nil {
 		return output, fmt.Errorf("kubectl %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(output)))
 	}
