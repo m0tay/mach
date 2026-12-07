@@ -134,7 +134,7 @@ The `control` and `dockerapi` floors were corrected from 70/93 to 69/92: pass 2 
 
 Linux-only guest tests that had never run before were stale and are fixed: the transfer test still assumed the old 64 KiB upload/download chunk (the limit is 256 KiB), and the retained-child signal fixture relied on bash resetting `trap '' TERM` in a subshell, which dash does not.
 
-Product findings from the live runs (not yet fixed):
+Product findings from the live runs (both fixed 2026-12-07 with regression tests, `c5f4a3d` and `c7ed2ee`; release as v0.27.0 pending):
 - `mach` on a pty that reports 0×0 fails with "terminal dimensions must be between 1 and 65535" instead of using a default size.
 - The dashboard sets a `✓ machctl …` status when a `:` job finishes, but the job's output pane does not show the status line, and the `q` that leaves the pane clears it, so the user never sees it.
 
@@ -150,7 +150,7 @@ Product findings from the live runs (not yet fixed):
 
 Excluded glue measured by e2e: `internal/worker/*_darwin_arm64.go` 74.8 % of 702, `internal/gen/**` 58.3 % of 2134, `internal/menu/appkit_darwin.go` 27.0 % of 152 (no e2e drives the menu bar), `cmd/mach-agent/main.go` 0 % (the harness builds the guest agent without `-cover`).
 
-**Not yet met** from "Done means": packages under 95 % by unit tests: `internal/control` 70.0, `cmd/mach` 75.9, `internal/applecontainer` 81.3, `internal/machdns` 84.8, `internal/kubecontext` 85.1, `internal/worker` 86.3, `internal/legacy` 87.1, `internal/fdpass` 88.4, `internal/sshclient` 90.0, `internal/logx` 90.4, `internal/menu` 91.0, `internal/dockerapi` 93.0, `internal/portfwd` 93.0, `internal/kubeapi` 94.6. Largest remaining files: `cmd/mach/main.go`, `internal/control/{machines,workers,docker_import,launchd,machine_disks}.go`. The two product findings above have no fix or regression test yet.
+**Not yet met** from "Done means": packages under 95 % by unit tests: `internal/control` 70.0, `cmd/mach` 75.9, `internal/applecontainer` 81.3, `internal/machdns` 84.8, `internal/kubecontext` 85.1, `internal/worker` 86.3, `internal/legacy` 87.1, `internal/fdpass` 88.4, `internal/sshclient` 90.0, `internal/logx` 90.4, `internal/menu` 91.0, `internal/dockerapi` 93.0, `internal/portfwd` 93.0, `internal/kubeapi` 94.6. Largest remaining files: `cmd/mach/main.go`, `internal/control/{machines,workers,docker_import,launchd,machine_disks}.go`.
 
 ## Coverage policy
 
