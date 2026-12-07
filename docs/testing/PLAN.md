@@ -116,6 +116,24 @@ Guard tuning found on the first attempt: a running VM's `efi_vars.bin` is rewrit
 
 Unit gate (U1, real run outside the agent sandbox): **62.1 %** of 9822 statements with glue excluded. Every package threshold starts at its current floor in `coverage/thresholds.json`.
 
+## Progress (2026-12-07)
+
+| Step | Result |
+| --- | --- |
+| Wave 1 + U9 | unit 62.1 % → 70.2 % |
+| Coverage pass 2 (P1–P14) | unit 77.7 %; Apple `container` and installer runners now panic in any test binary unless the executable is a temp-dir fake |
+| E1 harness | private controller, cover-built `machd` + `mach-agent`, preflight refusals, private tmux, read-only APFS-clone image seeding |
+| E2–E6 | 37 e2e tests; `just test-e2e` passes in 11 min under the guard, processes unchanged, no state left behind |
+| Unit + e2e (`just coverage-all`, same file set as the unit gate) | **83.9 %** (1585 of 9869 statements uncovered) |
+
+E2e exclusions, each unit-tested through fakes and listed in `tests/e2e/commands_test.go`: `dns enable|disable` (sudo, `/etc/resolver`), `system start|stop|restart|install|uninstall` (real launchd labels), `container setup|dns|start|stop` (the system-wide Apple container service). `container status|doctor` run read-only.
+
+The `control` and `dockerapi` floors were corrected from 70/93 to 69/92: pass 2 raised them from the rounded report value (69.96 %, 92.96 %), which put them above the measured coverage.
+
+Product findings from the live runs (not yet fixed):
+- `mach` on a pty that reports 0×0 fails with "terminal dimensions must be between 1 and 65535" instead of using a default size.
+- The dashboard sets a `✓ machctl …` status when a `:` job finishes, but the job's output pane does not show the status line, and the `q` that leaves the pane clears it, so the user never sees it.
+
 ## Coverage policy
 
 - `coverage/thresholds.json` lists a minimum per package (target 95, raised over time and never lowered), plus an **explicit, reviewed exclusion list** of files whose code only runs against real Apple frameworks:
