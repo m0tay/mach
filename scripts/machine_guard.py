@@ -30,7 +30,10 @@ def _tree(path, exclude=False):
     for candidate in sorted(path.rglob("*")):
         if not candidate.is_file():
             continue
+        # VM runtime state: Virtualization.framework rewrites disks and the
+        # EFI variable store of running machines on its own.
         if exclude and (candidate.suffix in {".img", ".raw", ".qcow2", ".dmg"} or
+                        candidate.name == "efi_vars.bin" or
                         candidate.name.endswith((".log", ".log.gz"))):
             continue
         files.append(_file_entry(candidate, path))
@@ -115,10 +118,11 @@ def main(argv):
         return 0
     before = json.loads(output.read_text())
     after = snapshot(args.home, args.fixtures)
-    if before == after:
+    changes = diff(before, after)
+    if not changes:
         return 0
     print("machine guard: host state changed", file=sys.stderr)
-    for line in diff(before, after):
+    for line in changes:
         print("  " + line, file=sys.stderr)
     return 1
 
@@ -140,9 +144,19 @@ def _flatten(value, prefix=""):
     return out
 
 
+def _content_same(old, new, key):
+    """A touched file with identical content (same sha256) is not a change."""
+    base = key[: -len("mtime_ns")]
+    digest = base + "sha256"
+    return digest in old and old.get(digest) == new.get(digest)
+
+
 def diff(before, after):
     """Human-readable differences between two snapshots."""
     old, new = _flatten(before), _flatten(after)
+    for key in [k for k in old if k.endswith("/mtime_ns") and k in new and _content_same(old, new, k)]:
+        old.pop(key)
+        new.pop(key)
     lines = []
     for key in sorted(set(old) | set(new)):
         if key not in new:

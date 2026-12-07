@@ -47,6 +47,22 @@ class MachineGuardTest(unittest.TestCase):
         self.assertIn("changed  mach/files[a.yaml]/size: 1 -> 2", lines)
         self.assertTrue(any(line.startswith("removed  processes[7]") for line in lines))
 
+    def test_touch_with_same_content_is_not_a_change(self):
+        sys.path.insert(0, str(ROOT))
+        import machine_guard
+        before = {"mach": {"files": [{"path": "a.yaml", "mtime_ns": 1, "sha256": "x"}, {"path": "big", "mtime_ns": 1}]}}
+        after = {"mach": {"files": [{"path": "a.yaml", "mtime_ns": 2, "sha256": "x"}, {"path": "big", "mtime_ns": 2}]}}
+        self.assertEqual(machine_guard.diff(before, after), ["changed  mach/files[big]/mtime_ns: 1 -> 2"])
+
+    def test_efi_vars_are_runtime_state(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp) / "home"
+            (home / ".mach" / "machines" / "vm").mkdir(parents=True)
+            (home / ".mach" / "machines" / "vm" / "efi_vars.bin").write_bytes(b"x")
+            sys.path.insert(0, str(ROOT))
+            import machine_guard
+            self.assertEqual(machine_guard._tree(home / ".mach", exclude=True), {"files": []})
+
 
 if __name__ == "__main__":
     unittest.main()

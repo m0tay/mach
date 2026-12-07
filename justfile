@@ -1,6 +1,9 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set positional-arguments := true
 
+# Mach is cgo-free (purego); cgo on the host breaks the linux/arm64 agent build.
+export CGO_ENABLED := "0"
+
 # Show the available project commands.
 default: list
 
