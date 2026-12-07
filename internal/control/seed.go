@@ -242,6 +242,16 @@ mkdir -p "${marker%/*}"
 printf '%s\n' "$machine_id" > "$marker"
 `
 
+var seedImageBuilder = buildSeedImage
+
+func buildSeedImage(ctx context.Context, seed, source string) error {
+	command := exec.CommandContext(ctx, "/usr/bin/hdiutil", "makehybrid", "-iso", "-joliet", "-default-volume-name", "cidata", "-o", seed, source)
+	if output, err := command.CombinedOutput(); err != nil {
+		return fmt.Errorf("create cloud-init seed: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
 func agentUserData(id string, identity guestIdentity, shareUsers bool) ([]byte, error) {
 	if !guestUserName.MatchString(identity.name) || identity.name == "root" || identity.uid == 0 || identity.gid == 0 {
 		return nil, fmt.Errorf("cannot provision guest identity %q (%d:%d)", identity.name, identity.uid, identity.gid)
@@ -374,9 +384,8 @@ func writeAgentSeed(ctx context.Context, directory, id, name string, agent []byt
 		}
 	}
 	seed := filepath.Join(directory, "cidata.iso")
-	command := exec.CommandContext(ctx, "/usr/bin/hdiutil", "makehybrid", "-iso", "-joliet", "-default-volume-name", "cidata", "-o", seed, source)
-	if output, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("create cloud-init seed: %w: %s", err, strings.TrimSpace(string(output)))
+	if err := seedImageBuilder(ctx, seed, source); err != nil {
+		return err
 	}
 	if err := validateRawImage(seed); err != nil {
 		return fmt.Errorf("validate cloud-init seed: %w", err)
