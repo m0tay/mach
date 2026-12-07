@@ -93,3 +93,19 @@ func (e *Env) Command(ctx context.Context, name string, args ...string) *exec.Cm
 	command.Env = e1Env(e)
 	return command
 }
+
+// RestartController stops the private foreground controller by its own PID
+// (SIGTERM, then SIGKILL after 10 s) and starts it again on the same root.
+// Never touches launchd. VM workers are tied to the controller by a parent
+// watchdog, so running VMs stop with it.
+func (e *Env) RestartController() {
+	e.t.Helper()
+	e1StopController(e)
+	if err := e1StartController(e); err != nil {
+		e.t.Fatalf("restart e2e controller: %v", err)
+	}
+}
+
+// DNSAddress is the private controller's DNS listener (127.0.0.1:port), for
+// `dig @127.0.0.1 -p PORT`. The host /etc/resolver is never involved.
+func (e *Env) DNSAddress() string { return e.dns }

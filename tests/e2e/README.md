@@ -35,3 +35,6 @@ copies logs to `tests/e2e/artifacts/<run>/`.
   `sudo`, `launchctl`, `brew`, kill tools and Apple's `container` CLI are
   refused: they act on the real machine.
 - `e.Root()`, `e.Home()` and `e.Bin()` expose the private paths.
+- `e.RestartController()` stops the private controller by its PID and starts
+  it again (never launchd); running VMs stop with it. `e.DNSAddress()` is the
+  private DNS listener for `dig @127.0.0.1 -p PORT`.

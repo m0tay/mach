@@ -471,7 +471,7 @@ func e1StartController(e *Env) error {
 	if err := os.MkdirAll(filepath.Join(e.root, "home", ".kube"), 0o700); err != nil {
 		return err
 	}
-	log, err := os.OpenFile(filepath.Join(e.root, "controller.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	log, err := os.OpenFile(filepath.Join(e.root, "controller.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
