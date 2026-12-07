@@ -3,6 +3,7 @@
 package harness
 
 import (
+	"context"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -79,3 +80,16 @@ func (e *Env) Home() string { return filepath.Join(e.root, "home") }
 
 // Bin is the directory holding the cover-built machd, machctl, mach and mach-agent.
 func (e *Env) Bin() string { return e.bin }
+
+// Command returns an unstarted machctl, mach or machd command (by name, from
+// Bin) carrying the run's isolated environment, for cases that need their own
+// context, pty or signals. Prefer Machctl/Mach when those are enough.
+func (e *Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	e.t.Helper()
+	if name != "machctl" && name != "mach" && name != "machd" {
+		e.t.Fatalf("harness.Command runs only machctl, mach or machd, not %q", name)
+	}
+	command := exec.CommandContext(ctx, filepath.Join(e.bin, name), args...)
+	command.Env = e1Env(e)
+	return command
+}

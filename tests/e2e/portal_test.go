@@ -3,12 +3,11 @@
 package e2e
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -204,8 +203,7 @@ func e5ZeroDigest(size int) [sha256.Size]byte {
 func e5RunPTY(t *testing.T, e *harness.Env, size *pty.Winsize, args ...string) harness.Result {
 	t.Helper()
 	started := time.Now()
-	command := exec.Command(filepath.Join(e.Bin(), "mach"), args...)
-	command.Env = e5Env(e)
+	command := e.Command(context.Background(), "mach", args...)
 	ptmx, err := pty.StartWithSize(command, size)
 	if err != nil {
 		return harness.Result{Code: 1, Stderr: err.Error(), Duration: time.Since(started)}
@@ -222,8 +220,7 @@ func e5RunPTY(t *testing.T, e *harness.Env, size *pty.Winsize, args ...string) h
 func e5SignalPTY(t *testing.T, e *harness.Env, name string, signal syscall.Signal) harness.Result {
 	t.Helper()
 	started := time.Now()
-	command := exec.Command(filepath.Join(e.Bin(), "mach"), "-m", name, "--", "sh", "-c", `printf e5-ready; exec sleep 1000`)
-	command.Env = e5Env(e)
+	command := e.Command(context.Background(), "mach", "-m", name, "--", "sh", "-c", `printf e5-ready; exec sleep 1000`)
 	ptmx, err := pty.Start(command)
 	if err != nil {
 		return harness.Result{Code: 1, Stderr: err.Error(), Duration: time.Since(started)}
@@ -288,20 +285,4 @@ func e5Result(stdout, stderr string, err error, started time.Time) harness.Resul
 		}
 	}
 	return harness.Result{Stdout: stdout, Stderr: stderr, Code: code, Duration: time.Since(started)}
-}
-
-func e5Env(e *harness.Env) []string {
-	values := append([]string(nil), os.Environ()...)
-	return e5SetEnv(e5SetEnv(e5SetEnv(e5SetEnv(e5SetEnv(e5SetEnv(values, "MACH_HOME", e.Root()), "HOME", e.Home()), "DOCKER_CONFIG", filepath.Join(e.Home(), ".docker")), "KUBECONFIG", filepath.Join(e.Home(), ".kube", "config")), "GOCOVERDIR", filepath.Join(e.Root(), "cover")), "PATH", e.Bin()+":/usr/bin:/bin:/usr/sbin:/sbin")
-}
-
-func e5SetEnv(values []string, key, value string) []string {
-	prefix := key + "="
-	filtered := values[:0]
-	for _, valueWithKey := range values {
-		if !strings.HasPrefix(valueWithKey, prefix) {
-			filtered = append(filtered, valueWithKey)
-		}
-	}
-	return append(filtered, prefix+value)
 }

@@ -233,8 +233,7 @@ func e4RunBounded(t *testing.T, e *harness.Env, args ...string) e4BoundedResult 
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 750*time.Millisecond)
 	defer cancel()
-	command := exec.CommandContext(ctx, filepath.Join(e.Bin(), "machctl"), args...)
-	command.Env = e4Env(e)
+	command := e.Command(ctx, "machctl", args...)
 	var stdout, stderr strings.Builder
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
@@ -247,28 +246,6 @@ func e4RunBounded(t *testing.T, e *harness.Env, args ...string) e4BoundedResult 
 		}
 	}
 	return e4BoundedResult{stdout: stdout.String(), stderr: stderr.String(), code: code, timedOut: ctx.Err() == context.DeadlineExceeded}
-}
-
-func e4Env(e *harness.Env) []string {
-	values := append([]string(nil), os.Environ()...)
-	for key, value := range map[string]string{
-		"MACH_HOME":     e.Root(),
-		"HOME":          e.Home(),
-		"DOCKER_CONFIG": filepath.Join(e.Home(), ".docker"),
-		"KUBECONFIG":    filepath.Join(e.Home(), ".kube", "config"),
-		"GOCOVERDIR":    filepath.Join(e.Root(), "cover"),
-		"PATH":          e.Bin() + ":/usr/bin:/bin:/usr/sbin:/sbin",
-	} {
-		prefix := key + "="
-		filtered := values[:0]
-		for _, current := range values {
-			if !strings.HasPrefix(current, prefix) {
-				filtered = append(filtered, current)
-			}
-		}
-		values = append(filtered, prefix+value)
-	}
-	return values
 }
 
 func e4TarNames(t *testing.T, path string) map[string]bool {

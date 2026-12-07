@@ -103,28 +103,11 @@ func e2CleanupVM(t *testing.T, e *harness.Env, name string) {
 	})
 }
 
-func e2SetEnv(values []string, key, value string) []string {
-	prefix := key + "="
-	filtered := values[:0]
-	for _, current := range values {
-		if !strings.HasPrefix(current, prefix) {
-			filtered = append(filtered, current)
-		}
-	}
-	return append(filtered, prefix+value)
-}
-
 // e2RunContext is used only for vm logs --follow, whose intentional stream
 // lifetime must be bounded by a context rather than by a process timeout.
 func e2RunContext(ctx context.Context, e *harness.Env, args ...string) harness.Result {
 	started := time.Now()
-	command := exec.CommandContext(ctx, filepath.Join(e.Bin(), "machctl"), args...)
-	command.Env = append([]string(nil), os.Environ()...)
-	command.Env = e2SetEnv(command.Env, "MACH_HOME", e.Root())
-	command.Env = e2SetEnv(command.Env, "HOME", e.Home())
-	command.Env = e2SetEnv(command.Env, "DOCKER_CONFIG", filepath.Join(e.Home(), ".docker"))
-	command.Env = e2SetEnv(command.Env, "KUBECONFIG", filepath.Join(e.Home(), ".kube", "config"))
-	command.Env = e2SetEnv(command.Env, "PATH", e.Bin()+":/usr/bin:/bin:/usr/sbin:/sbin")
+	command := e.Command(ctx, "machctl", args...)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
