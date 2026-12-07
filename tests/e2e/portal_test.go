@@ -221,7 +221,7 @@ func e5SignalPTY(t *testing.T, e *harness.Env, name string, signal syscall.Signa
 	t.Helper()
 	started := time.Now()
 	command := e.Command(context.Background(), "mach", "-m", name, "--", "sh", "-c", `printf e5-ready; exec sleep 1000`)
-	ptmx, err := pty.Start(command)
+	ptmx, err := pty.StartWithSize(command, &pty.Winsize{Rows: 24, Cols: 80})
 	if err != nil {
 		return harness.Result{Code: 1, Stderr: err.Error(), Duration: time.Since(started)}
 	}

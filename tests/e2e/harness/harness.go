@@ -405,7 +405,8 @@ func e1RunPath(e *Env, path string, args ...string) Result {
 		err := command.Run()
 		return e1Result(stdout.String(), stderr.String(), err, started)
 	}
-	ptmx, err := pty.Start(command)
+	// A 0x0 pty is rejected by mach; give it an ordinary terminal size.
+	ptmx, err := pty.StartWithSize(command, &pty.Winsize{Rows: 24, Cols: 80})
 	if err != nil {
 		return Result{Stderr: err.Error(), Code: 1, Duration: time.Since(started)}
 	}

@@ -149,9 +149,18 @@ func TestE4SystemBundle(t *testing.T) {
 func TestE4SystemMigrate(t *testing.T) {
 	e := harness.Start(t)
 	harness.Covers("system migrate")
-	result := e.MustMachctl("system", "migrate")
-	if !strings.Contains(result.Stdout, "schema:") || !strings.Contains(result.Stdout, "unchanged") {
-		t.Fatalf("system migrate in private root: %q", result.Stdout)
+	// The harness writes a minimal pre-schema config.yaml, so the first
+	// migrate upgrades it and leaves a backup inside the private root.
+	first := e.MustMachctl("system", "migrate")
+	if !strings.Contains(first.Stdout, "schema: 2") || !strings.Contains(first.Stdout, "backup: "+e.Root()+"/metadata-backup-") {
+		t.Fatalf("first system migrate in private root: %q", first.Stdout)
+	}
+	second := e.MustMachctl("system", "migrate")
+	if strings.TrimSpace(second.Stdout) != "schema: 2 (unchanged)" {
+		t.Fatalf("second system migrate: %q", second.Stdout)
+	}
+	if config, err := os.ReadFile(filepath.Join(e.Root(), "config.yaml")); err != nil || !strings.Contains(string(config), "k8s:") {
+		t.Fatalf("migrate lost the private k8s port: %q %v", config, err)
 	}
 	if _, err := os.Stat(filepath.Join(e.Root(), "config.yaml")); err != nil {
 		t.Fatalf("private config missing after migrate: %v", err)

@@ -84,14 +84,19 @@ func e4CommandsFromHelp(t *testing.T, output string) map[string]struct{} {
 	commands := make(map[string]struct{})
 	scanner := bufio.NewScanner(strings.NewReader(output))
 	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
-		if len(fields) < 2 || fields[0] != "machctl" {
+		// Only the indented command table counts; the usage preamble
+		// ("machctl help GROUP …", "machctl with no command …") is prose.
+		line := scanner.Text()
+		if !strings.HasPrefix(line, "  machctl ") {
 			continue
 		}
-		if fields[1] == "GROUP" {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
 			continue
 		}
-		if len(fields) == 2 {
+		// A verb is lower-case words joined by "|"; anything else (flags,
+		// placeholders, the description) means a verb-less group like version.
+		if len(fields) == 2 || !e4IsVerb(fields[2]) {
 			commands[fields[1]] = struct{}{}
 			continue
 		}
@@ -255,4 +260,13 @@ type e4ForbiddenPatternError struct {
 
 func (e *e4ForbiddenPatternError) Error() string {
 	return "forbidden host pattern " + e.pattern + " in " + e.path
+}
+
+func e4IsVerb(word string) bool {
+	for _, r := range word {
+		if (r < 'a' || r > 'z') && r != '|' {
+			return false
+		}
+	}
+	return word != ""
 }
