@@ -71,9 +71,13 @@ coverage-all:
     python3 scripts/coverage.py --merge-output coverage/all.raw.out --merge-inputs "${inputs[@]}"
     python3 scripts/coverage.py coverage/all.raw.out --include-excluded --report-only
 
-# Placeholder until the e2e harness (task E1) lands; always guard-wrapped.
 test-e2e *ARGS:
-    scripts/guarded.sh go test -tags e2e ./tests/e2e/... {{ARGS}}
+    GOCOVERDIR=/private/tmp/mg/e2e-cover MACH_E2E=1 scripts/guarded.sh go test -tags e2e -timeout 90m -p 1 ./tests/e2e/... {{ARGS}}
+    @echo "E2E coverage data: /private/tmp/mg/e2e-cover"
+
+test-e2e-one PATTERN:
+    GOCOVERDIR=/private/tmp/mg/e2e-cover MACH_E2E=1 scripts/guarded.sh go test -tags e2e -timeout 90m -p 1 ./tests/e2e/... -run '{{PATTERN}}'
+    @echo "E2E coverage data: /private/tmp/mg/e2e-cover"
 
 # Check a snapshot taken with `scripts/machine_guard.py snapshot FILE`.
 guard-verify FILE:
