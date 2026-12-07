@@ -93,7 +93,8 @@ func TestControllerOwnsMachineMetadataLifecycle(t *testing.T) {
 	handler.mu.Unlock()
 
 	oldDebug, oldWarn, oldHeld := metadataLockDebugAfter, metadataLockWarnAfter, metadataHeldWarnAfter
-	metadataLockDebugAfter, metadataLockWarnAfter, metadataHeldWarnAfter = 0, 0, time.Hour
+	// -1: an uncontended lock can measure a zero wait, which is not > 0.
+	metadataLockDebugAfter, metadataLockWarnAfter, metadataHeldWarnAfter = -1, -1, time.Hour
 	t.Cleanup(func() {
 		metadataLockDebugAfter, metadataLockWarnAfter, metadataHeldWarnAfter = oldDebug, oldWarn, oldHeld
 	})

@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -21,6 +22,14 @@ func TestMain(m *testing.M) {
 	// Tests that exercise launchd install a fake; anything else reaching
 	// launchctl would act on the user's real controller.
 	launchctlCommand = func(context.Context, ...string) error { panic("host side effect in test: launchctl") }
+	// Image downloads may only reach a local test server.
+	realDownload := downloadImageBytes
+	downloadImageBytes = func(ctx context.Context, url string, destination io.Writer, maxSize int64) error {
+		if !strings.HasPrefix(url, "http://127.0.0.1:") {
+			panic("host side effect in test: download " + url)
+		}
+		return realDownload(ctx, url, destination, maxSize)
+	}
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "worker-agent-") {
 		time.Sleep(30 * time.Second)
 		os.Exit(0)

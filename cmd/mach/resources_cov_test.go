@@ -137,6 +137,9 @@ func TestU3ActionCommandsAndMissingCLIs(t *testing.T) {
 }
 
 func TestU3StatusRenderers(t *testing.T) {
+	tripwire := dockerCommandRunner
+	dockerCommandRunner = func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("no mach context") }
+	t.Cleanup(func() { dockerCommandRunner = tripwire })
 	conn, root := u3Conn(t)
 	status := &api.StatusResponse{Version: "1", State: "ready", SocketPath: "/tmp/m.sock", ManagedVmCreation: false, StartedAt: timestamppb.New(time.Now().Add(-time.Minute))}
 	var out bytes.Buffer
