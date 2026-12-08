@@ -76,6 +76,7 @@ func TestLookup(t *testing.T) {
 		{"[::1]:80", []Route{db}, 0, false},
 		{"unknown.mach.local", both, 0, false},
 		{"unknown.mach.local", []Route{db}, 5432, true},
+		{"empty.mach.local", []Route{{Name: "empty"}}, 0, false},
 		{"", []Route{db}, 0, false},
 		{"web@9090.mach.local", both, 0, false},
 		{"x", nil, 0, false},
@@ -85,6 +86,33 @@ func TestLookup(t *testing.T) {
 		if port != tc.port || ok != tc.ok {
 			t.Errorf("Lookup(%q) = %d,%v want %d,%v", tc.host, port, ok, tc.port, tc.ok)
 		}
+	}
+}
+
+func TestMatchUsesOnlyExactIdentities(t *testing.T) {
+	routes := []Route{{Name: "web", ImageRepo: "nginx", ComposeService: "app", ComposeProject: "shop", Ports: []uint16{8080}}}
+	tests := []struct {
+		host string
+		ok   bool
+	}{
+		{"web.mach.local", true},
+		{"app.shop.mach.local", true},
+		{"shop-app.mach.local", true},
+		{"nginx.mach.local", true},
+		{"WEB.MACH.LOCAL.", true},
+		{"unknown.mach.local", false},
+		{"nested.web.mach.local", false},
+		{"extra.app.shop.mach.local", false},
+		{"web.example", false},
+	}
+	for _, tc := range tests {
+		_, ok := Match(tc.host, routes)
+		if ok != tc.ok {
+			t.Errorf("Match(%q) = %v want %v", tc.host, ok, tc.ok)
+		}
+	}
+	if _, ok := Match("web.mach.local", []Route{{Name: "web"}}); ok {
+		t.Fatal("route without published ports matched")
 	}
 }
 

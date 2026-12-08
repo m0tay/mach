@@ -97,6 +97,10 @@ kubectl --context mach get nodes
 
 On a fresh install, the first `machctl docker enable` creates the protected `mach-system` infrastructure VM (4 CPUs, 4 GiB, 64 GiB) and installs Docker 26.1.4 (checksum-pinned static build) and K3s v1.36.5+k3s1 inside it; this needs network access and took about a minute on the test Mac. It also writes the `docker` context `mach` and, when `kubectl` is installed, the kube context `mach` (never changing the current context); `machctl k8s kubeconfig` prints a standalone kubeconfig instead. Docker and K3s use the protected `mach-system` infrastructure VM. Docker uses dockerd; K3s uses its own containerd. Images built in Docker are not automatically available in Kubernetes. Published Docker ports are forwarded by the controller on `127.0.0.1`; domain routing depends on the controller, the macOS resolver (`machctl dns enable`), and guest service health. Use `machctl system doctor`, `machctl system status`, and `machctl dns status` to diagnose integration failures.
 
+### DNS
+
+With `machctl dns enable`, a running Docker container with a published port also resolves through `mach.local`: use its container name, `service.project`, `project-service`, or image repository. For example, `curl http://web.mach.local:8080` uses the published port; HTTP clients can use the controller proxy at `http://web.mach.local:28080`. These names resolve to `127.0.0.1`, and the Docker engine and controller route supervisor must be healthy.
+
 `mach docker ...` runs the guest's Docker command in the selected user machine. Use the host `docker --context mach ...` for the infrastructure engine and `machctl docker ...` to manage it.
 
 ### Command boundaries

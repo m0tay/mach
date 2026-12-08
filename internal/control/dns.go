@@ -9,6 +9,7 @@ import (
 	"github.com/m0tay/mach/internal/legacy"
 	"github.com/m0tay/mach/internal/logx"
 	"github.com/m0tay/mach/internal/machdns"
+	"github.com/m0tay/mach/internal/portfwd"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -104,27 +105,32 @@ func (s *server) stopDNSLocked(ctx context.Context) error {
 
 func (s *server) lookupDNS(name string) (netip.Addr, bool) {
 	const suffix = ".mach.local."
-	if !strings.HasSuffix(name, suffix) {
+	if len(name) <= len(suffix) || !strings.EqualFold(name[len(name)-len(suffix):], suffix) {
 		return netip.Addr{}, false
 	}
-	label := strings.TrimSuffix(name, suffix)
-	if label == "" || strings.Contains(label, ".") {
+	label := name[:len(name)-len(suffix)]
+	if label == "" {
 		return netip.Addr{}, false
 	}
 	state, err := s.load()
 	if err != nil {
 		return netip.Addr{}, false
 	}
-	for _, machine := range state.Machines {
-		if !strings.EqualFold(machine.Config.Name, label) {
-			continue
+	if !strings.Contains(label, ".") {
+		for _, machine := range state.Machines {
+			if !strings.EqualFold(machine.Config.Name, label) {
+				continue
+			}
+			runtimeState, address := s.workers.snapshot(machine.ID)
+			ip, parseErr := netip.ParseAddr(address)
+			if runtimeState != "running" || parseErr != nil || !ip.Is4() {
+				return netip.Addr{}, false
+			}
+			return ip.Unmap(), true
 		}
-		runtimeState, address := s.workers.snapshot(machine.ID)
-		ip, parseErr := netip.ParseAddr(address)
-		if runtimeState != "running" || parseErr != nil || !ip.Is4() {
-			return netip.Addr{}, false
-		}
-		return ip.Unmap(), true
+	}
+	if _, ok := portfwd.Match(label+suffix, s.portForwardingRoutes()); ok {
+		return netip.MustParseAddr("127.0.0.1"), true
 	}
 	return netip.Addr{}, false
 }

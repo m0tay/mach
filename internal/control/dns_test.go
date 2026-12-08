@@ -12,6 +12,7 @@ import (
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/machdns"
+	"github.com/m0tay/mach/internal/portfwd"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -187,5 +188,61 @@ func TestDNSLookupSkipsNonIPv4AndIsCaseInsensitive(t *testing.T) {
 	s.workers.byID["fixture"].ipAddress = "192.168.64.9"
 	if _, ok := s.lookupDNS("debian.mach.local."); !ok {
 		t.Fatal("machine label should match case-insensitively")
+	}
+}
+
+func TestDNSLookupContainerIdentitiesAndPrecedence(t *testing.T) {
+	root := t.TempDir()
+	machines := filepath.Join(root, "machines")
+	directory := filepath.Join(machines, "vm")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("machines_dir: "+machines+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "machine.json"), []byte(`{"id":"fixture","config":{"name":"vm"},"state":{"state":"Stopped"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{root: root}
+	s.workers.byID = map[string]*managedWorker{"fixture": {ready: true, ipAddress: "192.168.64.8"}}
+	s.portForwarding = &managedPortForwarding{routes: []portfwd.Route{{
+		Name: "web", ImageRepo: "nginx", ComposeService: "app", ComposeProject: "shop", Ports: []uint16{8080},
+	}}}
+
+	for _, tc := range []struct {
+		name string
+		want netip.Addr
+		ok   bool
+	}{
+		{"web.mach.local.", netip.MustParseAddr("127.0.0.1"), true},
+		{"app.shop.mach.local.", netip.MustParseAddr("127.0.0.1"), true},
+		{"shop-app.mach.local.", netip.MustParseAddr("127.0.0.1"), true},
+		{"NGINX.MACH.LOCAL.", netip.MustParseAddr("127.0.0.1"), true},
+		{"nested.web.mach.local.", netip.Addr{}, false},
+		{"extra.app.shop.mach.local.", netip.Addr{}, false},
+		{"unknown.mach.local.", netip.Addr{}, false},
+	} {
+		got, ok := s.lookupDNS(tc.name)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("lookupDNS(%q) = %v,%v want %v,%v", tc.name, got, ok, tc.want, tc.ok)
+		}
+	}
+
+	if got, ok := s.lookupDNS("VM.MACH.LOCAL."); !ok || got != netip.MustParseAddr("192.168.64.8") {
+		t.Fatalf("VM precedence lookup = %v,%v", got, ok)
+	}
+	s.workers.byID["fixture"].ready = false
+	if got, ok := s.lookupDNS("vm.mach.local."); ok {
+		t.Fatalf("stopped VM allowed container fallback: %v", got)
+	}
+
+	s.portForwarding = nil
+	if got, ok := s.lookupDNS("web.mach.local."); ok {
+		t.Fatalf("missing engine resolved container: %v", got)
+	}
+	s.portForwarding = &managedPortForwarding{}
+	if got, ok := s.lookupDNS("web.mach.local."); ok {
+		t.Fatalf("empty routes resolved container: %v", got)
 	}
 }

@@ -92,30 +92,62 @@ func PublishedPorts(routes []Route) []uint16 {
 	return slices.Compact(ports)
 }
 
-// Lookup returns the first port of the route that an HTTP Host header value selects.
-// Only *.mach.local hosts match, so DNS-rebinding hosts never reach a container.
-func Lookup(host string, routes []Route) (uint16, bool) {
+func hostName(host string) (string, bool) {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 	host = strings.TrimSuffix(strings.TrimSpace(host), ".")
 	if len(host) < 11 || !strings.EqualFold(host[len(host)-11:], ".mach.local") {
-		return 0, false
+		return "", false
 	}
 	host = host[:len(host)-11]
-	if host == "" {
-		return 0, false
+	return host, host != ""
+}
+
+func singleLabel(name string) bool {
+	return name != "" && !strings.Contains(name, ".")
+}
+
+func composeLabel(name string) bool {
+	parts := strings.Split(name, ".")
+	return len(parts) == 2 && parts[0] != "" && parts[1] != ""
+}
+
+// Match returns the exact route selected by a *.mach.local identity.
+// Only a service.project name may contain multiple labels.
+func Match(host string, routes []Route) (Route, bool) {
+	name, ok := hostName(host)
+	if !ok {
+		return Route{}, false
 	}
 	for _, r := range routes {
-		if strings.EqualFold(r.Name, host) ||
+		if len(r.Ports) == 0 {
+			continue
+		}
+		if (singleLabel(name) && strings.EqualFold(r.Name, name)) ||
 			(r.ComposeService != "" && r.ComposeProject != "" &&
-				(strings.EqualFold(r.ComposeService+"."+r.ComposeProject, host) ||
-					strings.EqualFold(r.ComposeProject+"-"+r.ComposeService, host))) ||
-			(r.ImageRepo != "" && strings.EqualFold(r.ImageRepo, host)) {
-			return r.Ports[0], true
+				((composeLabel(name) && strings.EqualFold(r.ComposeService+"."+r.ComposeProject, name)) ||
+					(singleLabel(name) && strings.EqualFold(r.ComposeProject+"-"+r.ComposeService, name)))) ||
+			(singleLabel(name) && r.ImageRepo != "" && strings.EqualFold(r.ImageRepo, name)) {
+			return r, true
 		}
 	}
+	return Route{}, false
+}
+
+// Lookup returns the first port of the route that an HTTP Host header value selects.
+// Only *.mach.local hosts match, so DNS-rebinding hosts never reach a container.
+func Lookup(host string, routes []Route) (uint16, bool) {
+	if _, ok := hostName(host); !ok {
+		return 0, false
+	}
+	if route, ok := Match(host, routes); ok {
+		return route.Ports[0], true
+	}
 	if len(routes) == 1 {
+		if len(routes[0].Ports) == 0 {
+			return 0, false
+		}
 		return routes[0].Ports[0], true
 	}
 	return 0, false

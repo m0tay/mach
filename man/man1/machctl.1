@@ -212,7 +212,14 @@ Set a configuration value.
 .B dns enable
 Enable the controller DNS service, which answers
 .B NAME.mach.local
-for running VMs. Afterwards it ensures
+for running VMs and for running Docker containers with published ports.
+Container names, Compose
+.B service.project
+and
+.B project-service
+names, and image repositories are supported. These container names resolve
+to 127.0.0.1; use the published container port, or the HTTP proxy on port
+28080. Afterwards it ensures
 .B /etc/resolver/mach.local
 points at the DNS listener, running the write through
 .BR sudo (8)

@@ -45,6 +45,21 @@ func ProxyAddress() string {
 	return defaultProxyAddress
 }
 
+// portForwardingRoutes returns the supervisor's cached routes. DNS queries
+// call it, so it never waits for an engine transition holding engineMu.
+func (s *server) portForwardingRoutes() []portfwd.Route {
+	if !s.engineMu.TryRLock() {
+		return nil
+	}
+	defer s.engineMu.RUnlock()
+	if s.portForwarding == nil {
+		return nil
+	}
+	s.portForwarding.mu.Lock()
+	defer s.portForwarding.mu.Unlock()
+	return slices.Clone(s.portForwarding.routes)
+}
+
 // startManagedPortForwarding forwards Docker-published ports and serves the
 // HTTP proxy while the managed Docker relay runs. Callers hold engineMu.
 func (s *server) startManagedPortForwarding(machineID string) {
