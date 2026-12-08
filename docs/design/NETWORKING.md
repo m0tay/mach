@@ -31,7 +31,7 @@ loads `vmnet.framework` in the worker and creates a
 | 4 | Host-only networks | **No.** An isolated VM has no NIC; that is not a host-only network. | A named network connects its VMs and host without an external route. |
 | 5 | Preserve published-port and DNS behavior | **Yes, subject to service health.** | Named networks must not change loopback published ports, the HTTP proxy, or `mach.local` semantics. |
 
-> **Coordinator note (to verify before building):** two "NAT today" cells may be too pessimistic. In practice VZ NAT has kept a VM's address across restarts (the lease follows the stable MAC; `nabo` kept `192.168.65.8` across a controller restart on 2026-12-08), and VZ NAT guests may share one segment, which would allow VM-to-VM traffic. A short live check on two private VMs should settle goals 1 and 2 before option A is justified on them; bridged LAN and host-only networks are what NAT clearly cannot do.
+> **Measured 2026-12-08 (`TestNATAddressingFacts`, two private VMs):** a VZ NAT VM kept its address (`192.168.65.7`) across a VM restart, so goal 1 is met in practice for NAT (the lease follows the stable MAC), though Mach still does not control the subnet. Two NAT VMs could **not** reach each other (100% ICMP loss), so goal 2 is unmet. The helper is therefore justified by VM-to-VM traffic, host-only networks and bridging, not by address stability.
 
 The first goal applies fully to Mach shared and host-only networks. A bridged
 LAN address is stable only if the LAN administrator provides a DHCP reservation
