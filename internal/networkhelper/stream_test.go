@@ -42,7 +42,6 @@ func streamConfig(socket string, uid int) Config {
 			PoolStart: netip.MustParseAddr("192.168.11.30"),
 			PoolEnd:   netip.MustParseAddr("192.168.11.200"),
 			MTU:       1500,
-			Healthy:   true,
 		}},
 	}
 }
@@ -126,7 +125,7 @@ func TestStreamRoundTripAllOperationsAndAttachment(t *testing.T) {
 		t.Fatalf("hello: %#v %v", info, err)
 	}
 	networks, err := client.ListNetworks(context.Background())
-	if err != nil || len(networks) != 1 || networks[0].Name != "dev" {
+	if err != nil || len(networks) != 1 || networks[0].Name != "dev" || !networks[0].Healthy {
 		t.Fatalf("list: %#v %v", networks, err)
 	}
 	statuses, err := client.Status(context.Background(), "dev")
@@ -415,5 +414,20 @@ func ifaceOut(iface *fakeIface) ([]byte, error) {
 		return frame, nil
 	case <-time.After(time.Second):
 		return nil, io.ErrNoProgress
+	}
+}
+
+func TestCloseEndsLiveClientConnections(t *testing.T) {
+	server, client, _, _, _ := startStreamServer(t)
+	if _, err := client.Hello(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, err := client.Hello(ctx); err == nil {
+		t.Fatal("client still served after the helper closed")
 	}
 }

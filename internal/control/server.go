@@ -30,7 +30,9 @@ type server struct {
 	api.UnimplementedSystemServiceServer
 	api.UnimplementedMachineServiceServer
 	api.UnimplementedEngineServiceServer
-	metadataMu sync.RWMutex
+	metadataMu       sync.RWMutex
+	networkMu        sync.Mutex
+	orphanedNetworks map[string]bool
 	// pendingCreates holds names reserved by creates still copying their disk
 	// outside metadataMu; guarded by metadataMu.
 	pendingCreates map[string]struct{}
@@ -310,12 +312,14 @@ func (s *server) snapshot(config legacy.Config, m legacy.Machine) *api.Machine {
 	if state == "running" && ipAddress == "" {
 		ipAddress = s.probeWorkerIP(m.ID)
 	}
-	return &api.Machine{
+	machine := &api.Machine{
 		Id: m.ID, Name: m.Config.Name, Distro: m.Config.Distro, Architecture: m.Config.Architecture,
 		Cpus: m.Config.CPUs, MemoryMib: m.Config.MemoryMiB, DiskGib: m.Config.DiskGiB,
 		Isolated: m.Config.Isolated, System: m.IsSystem(), DefaultMachine: m.Config.Name == config.DefaultMachine,
 		State: state, IpAddress: ipAddress,
 	}
+	machine.Network = networkAttachmentForMachine(s, m, ipAddress)
+	return machine
 }
 
 const RequestTimeout = 5 * time.Second

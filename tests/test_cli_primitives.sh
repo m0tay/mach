@@ -104,7 +104,7 @@ err=$("$ctl" frobnicate 2>&1 >/dev/null || true)
 err=$("$ctl" vm frobnicate 2>&1 >/dev/null || true)
 [[ $err == "machctl vm: unknown command \"frobnicate\"; run 'machctl help vm'" ]] || fail "unknown verb diagnostic: $err"
 err=$("$ctl" vm create debian --vmnet 10.0.0.0/24 10.0.0.2 2>&1 >/dev/null || true)
-[[ $err == *"com.apple.vm.networking"* && $err == *"NAT"* ]] || fail "vmnet was not rejected up front: $err"
+[[ $err == *"--vmnet flags are retired"* && $err == *"--network NAME"* ]] || fail "vmnet was not rejected up front: $err"
 expect 2 status "$ctl" vm create debian --vmnet-shared
 expect 2 status "$portal" --bogus
 expect 2 status "$portal" -m

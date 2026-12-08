@@ -18,6 +18,7 @@ import (
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
+	"github.com/m0tay/mach/internal/networkhelper"
 	"github.com/m0tay/mach/internal/worker"
 	"go.yaml.in/yaml/v3"
 	"google.golang.org/grpc/codes"
@@ -66,6 +67,23 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	}
 	if req.GetEnsureDefault() && (req.GetImage() != "" || !s.managedVMCreation()) {
 		return nil, status.Error(codes.Unavailable, "default VM creation requires a controller with managed cloud VM support")
+	}
+	var selectedNetwork networkhelper.Network
+	namedNetwork := strings.TrimSpace(req.GetNetwork())
+	if namedNetwork != "" {
+		if req.GetIsolated() {
+			return nil, status.Error(codes.FailedPrecondition, "--isolated and --network are mutually exclusive")
+		}
+		if req.GetImage() != "" || !s.managedVMCreation() {
+			return nil, status.Error(codes.FailedPrecondition, "named networks require a managed image; create the VM without --image")
+		}
+		selectedNetwork, err = helperNetwork(ctx, namedNetwork)
+		if err != nil {
+			if status.Code(err) == codes.FailedPrecondition {
+				return nil, err
+			}
+			return nil, status.Errorf(codes.FailedPrecondition, "named network %q is unavailable: %v; configure programs.mach.networking in nix-darwin, then run 'sudo darwin-rebuild switch'", namedNetwork, err)
+		}
 	}
 	name := strings.ToLower(req.GetName())
 	if name == "" {
@@ -134,6 +152,11 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 			_ = os.RemoveAll(directory)
 		}
 	}()
+	if namedNetwork != "" {
+		if _, err := allocateMachineNetwork(state, selectedNetwork, id, directory); err != nil {
+			return nil, status.Error(status.Code(err), status.Convert(err).Message())
+		}
+	}
 	unlock()
 	locked = false
 
@@ -181,8 +204,19 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 				return nil, status.Error(codes.Internal, err.Error())
 			}
 		}
-		if err := createMachineSeed(ctx, directory, id, name, agent, req.GetShareUsers() && !req.GetIsolated(), mac); err != nil {
-			return nil, status.Error(codes.Internal, err.Error())
+		var seedErr error
+		if namedNetwork != "" {
+			marker, markerErr := readMachineNetwork(directory)
+			if markerErr != nil {
+				seedErr = markerErr
+			} else {
+				seedErr = createNamedAgentSeed(ctx, directory, id, name, agent, req.GetShareUsers(), marker.MAC, marker.Address, selectedNetwork)
+			}
+		} else {
+			seedErr = createMachineSeed(ctx, directory, id, name, agent, req.GetShareUsers() && !req.GetIsolated(), mac)
+		}
+		if seedErr != nil {
+			return nil, status.Error(codes.Internal, seedErr.Error())
 		}
 		lifecycleStep(ctx, "create", "seed build", stepStarted, "directory", directory)
 	}
@@ -321,6 +355,10 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, status.Error(codes.FailedPrecondition, "cannot inspect source host-sharing marker")
 	}
+	sourceNetwork, err := networkMarkerForMachine(sourceDirectory)
+	if err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "inspect source %s: %v", machineNetworkFile, err)
+	}
 	target := filepath.Join(machinesRoot, name)
 	if _, err := os.Lstat(target); err == nil {
 		return nil, status.Error(codes.AlreadyExists, "machine directory already exists")
@@ -373,6 +411,19 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 		s.pendingCreates = map[string]struct{}{}
 	}
 	s.pendingCreates[name] = struct{}{}
+	var selectedNetwork networkhelper.Network
+	if sourceNetwork != nil {
+		selectedNetwork, err = helperNetwork(ctx, sourceNetwork.Name)
+		if err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "clone named network %q: %v", sourceNetwork.Name, err)
+		}
+		if selectedNetwork.Identity != sourceNetwork.Identity {
+			return nil, status.Errorf(codes.FailedPrecondition, "source named network %q is orphaned; recreate the source VM with --network NAME", sourceNetwork.Name)
+		}
+		if _, err := allocateMachineNetwork(state, selectedNetwork, id, staging); err != nil {
+			return nil, status.Error(status.Code(err), status.Convert(err).Message())
+		}
+	}
 	// The source lease protects the disk from workers, deletion, and rename;
 	// release metadataMu for the clone, seed, capability, metadata, and sync I/O.
 	unlock()
@@ -382,14 +433,25 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 	}
 	lifecycleStep(ctx, "clone", "disk clone", started, "source", sourceDisk, "destination", filepath.Join(staging, "disk.raw"))
 	networkMAC := ""
-	if !source.Config.Isolated {
+	if sourceNetwork == nil && !source.Config.Isolated {
 		networkMAC, err = worker.GuestNATMAC(id)
 		if err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 	}
-	if err := createMachineSeed(ctx, staging, id, name, agent, shareUsers, networkMAC); err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+	var seedErr error
+	if sourceNetwork != nil {
+		marker, markerErr := readMachineNetwork(staging)
+		if markerErr != nil {
+			seedErr = markerErr
+		} else {
+			seedErr = createNamedAgentSeed(ctx, staging, id, name, agent, shareUsers, marker.MAC, marker.Address, selectedNetwork)
+		}
+	} else {
+		seedErr = createMachineSeed(ctx, staging, id, name, agent, shareUsers, networkMAC)
+	}
+	if seedErr != nil {
+		return nil, status.Error(codes.Internal, seedErr.Error())
 	}
 	if err := atomicWrite(filepath.Join(staging, cloneCapabilityFile), []byte(cloneCapability), 0o600); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

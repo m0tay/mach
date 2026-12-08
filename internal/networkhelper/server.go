@@ -35,6 +35,7 @@ type Server struct {
 	socketCreated bool
 	closeOnce     sync.Once
 	mu            sync.Mutex
+	conns         map[net.Conn]struct{}
 }
 
 // NewServer validates the configuration and starts one interface per network.
@@ -113,6 +114,23 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 
 func (s *Server) handle(conn net.Conn) {
 	defer conn.Close()
+	// Track the connection so Close ends it: clients see the helper go away
+	// and their attachments detach, as when the process exits.
+	s.mu.Lock()
+	if s.closed.Load() {
+		s.mu.Unlock()
+		return
+	}
+	if s.conns == nil {
+		s.conns = make(map[net.Conn]struct{})
+	}
+	s.conns[conn] = struct{}{}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.conns, conn)
+		s.mu.Unlock()
+	}()
 	// Attachments live as long as the control connection that made them: a
 	// datagram socketpair gives no EOF when the VM side closes, so the
 	// controller holds this connection for the VM's lifetime instead.
@@ -191,7 +209,8 @@ func (s *Server) dispatch(h header, payload []byte) ([]byte, *os.File, *endpoint
 		}
 		result := make([]wireNetwork, 0, len(s.networks))
 		for _, rt := range s.networks {
-			result = append(result, makeWireNetwork(rt.network))
+			// Health is the frame pump's live state, not the config's.
+			result = append(result, makeWireNetwork(rt.pump.status().Network))
 		}
 		b, err := encodeJSON(result)
 		return b, nil, nil, err
@@ -285,7 +304,7 @@ func (s *Server) attach(name, machineID, macText string) ([]byte, *os.File, *end
 		Network wireNetwork `json:"network"`
 		MAC     string      `json:"mac"`
 		MTU     int         `json:"mtu"`
-	}{makeWireNetwork(rt.network), key, rt.network.MTU})
+	}{makeWireNetwork(rt.pump.status().Network), key, rt.network.MTU})
 	if err != nil {
 		e.detach = nil
 		e.close()
@@ -327,6 +346,9 @@ func (s *Server) Close() error {
 		s.mu.Lock()
 		if s.listener != nil {
 			_ = s.listener.Close()
+		}
+		for conn := range s.conns {
+			_ = conn.Close()
 		}
 		s.mu.Unlock()
 		for _, rt := range s.networks {

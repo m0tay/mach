@@ -29,6 +29,47 @@ var restoreStartDockerState = func(ctx context.Context, s *server, _ *api.Machin
 	return err
 }
 
+func restoreNamedMachine(ctx context.Context, s *server, machine *api.Machine) error {
+	state, err := legacy.Load(s.root)
+	if err != nil {
+		return err
+	}
+	var descriptor *legacy.Machine
+	for index := range state.Machines {
+		if state.Machines[index].ID == machine.GetId() {
+			descriptor = &state.Machines[index]
+			break
+		}
+	}
+	if descriptor == nil {
+		return os.ErrNotExist
+	}
+	marker, err := networkMarkerForMachine(descriptor.Directory)
+	if err != nil {
+		return err
+	}
+	if marker == nil {
+		return restoreStartMachine(ctx, s, machine)
+	}
+	var lastErr error
+	for attempt := 0; attempt < 4; attempt++ {
+		if _, lastErr = helperNetwork(ctx, marker.Name); lastErr == nil {
+			return restoreStartMachine(ctx, s, machine)
+		}
+		if attempt == 3 {
+			break
+		}
+		timer := time.NewTimer(time.Duration(attempt+1) * 100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return fmt.Errorf("named network %q is unavailable during restore: %w", marker.Name, lastErr)
+}
+
 func restoreVMsPath(root string) string {
 	return filepath.Join(root, restoreVMsFile)
 }
@@ -192,7 +233,7 @@ func (s *server) restoreOnStartup(ctx context.Context) {
 		if machine.GetSystem() {
 			err = restoreStartDockerState(ctx, s, machine)
 		} else {
-			err = restoreStartMachine(ctx, s, machine)
+			err = restoreNamedMachine(ctx, s, machine)
 		}
 		s.restoreResult(ctx, machine.GetName(), machine.GetName(), started, err)
 	}

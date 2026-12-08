@@ -19,6 +19,7 @@ import (
 	guest "github.com/m0tay/mach/internal/gen/mach/guest/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
 	"github.com/m0tay/mach/internal/logx"
+	"github.com/m0tay/mach/internal/networkhelper"
 	"github.com/m0tay/mach/internal/sshclient"
 	"github.com/m0tay/mach/internal/worker"
 	"google.golang.org/grpc"
@@ -43,6 +44,8 @@ type managedWorker struct {
 	ready                bool
 	ipAddress            string
 	guestConn            *grpc.ClientConn // verified, shared guest connection; guarded by workerRegistry.mu
+	networkClient        *networkhelper.Client
+	networkDegraded      bool
 }
 
 const agentStartupTimeoutExitCode = worker.AgentStartupTimeoutExitCode
@@ -186,9 +189,79 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 	var bootstrapBaseline legacy.LeaseBaseline
 	var bootstrapAgent []byte
 	var bootstrapIdentity guestIdentity
+	var networkClient *networkhelper.Client
+	var networkFD *os.File
+	var networkDefinition *networkhelper.Network
+	networkAttached := false
+	defer func() {
+		if !networkAttached {
+			if networkFD != nil {
+				_ = networkFD.Close()
+			}
+			if networkClient != nil {
+				_ = networkClient.Close()
+			}
+		}
+	}()
 	managed, err := isManagedDisk(directory, id)
 	if err != nil {
 		return nil, status.Errorf(codes.FailedPrecondition, "inspect managed disk: %v", err)
+	}
+	marker, markerErr := networkMarkerForMachine(directory)
+	if markerErr != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "inspect %s: %v", machineNetworkFile, markerErr)
+	}
+	if marker != nil {
+		if !managed || machine.GetIsolated() || protectedLegacy {
+			return nil, status.Error(codes.FailedPrecondition, "named networks require a managed, non-isolated VM")
+		}
+		if err := checkRetiredVMNet(directory); err != nil {
+			return nil, err
+		}
+		var networks []networkhelper.Network
+		networkClient, _, networks, err = openNetworkHelper(ctx)
+		if err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "named network %q is unavailable: %v; create or start the VM without --network to use NAT", marker.Name, err)
+		}
+		for index := range networks {
+			if networks[index].Name == marker.Name {
+				networkDefinition = &networks[index]
+				break
+			}
+		}
+		if networkDefinition == nil || networkDefinition.Identity != marker.Identity {
+			s.setNetworkOrphaned(id, true)
+			return nil, status.Errorf(codes.FailedPrecondition, "named network %q is orphaned: its helper definition no longer matches the VM; recreate the VM with --network NAME", marker.Name)
+		}
+		if !networkDefinition.Healthy {
+			return nil, status.Errorf(codes.FailedPrecondition, "named network %q is unhealthy; retry after the helper becomes healthy", marker.Name)
+		}
+		if (networkDefinition.Mode == "bridged") != (marker.Address == "") {
+			s.setNetworkOrphaned(id, true)
+			return nil, status.Errorf(codes.FailedPrecondition, "named network %q is orphaned: its mode or address pool changed; recreate the VM with --network NAME", marker.Name)
+		}
+		checkCtx, cancel := boundedNetworkContext(ctx)
+		_, err = networkClient.Hello(checkCtx)
+		cancel()
+		if err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "named network %q became unavailable: %v", marker.Name, err)
+		}
+		parsedMAC, parseErr := net.ParseMAC(marker.MAC)
+		if parseErr != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "parse named network MAC: %v", parseErr)
+		}
+		attachCtx, cancel := boundedNetworkContext(ctx)
+		attached, fd, attachErr := networkClient.Attach(attachCtx, marker.Name, id, parsedMAC)
+		cancel()
+		if attachErr != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "attach named network %q: %v", marker.Name, attachErr)
+		}
+		if attached.Network.Identity != marker.Identity || attached.MTU != networkDefinition.MTU {
+			_ = fd.Close()
+			return nil, status.Errorf(codes.FailedPrecondition, "named network %q returned incompatible attachment metadata", marker.Name)
+		}
+		networkFD = fd
+		s.setNetworkOrphaned(id, false)
 	}
 	if managed {
 		machinesRoot, err := filepath.EvalSymlinks(state.Config.MachinesDir)
@@ -199,7 +272,7 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 		// Best effort: a stale seed still boots, only slower or with an older agent.
 		if agent, err := bundledGuestAgent(); err != nil {
 			s.events.publish("worker.seed_refresh_failed", machine.GetName(), err.Error(), timestamppb.Now())
-		} else if rebuilt, err := refreshAgentSeed(ctx, directory, id, machine.GetName(), agent); err != nil {
+		} else if rebuilt, err := refreshManagedAgentSeed(ctx, directory, id, machine.GetName(), agent, networkDefinition); err != nil {
 			s.events.publish("worker.seed_refresh_failed", machine.GetName(), err.Error(), timestamppb.Now())
 		} else if rebuilt {
 			s.events.publish("worker.seed_refreshed", machine.GetName(), "", timestamppb.Now())
@@ -254,7 +327,8 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 			return nil, status.Error(codes.FailedPrecondition, "cannot inspect host sharing marker")
 		}
 	}
-	if workerCommand == "worker-agent-serve-managed" && !machine.GetIsolated() {
+	// A named-network VM gets its helper NIC (--network below) instead of NAT.
+	if workerCommand == "worker-agent-serve-managed" && !machine.GetIsolated() && marker == nil {
 		if err := checkRetiredVMNet(directory); err != nil {
 			return nil, err
 		}
@@ -266,6 +340,12 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 	}
 	cmd := exec.Command(executable, args...)
 	cmd.ExtraFiles = []*os.File{lease}
+	if marker != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, networkFD)
+		args = append(args, "--network", marker.MAC, strconv.Itoa(networkDefinition.MTU))
+		cmd = exec.Command(executable, args...)
+		cmd.ExtraFiles = []*os.File{lease, networkFD}
+	}
 	cmd.Args[0] = "machd"
 	cmd.Env = environmentWith("MACH_HOME", s.root)
 	cmd.Stdout, cmd.Stderr = log, log
@@ -306,9 +386,14 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 		_ = closeWatchdog()
 		return nil, status.Error(codes.Unavailable, err.Error())
 	}
+	if networkFD != nil {
+		_ = networkFD.Close()
+		networkFD = nil
+	}
+	networkAttached = true
 	worker := &managedWorker{
 		process: cmd.Process, done: make(chan struct{}), readyDone: make(chan struct{}), bootRelease: bootRelease,
-		logPath: log.Name(), directory: directory, machineID: id,
+		logPath: log.Name(), directory: directory, machineID: id, networkClient: networkClient,
 	}
 	if registry.byID == nil {
 		registry.byID = make(map[string]*managedWorker)
@@ -328,6 +413,9 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 		s.finishWorker(ctx, worker, machine, err, started)
 	}()
 	go s.monitorWorker(worker, machine)
+	if worker.networkClient != nil {
+		go s.monitorNetwork(worker, machine)
+	}
 	if workerCommand == "worker-agent-bootstrap" && needsLegacyBootstrap {
 		go s.bootstrapLegacyWorker(worker, machine, bootstrapMAC, bootstrapBaseline, bootstrapAgent, bootstrapIdentity)
 	}
@@ -373,6 +461,10 @@ func (s *server) finishWorker(ctx context.Context, worker *managedWorker, machin
 	if worker.guestConn != nil {
 		_ = worker.guestConn.Close()
 		worker.guestConn = nil
+	}
+	if worker.networkClient != nil {
+		_ = worker.networkClient.Close()
+		worker.networkClient = nil
 	}
 	close(worker.done)
 	kind, message := "worker.exited", ""
@@ -543,6 +635,39 @@ func (r *workerRegistry) snapshot(id string) (string, string) {
 		return "running", w.ipAddress
 	default:
 		return "starting", w.ipAddress
+	}
+}
+
+func (r *workerRegistry) networkDegraded(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.byID[id] != nil && r.byID[id].networkDegraded
+}
+
+func (s *server) monitorNetwork(worker *managedWorker, machine *api.Machine) {
+	client := worker.networkClient
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-worker.done:
+			return
+		case <-ticker.C:
+			ctx, cancel := boundedNetworkContext(context.Background())
+			_, err := client.Hello(ctx)
+			cancel()
+			if err == nil {
+				continue
+			}
+			s.workers.mu.Lock()
+			current := s.workers.byID[machine.GetId()] == worker
+			if current && !worker.networkDegraded {
+				worker.networkDegraded = true
+				s.events.publish("network.degraded", machine.GetName(), err.Error(), timestamppb.Now())
+			}
+			s.workers.mu.Unlock()
+			return
+		}
 	}
 }
 

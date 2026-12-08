@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/m0tay/mach/internal/logx"
+	"github.com/m0tay/mach/internal/networkhelper"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -321,9 +322,32 @@ ethernets:
 `, networkMAC)
 }
 
+func agentNamedNetworkConfig(networkMAC string, network *networkhelper.Network, address string) string {
+	if network == nil || network.Mode == "bridged" {
+		return agentNetworkConfig(networkMAC)
+	}
+	return fmt.Sprintf(`version: 2
+ethernets:
+  mach:
+    match:
+      macaddress: %q
+    dhcp4: false
+    addresses:
+      - %q
+    gateway4: %q
+    nameservers:
+      addresses:
+        - %q
+`, networkMAC, address, network.Gateway.String(), network.Gateway.String())
+}
+
 func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkMAC string) error {
+	return createAgentSeedWithConfig(ctx, directory, id, name, agent, shareUsers, agentNetworkConfig(networkMAC))
+}
+
+func createAgentSeedWithConfig(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkConfig string) error {
 	started := time.Now()
-	if err := writeAgentSeed(ctx, directory, id, name, agent, shareUsers, agentNetworkConfig(networkMAC)); err != nil {
+	if err := writeAgentSeed(ctx, directory, id, name, agent, shareUsers, networkConfig); err != nil {
 		return err
 	}
 	if shareUsers {
@@ -339,6 +363,10 @@ func createAgentSeed(ctx context.Context, directory, id, name string, agent []by
 		logx.From(ctx).Error("seed build failed", "directory", directory, "duration_ms", logx.Ms(time.Since(started)), "error", err)
 	}
 	return err
+}
+
+func createNamedAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkMAC, address string, network networkhelper.Network) error {
+	return createAgentSeedWithConfig(ctx, directory, id, name, agent, shareUsers, agentNamedNetworkConfig(networkMAC, &network, address))
 }
 
 // seedStamp identifies the seed format and bundled agent a seed was built from.
@@ -398,6 +426,10 @@ func writeAgentSeed(ctx context.Context, directory, id, name string, agent []byt
 // the seed's own network-config is kept verbatim. It reports whether the seed
 // was rebuilt; the caller must hold the VM's disk lease.
 func refreshAgentSeed(ctx context.Context, directory, id, name string, agent []byte) (bool, error) {
+	return refreshManagedAgentSeed(ctx, directory, id, name, agent, nil)
+}
+
+func refreshManagedAgentSeed(ctx context.Context, directory, id, name string, agent []byte, network *networkhelper.Network) (bool, error) {
 	want := seedStamp(agent)
 	if stamp, _, err := readRegular(filepath.Join(directory, seedStampFile)); err == nil && string(stamp) == want {
 		return false, nil
@@ -412,9 +444,18 @@ func refreshAgentSeed(ctx context.Context, directory, id, name string, agent []b
 	if strings.TrimSpace(string(identity)) != id {
 		return false, errors.New("seed identity does not match the machine")
 	}
-	networkConfig, err := seedFile(ctx, seed, "network-config")
-	if err != nil {
-		return false, err
+	var networkConfig []byte
+	if network == nil || network.Mode == "bridged" {
+		networkConfig, err = seedFile(ctx, seed, "network-config")
+		if err != nil {
+			return false, err
+		}
+	} else {
+		marker, markerErr := readMachineNetwork(directory)
+		if markerErr != nil {
+			return false, markerErr
+		}
+		networkConfig = []byte(agentNamedNetworkConfig(marker.MAC, network, marker.Address))
 	}
 	shareUsers := false
 	if info, err := os.Lstat(filepath.Join(directory, hostShareMarker)); err == nil {
