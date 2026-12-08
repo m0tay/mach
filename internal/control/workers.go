@@ -644,9 +644,12 @@ func (r *workerRegistry) networkDegraded(id string) bool {
 	return r.byID[id] != nil && r.byID[id].networkDegraded
 }
 
+// networkMonitorInterval is how often a running VM's helper connection is probed.
+var networkMonitorInterval = 2 * time.Second
+
 func (s *server) monitorNetwork(worker *managedWorker, machine *api.Machine) {
 	client := worker.networkClient
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(networkMonitorInterval)
 	defer ticker.Stop()
 	for {
 		select {

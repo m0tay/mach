@@ -25,6 +25,7 @@ var (
 	currentExecutable = os.Executable
 	currentUserHome   = os.UserHomeDir
 	launchctlCommand  = runLaunchctl
+	launchdAvailable  = func() bool { return runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" && os.Geteuid() != 0 }
 )
 
 func launchAgentPlist(executable, root string) ([]byte, error) {
@@ -139,7 +140,7 @@ func ChangeLaunchAgents(ctx context.Context, root, action string) error {
 }
 
 func changeLaunchAgent(ctx context.Context, root, action string, spec launchAgentSpec) error {
-	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || os.Geteuid() == 0 {
+	if !launchdAvailable() {
 		return ErrLaunchdUnavailable
 	}
 	executable, err := currentExecutable()
