@@ -25,9 +25,16 @@ proved on real VMs:
 - `network ls`/`inspect`;
 - a degraded state with no NAT fallback once the helper stops.
 
-Still **to verify live:** the real vmnet interface under root (shared internet,
-host reachability, bridged DHCP). That needs the user's own
-`sudo darwin-rebuild switch` with `programs.mach.networking` enabled.
+On 2026-12-08, `TestNamedNetworkRootHelper` passed against the root helper
+that nix-darwin installed (opt-in: `MACH_E2E_NETWORK_SOCKET` and
+`MACH_E2E_NETWORK`). It used a shared network and a private state root, and
+proved on real vmnet:
+- the static pool address in the guest;
+- host-to-guest ping;
+- guest internet through vmnet shared NAT;
+- the address and MAC kept across a restart.
+
+Still **to verify live:** bridged mode with DHCP on a physical interface.
 
 ## Constraints and current behavior
 
