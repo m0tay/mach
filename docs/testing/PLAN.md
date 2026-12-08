@@ -41,7 +41,7 @@ Rules for every e2e case (from AGENTS.md):
 
 ## Machine safety (non-negotiable)
 
-Tests run on the user's own Mac, alongside their real Mach install (Homebrew, nix-darwin launchd jobs, `debian` and `nabo` VMs). **No test, agent, or harness may change anything outside its own sandbox.** If a rule can't be met, the case is skipped with a reason. It never runs "carefully".
+Tests run on the user's own Mac, alongside their real Mach install (nix-darwin launchd jobs, `debian` and `nabo` VMs). **No test, agent, or harness may change anything outside its own sandbox.** If a rule can't be met, the case is skipped with a reason. It never runs "carefully".
 
 ### What the code can touch (audit, 2026-12-06)
 
@@ -83,7 +83,7 @@ Tests run on the user's own Mac, alongside their real Mach install (Homebrew, ni
    - `sudo`;
    - `/bin/launchctl` against real labels;
    - writes to `/etc`, `~/Library`, `~/.mach`, `~/.docker`, `~/.kube`;
-   - `brew`, `darwin-rebuild` and `just install`;
+   - `darwin-rebuild` and `just install`;
    - `killall` and `pkill`;
    - `docker` without `--context` pointing at the sandbox socket.
 
@@ -109,7 +109,6 @@ All nine suites ran one at a time, each wrapped in `scripts/guarded.sh`. Each us
 
 Not run, by the machine-safety rules:
 - `test-go-resolver-live` and `test-go-apple-container-live` (sudo, `/etc/resolver`);
-- `test-go-package-install` (drives the user's Homebrew);
 - `test-go-migration` (needs the user's legacy VM directory).
 
 Guard tuning found on the first attempt: a running VM's `efi_vars.bin` is rewritten by Virtualization.framework (same content, new mtime), so it now counts as VM runtime state.

@@ -15,5 +15,5 @@ Journeys:
 
 ## Machine safety
 - Restart survival restarts the **private foreground controller** (kill its PID, start it again), never launchd.
-- Upgrade installs archives only into a temp `DESTDIR` (`just install-go-staged`), never `~/.local`, Homebrew or nix.
+- Upgrade installs archives only into a temp `DESTDIR` (`just install-go-staged`), never `~/.local` or nix.
 - DNS end to end resolves through the private DNS listener address with `dig @127.0.0.1 -p <port>`, not `/etc/resolver`.

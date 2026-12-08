@@ -26,7 +26,7 @@ Read `AGENTS.md` (the house rules) and `docs/testing/PLAN.md` (why this work exi
   - `/etc/resolver`;
   - `~/Library`;
   - `~/.mach`, `~/.docker`, `~/.kube`, `~/.config/container`;
-  - `brew`, `killall`, `pkill`.
+  - `killall`, `pkill`.
 
   Every test that touches HOME-relative paths sets `t.Setenv("HOME", t.TempDir())`, and does the same for `MACH_HOME`, `DOCKER_CONFIG` and `KUBECONFIG`. Host side effects go through the package's fake seams, never the real runner. If you can't test something without touching the host, leave it untested and say so.
 - **Don't** run live VM suites, `just install`, or anything touching `~/.mach`; and don't commit. Leave your work uncommitted.

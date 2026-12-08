@@ -46,7 +46,7 @@ Write `tests/e2e/README.md`: how to run, how to add a case, and the safety rules
   - `HOME=<run>/home`, `DOCKER_CONFIG=<run>/home/.docker`, `KUBECONFIG=<run>/home/.kube/config`;
   - `MACH_DNS_ADDRESS` and `MACH_PROXY_ADDRESS` on free ports;
   - `config set k3s.port <free>` before any engine starts;
-  - a minimal `PATH` without Homebrew's `mach`, so it uses the cover-built binaries by absolute path.
+  - a minimal `PATH` without an installed `mach`, so it uses the cover-built binaries by absolute path.
 - The private controller runs as a child process (`machd` in the foreground), **never via launchd**. Record its PID; cleanup signals only that PID and the PIDs it reports.
 - Seed images by `cp -c` (APFS clone) from the real `~/.mach/cache`, opened read only. Never write back.
 - tmux uses a private server, `tmux -L mach-e2e-<run>`, and kills only that server.

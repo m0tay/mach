@@ -1,7 +1,7 @@
 # Rust 0.15 to Go 0.16 CLI parity
 
 This audit compares the Rust command definitions from the `v0.15.0` tag and
-the installed Rust 0.15.0 `/opt/homebrew/bin/machctl --help` with the Go
+an installed Rust 0.15.0 `machctl --help` with the Go
 command metadata, controller API, and manpages. The Go interface follows
 `docs/GO_PORT_PLAN.md`; it does not preserve Rust command placement or obsolete
 host integrations.

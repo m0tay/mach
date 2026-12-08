@@ -39,19 +39,6 @@ def check() -> int:
         if not re.search(rf'^\.TH .* "{re.escape(product)} {re.escape(version)}" ', read(path)):
             errors.append(f"{path} header does not contain {product} {version}")
 
-    expected_url = (
-        "https://github.com/m0tay/mach/releases/download/"
-        f"v{version}/mach-{version}-aarch64-apple-darwin.tar.gz"
-    )
-    formula = read("Formula/mach.rb")
-    cask = read("Casks/mach.rb")
-    if f'url "{expected_url}"' not in formula:
-        errors.append("Formula/mach.rb release URL is out of sync")
-    if f'version "{version}"' not in cask:
-        errors.append("Casks/mach.rb version is out of sync")
-    if f'url "{expected_url}"' not in cask:
-        errors.append("Casks/mach.rb release URL is out of sync")
-
     if errors:
         for error in errors:
             print(f"error: {error}", file=sys.stderr)
@@ -87,20 +74,6 @@ def set_version(version: str) -> None:
         )
         write(path, text)
 
-    url = (
-        "https://github.com/m0tay/mach/releases/download/"
-        f"v{version}/mach-{version}-aarch64-apple-darwin.tar.gz"
-    )
-    formula = replace_once(
-        read("Formula/mach.rb"), r'^  url ".*"$', f'  url "{url}"', "Formula/mach.rb"
-    )
-    write("Formula/mach.rb", formula)
-
-    cask = replace_once(
-        read("Casks/mach.rb"), r'^  version ".*"$', f'  version "{version}"', "Casks/mach.rb"
-    )
-    cask = replace_once(cask, r'^  url ".*"$', f'  url "{url}"', "Casks/mach.rb")
-    write("Casks/mach.rb", cask)
     print(f"set textual version metadata to {version}; rebuild the archive to refresh checksums")
 
 

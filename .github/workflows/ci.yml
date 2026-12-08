@@ -22,6 +22,8 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1.50.0
+        with:
+          github_token: ${{ github.token }}
       - name: Install protobuf plugins
         run: |
           go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
@@ -52,5 +54,4 @@ jobs:
       - name: Test release scripts
         run: |
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_go_release_archive.py
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_homebrew_go.py
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_port_perf_extra.py

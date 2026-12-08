@@ -23,7 +23,7 @@ options. Use `harness.Require` before cases needing Docker, K3s, networking, or
 the `/Users` share. `Env.TUI` is the private tmux dashboard driver.
 
 Safety rules are strict: never use the real `~/.mach`, Docker, Kubernetes, or
-launchd state; never call `sudo`, `brew`, `launchctl`, `killall`, or `pkill`;
+launchd state; never call `sudo`, `launchctl`, `killall`, or `pkill`;
 create only `e2e-<run>-…` VM names; and keep host-side effects behind the
 harness or the package's fakes. A failed test retains its private state and
 copies logs to `tests/e2e/artifacts/<run>/`.
@@ -35,7 +35,7 @@ copies logs to `tests/e2e/artifacts/<run>/`.
   meta-test reads these calls from the sources.
 - `harness.LookHost(t, "docker")` returns the absolute path of a host CLI (or
   skips); `e.Host(path, args...)` runs it with the isolated environment.
-  `sudo`, `launchctl`, `brew`, kill tools and Apple's `container` CLI are
+  `sudo`, `launchctl`, kill tools and Apple's `container` CLI are
   refused: they act on the real machine.
 - `e.Root()`, `e.Home()` and `e.Bin()` expose the private paths.
 - `e.RestartController()` stops the private controller by its PID and starts

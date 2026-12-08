@@ -6,7 +6,7 @@ Mach provides Linux VMs and container integration for Apple Silicon. It is writt
 
 The current implementation includes a controller (`machd`) with a Linux guest agent (`mach-agent`), VirtioFS host sharing, SSH and agent-based guest execution, Docker and K3s relays, published-port forwarding, DNS, and an AppKit menu worker. Source presence does not prove live correctness; use the validation tiers below.
 
-v0.16.0 was the Go cutover; v0.18.0 is the first Go release published to GitHub (archive and Homebrew definitions in this repository, which is also the tap). `docs/GO_PORT_PLAN.md` holds the gate record and the remaining open items (performance). VMs use NAT networking; vmnet needs Apple's restricted entitlement and `vm create` rejects it. The earlier Rust implementation (last release v0.15.0) is retired from this tree; its source lives in git history and the `v0.15.0` tag. Rust-era `~/.mach` state is user data: Mach imports disks, images, and assets explicitly (`machctl docker import`, `machctl system migrate`, legacy tooling) and never migrates or rolls it back automatically in place.
+v0.16.0 was the Go cutover; v0.18.0 is the first Go release published to GitHub. `docs/GO_PORT_PLAN.md` holds the gate record and the remaining open items (performance). NAT is the default VM network. Named shared, host, and bridged networks use the root `mach-networkd` helper installed by the nix-darwin module through `programs.mach.networking`; the ad-hoc-signed Mach binary cannot use vmnet directly. The earlier Rust implementation (last release v0.15.0) is retired from this tree; its source lives in git history and the `v0.15.0` tag. Rust-era `~/.mach` state is user data: Mach imports disks, images, and assets explicitly (`machctl docker import`, `machctl system migrate`, legacy tooling) and never migrates or rolls it back automatically in place.
 
 Docker and K3s share the protected `mach-system` infrastructure VM but use separate dockerd and K3s containerd image stores. Docker images are not automatically available to Kubernetes. Host `/Users` sharing exposes host files to guest commands.
 
@@ -41,7 +41,7 @@ Use the root `justfile`; its language-neutral recipe names are the stable human 
 | Signed archive, staged under `~/.local` | `just install` |
 | Signed archive without installing | `just package` |
 | Verify and stage an archive under a temp DESTDIR | `just verify-go-package ARCHIVE`, `just install-go-staged ARCHIVE DESTDIR` |
-| Render Homebrew definitions (release workflow only) | `just release` (alias `just release-go`) |
+| Build and verify a signed release archive | `just release` (alias `just release-go`) |
 | Agent metadata | `just agent-check` |
 | Version consistency | `just version-check` |
 | Nix flake checks | `just nix-check` |
@@ -49,7 +49,7 @@ Use the root `justfile`; its language-neutral recipe names are the stable human 
 | Codex directly on the host | `just agent-codex host` |
 | Clone-mode Claude sandbox | `just agent-claude` |
 
-`just install` never touches Homebrew, launchd, or `~/.mach`; an earlier `mach` on `PATH` (for example a Homebrew install) still wins.
+`just install` never touches launchd or `~/.mach`; an earlier `mach` on `PATH` still wins. It warns if a nix-darwin `mach` is already on `PATH`.
 
 ## Validation tiers
 
@@ -85,7 +85,7 @@ Never treat `go build`, `go vet`, or source inspection as proof of live VM behav
 
 ## Version and Git policy
 
-- Root `VERSION` is the canonical stable SemVer value. Use `just version-set X.Y.Z`, then complete `$release-mach`; never update only manpages or Homebrew definitions.
+- Root `VERSION` is the canonical stable SemVer value. Use `just version-set X.Y.Z`, then complete `$release-mach`; never update only manpages independently.
 - Product changes increment the minor version unless the user explicitly chooses another SemVer transition. Workflow/docs-only changes keep the current product version.
 - Batch product changes: land them on `main` unreleased and cut one minor release per coherent set (for example a finished feature), not one per commit.
 - Preserve unrelated working-tree changes. Review exact targets before staging.

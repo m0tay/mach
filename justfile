@@ -92,7 +92,6 @@ go-check:
     nix develop --command buf generate
     scripts/guarded.sh nix develop --command go test ./...
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_go_release_archive.py
-    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_homebrew_go.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_port_perf_extra.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_machine_guard.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_coverage.py
@@ -150,15 +149,11 @@ test-go-fresh-engine-live:
 test-go-apple-container-live:
     ./tests/test_go_apple_container_live.sh
 
-# Install the rendered Go formula keg-only in a throwaway tap and exercise it.
-test-go-package-install:
-    ./tests/test_go_package_install_live.sh
-
 # Verify Go migration and rollback on a cloned legacy VM disk.
 test-go-migration machine-directory:
     ./tests/test_go_migration.sh "$1"
 
-# Build the signed archive, then stage it under ~/.local (never Homebrew, launchd, or ~/.mach).
+# Build the signed archive, then stage it under ~/.local (never launchd or ~/.mach).
 install:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -183,7 +178,7 @@ install:
     echo "Links: $prefix/bin/mach, $prefix/bin/machctl (ensure $prefix/bin is in PATH)"
     existing=$(command -v mach || true)
     if [[ -n $existing && $existing != "$prefix/bin/mach" ]]; then
-        echo "Note: 'mach' on PATH resolves to $existing; an earlier PATH entry (such as a Homebrew install) wins."
+        echo "Note: 'mach' on PATH resolves to $existing; an earlier PATH entry wins."
     fi
     # nix-darwin is the canonical install; a second copy talks to the same
     # launchd controller and can skew versions against it.
@@ -196,7 +191,7 @@ install:
         fi
     done
 
-# Release: build the archive and render Formula/Casks definitions; for the release workflow only.
+# Release: build and verify the archive without installing; for the release workflow only.
 release:
     ./install.sh
 

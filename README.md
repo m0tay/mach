@@ -6,21 +6,39 @@
 
 Mach is written in Go and uses Apple's Virtualization.framework through purego Objective-C bindings. It provides a transparent Linux command portal (`mach`), an administration tool (`machctl`), and optional Docker and Kubernetes services. Low overhead and interface parity with OrbStack are project goals; no reproducible performance comparison is published here.
 
-v0.18.0 is the first published Go release (v0.16.0 was the Go cutover). Its gate record and remaining open items are in [docs/GO_PORT_PLAN.md](docs/GO_PORT_PLAN.md). Install it from the GitHub release, the Homebrew tap, or the Nix flake. VMs use NAT networking; vmnet needs Apple's restricted entitlement and is not offered. The previous Rust implementation (v0.15.0) is no longer in this tree; its source is available from git history and the `v0.15.0` tag.
+v0.18.0 is the first published Go release (v0.16.0 was the Go cutover). Its gate record and remaining open items are in [docs/GO_PORT_PLAN.md](docs/GO_PORT_PLAN.md). Install it with the Nix flake and nix-darwin. NAT is the default network; named shared, host, and bridged networks are provided by the root `mach-networkd` helper installed by the nix-darwin module. The ad-hoc-signed Mach binary cannot use vmnet directly. The previous Rust implementation (v0.15.0) is no longer in this tree; its source is available from git history and the `v0.15.0` tag.
 
 ### Installation
 
-Requires an Apple Silicon Mac running macOS Sonoma or later (the live suites require macOS 26) and, for building from source, Go 1.27 (`nix develop` provides it) and the Apple command line tools. A release is installable through Homebrew only after its archive is published and the tap definitions are synchronized; a local build alone does not publish it.
+Requires an Apple Silicon Mac running macOS Sonoma or later (the live suites require macOS 26). Building from source requires Go 1.27 (`nix develop` provides it) and the Apple command line tools.
 
-From a source checkout:
+#### nix-darwin
+
+Add Mach as a flake input and enable its module:
+
+```nix
+# flake inputs
+mach.url = "github:m0tay/mach";
+mach.inputs.nixpkgs.follows = "nixpkgs"; # nixpkgs must provide go_1_27
+
+# darwinSystem modules
+mach.darwinModules.default
+{ programs.mach.enable = true; }
+```
+
+Then apply your configuration with `sudo darwin-rebuild switch`. This is the supported installation path.
+
+#### Manual archive and development staging
+
+As a manual alternative, download the signed archive from the matching GitHub release and verify it with `just verify-go-package ARCHIVE` from a source checkout before staging it. For a local source build:
 
 ```bash
 just install
 ```
 
-This builds the signed archive and stages it under `~/.local` (override with `MACH_PREFIX`), linking `mach` and `machctl` into `~/.local/bin`. It does not touch Homebrew, launchd, or `~/.mach`. Check `command -v mach` and `mach --version` to confirm which installation your shell uses; an earlier `PATH` entry wins. For a development build without installing, `just build` writes signed binaries to `.build/`. `just package` writes the distribution archive to `dist/`.
+This builds the signed archive and stages it under `~/.local` (override with `MACH_PREFIX`), linking `mach` and `machctl` into `~/.local/bin`. It does not touch launchd or `~/.mach`. Check `command -v mach` and `mach --version` to confirm which installation your shell uses; an earlier `PATH` entry wins. For a development build without installing, `just build` writes signed binaries to `.build/`. `just package` writes the distribution archive to `dist/`.
 
-#### Nix and nix-darwin
+#### nix-darwin configuration
 
 The flake exposes `packages.aarch64-darwin.default` (signed `machd` with the virtualization entitlements, the guest agent, man pages, and completions), `overlays.default` (`pkgs.mach`), and `darwinModules.default`:
 
@@ -76,6 +94,11 @@ Then create VMs on a network with `machctl vm create debian --network dev`;
 `--network` keep using NAT.
 
 Mach keeps its state under `~/.mach`. Disks and Docker/K3s state from a Rust-era (v0.15 and older) installation are user data and are never changed in place; import them explicitly (see `machctl docker import` and `machctl system migrate`).
+
+### Known limitations
+
+- Upgrading Mach restarts running VMs: the controller stops its workers on `SIGTERM` and restores them after restart. This is accepted for now and planned to change.
+- File upload throughput is about 300–400 MiB/s and download throughput about 450–495 MiB/s. This is accepted for now.
 
 ### First use
 
