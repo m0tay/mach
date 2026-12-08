@@ -148,7 +148,12 @@ func (s *dashboardTestServer) Transfer(stream grpc.BidiStreamingServer[api.Trans
 
 func startDashboardTestServer(t *testing.T) (*dashboardTestServer, *grpc.ClientConn) {
 	t.Helper()
-	root := t.TempDir()
+	// Unix socket paths are length-limited; nix develop's TMPDIR is too long.
+	root, err := os.MkdirTemp("/private/tmp", "mtb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	if err := os.MkdirAll(filepath.Dir(control.SocketPath(root)), 0o700); err != nil {
 		t.Fatal(err)
 	}
