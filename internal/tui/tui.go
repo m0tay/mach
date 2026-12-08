@@ -1094,3 +1094,463 @@ func expandTabs(chunk, prior string) string {
 	}
 	return b.String()
 }
+
+// dashboardFocus identifies the pane that owns navigation keys. The legacy
+// Model above remains only until cmd/mach switches to RunDashboard.
+type dashboardFocus uint8
+
+const (
+	dashboardNavigation dashboardFocus = iota
+	dashboardList
+	dashboardInspector
+)
+
+const (
+	dashboardInvalidateDelay = 100 * time.Millisecond
+	dashboardDetailDelay     = 120 * time.Millisecond
+	dashboardReconcileDelay  = 30 * time.Second
+	dashboardEventLimit      = 500
+)
+
+var dashboardReconnectDelays = [...]time.Duration{250 * time.Millisecond, time.Second, 2 * time.Second, 5 * time.Second}
+
+type dashboardView struct {
+	resource       Resource
+	table          *tableModel
+	generation     uint64
+	detail         uint64
+	poll           uint64
+	loading        bool
+	invalidating   bool
+	pending        bool
+	lastSuccessful time.Time
+}
+
+type dashboardLoadMsg struct {
+	index      int
+	generation uint64
+	rows       []Row
+	err        error
+	at         time.Time
+}
+
+type dashboardInvalidateMsg struct{ index int }
+
+type dashboardDetailDelayMsg struct {
+	index      int
+	generation uint64
+	row        Row
+}
+
+type dashboardDetailMsg struct {
+	index      int
+	generation uint64
+	rowID      string
+	text       string
+	err        error
+	at         time.Time
+}
+
+type dashboardPollMsg struct {
+	index      int
+	generation uint64
+}
+
+type dashboardEventOpenMsg struct {
+	stream EventStream
+	err    error
+	at     time.Time
+}
+
+type dashboardEventMsg struct {
+	event Event
+	err   error
+	at    time.Time
+}
+
+type dashboardReconnectMsg struct{ generation uint64 }
+type dashboardReconcileMsg struct{ generation uint64 }
+type dashboardSplashMsg struct{ at time.Time }
+type dashboardNotificationMsg struct{ generation uint64 }
+
+type dashboardActionMsg struct {
+	index     int
+	operation string
+	action    Action
+	row       Row
+	result    ActionResult
+	err       error
+	at        time.Time
+}
+
+type dashboardNotification struct {
+	text       string
+	severity   string
+	generation uint64
+}
+
+type dashboardPendingAction struct {
+	action Action
+	row    Row
+	values Values
+}
+
+// dashboardModel composes the package's resource, pane, overlay, job and
+// operation models. Domain RPCs remain behind Resource and DashboardBackend.
+type dashboardModel struct {
+	ctx     context.Context
+	backend DashboardBackend
+	version string
+	theme   Theme
+	clock   Clock
+	keys    KeyMap
+	shell   Shell
+	now     time.Time
+
+	width, height int
+	views         []dashboardView
+	current       int
+	focus         dashboardFocus
+	detailOnly    bool
+
+	inspector *textPane
+	output    *textPane
+	overlays  overlayStack
+	pending   dashboardPendingAction
+
+	filtering bool
+	filter    string
+	command   bool
+	cmdline   commandLine
+	candidates []Completion
+	usage      string
+	pendingRaw []string
+
+	jobs          jobsModel
+	operations    operationModel
+	operationTick bool
+	outputJob     int
+	outputVisible bool
+	cancels       map[string]context.CancelFunc
+
+	eventStream       EventStream
+	events            []Event
+	eventCursor       uint64
+	eventConnected    bool
+	eventErr          error
+	reconnectAttempt  int
+	reconnect         uint64
+	reconcile         uint64
+	outOfRangeRestart bool
+
+	notification dashboardNotification
+	splash       splashModel
+}
+
+// RunDashboard starts the pane-based dashboard. Workload resources supplied
+// in Options follow the controller-owned core resources.
+func RunDashboard(ctx context.Context, backend DashboardBackend, version string, opts Options) error {
+	defer logx.Recover("tui")
+	model := newDashboardModel(ctx, backend, version, opts)
+	_, err := tea.NewProgram(model, tea.WithContext(model.ctx)).Run()
+	return err
+}
+
+func newDashboardModel(ctx context.Context, backend DashboardBackend, version string, opts Options) dashboardModel {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	clock := opts.Clock
+	if clock == nil {
+		clock = RealClock{}
+	}
+	keys := opts.KeyMap
+	if len(keys.bindings) == 0 {
+		keys = DefaultKeyMap()
+	}
+	theme := opts.Theme
+	resources := append(CoreResources(backend), opts.Resources...)
+	views := make([]dashboardView, 0, len(resources))
+	for _, resource := range resources {
+		views = append(views, dashboardView{resource: resource, table: newTable(resource.Name(), resource.Columns()), loading: true, generation: 1})
+	}
+	now := clock.Now()
+	model := dashboardModel{
+		ctx: ctx, backend: backend, version: version, theme: theme, clock: clock, keys: keys, shell: opts.Shell, now: now,
+		width: 80, height: 24, views: views, focus: dashboardList,
+		inspector: newTextPane("INSPECTOR"), output: newTextPane("OUTPUT"),
+		jobs: newJobsModel(clock), operations: newOperationModel(clock, theme), cancels: make(map[string]context.CancelFunc),
+	}
+	model.splash = newSplash(clock, theme, model.width, model.height)
+	return model
+}
+
+func (m dashboardModel) Init() tea.Cmd {
+	commands := make([]tea.Cmd, 0, len(m.views)+3)
+	for i := range m.views {
+		commands = append(commands, m.loadCommand(i, m.views[i].generation))
+	}
+	if m.backend != nil {
+		commands = append(commands, m.openEventsCommand(0))
+	}
+	if tick := m.splashCommand(); tick != nil {
+		commands = append(commands, tick)
+	}
+	if poll := m.pollCommand(m.current); poll != nil {
+		commands = append(commands, poll)
+	}
+	return tea.Batch(commands...)
+}
+
+func (m dashboardModel) View() tea.View {
+	view := tea.NewView(m.render())
+	view.AltScreen = true
+	return view
+}
+
+func (m dashboardModel) loadCommand(index int, generation uint64) tea.Cmd {
+	if index < 0 || index >= len(m.views) {
+		return nil
+	}
+	resource, ctx, clock := m.views[index].resource, m.ctx, m.clock
+	return func() tea.Msg {
+		rows, err := resource.List(ctx)
+		return dashboardLoadMsg{index: index, generation: generation, rows: rows, err: err, at: clock.Now()}
+	}
+}
+
+func (m dashboardModel) openEventsCommand(cursor uint64) tea.Cmd {
+	backend, ctx, clock := m.backend, m.ctx, m.clock
+	if backend == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		stream, err := backend.WatchEvents(ctx, cursor)
+		return dashboardEventOpenMsg{stream: stream, err: err, at: clock.Now()}
+	}
+}
+
+func (m dashboardModel) receiveEventCommand() tea.Cmd {
+	stream, clock := m.eventStream, m.clock
+	if stream == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		event, err := stream.Recv()
+		return dashboardEventMsg{event: event, err: err, at: clock.Now()}
+	}
+}
+
+func afterDashboard(clock Clock, delay time.Duration, message func(time.Time) tea.Msg) tea.Cmd {
+	if clock == nil {
+		return nil
+	}
+	ch := clock.After(delay)
+	return func() tea.Msg { return message(<-ch) }
+}
+
+func (m dashboardModel) splashCommand() tea.Cmd {
+	ch := m.splash.nextTick()
+	if ch == nil {
+		return nil
+	}
+	return func() tea.Msg { return dashboardSplashMsg{at: <-ch} }
+}
+
+func (m dashboardModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := message.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = max(0, msg.Width), max(0, msg.Height)
+		m.splash.width, m.splash.height = m.width, m.height
+		if !layoutFor(m.width, m.height).DetailOnly {
+			m.detailOnly = false
+		}
+		return m, nil
+	case tea.KeyMsg:
+		m.splash.dismiss()
+		return m.updateKey(msg.Key())
+	case dashboardSplashMsg:
+		m.now = msg.at
+		m.splash.update(msg.at)
+		return m, m.splashCommand()
+	case dashboardLoadMsg:
+		return m.updateLoad(msg)
+	case dashboardInvalidateMsg:
+		return m.updateInvalidation(msg.index)
+	case dashboardDetailDelayMsg:
+		return m.updateDetailDelay(msg)
+	case dashboardDetailMsg:
+		return m.updateDetail(msg)
+	case dashboardPollMsg:
+		return m.updatePoll(msg)
+	case dashboardEventOpenMsg:
+		return m.updateEventOpen(msg)
+	case dashboardEventMsg:
+		return m.updateEvent(msg)
+	case dashboardReconnectMsg:
+		if msg.generation != m.reconnect || m.eventConnected {
+			return m, nil
+		}
+		return m, m.openEventsCommand(m.eventCursor)
+	case dashboardReconcileMsg:
+		return m.updateReconcile(msg)
+	case dashboardNotificationMsg:
+		if msg.generation == m.notification.generation && m.notification.severity != "error" {
+			m.notification = dashboardNotification{}
+		}
+		return m, nil
+	case dashboardActionMsg:
+		return m.updateAction(msg)
+	case operationTickMsg:
+		m.now, m.operationTick = msg.at, false
+		m.operations.update(msg)
+		return m, m.nextOperationTick()
+	case jobsMessage, jobsKillMsg, interactiveDoneMsg:
+		return m.updateJobs(message)
+	default:
+		return m, nil
+	}
+}
+
+func (m dashboardModel) updateLoad(msg dashboardLoadMsg) (tea.Model, tea.Cmd) {
+	if msg.index < 0 || msg.index >= len(m.views) {
+		return m, nil
+	}
+	view := &m.views[msg.index]
+	if msg.generation != view.generation {
+		return m, nil
+	}
+	m.now, view.loading = msg.at, false
+	if msg.err != nil {
+		view.table.setLoadError(msg.err, msg.at)
+		m.notify(msg.err.Error(), "error")
+	} else {
+		view.table.setRows(msg.rows)
+		view.lastSuccessful = msg.at
+		m.splash.dismiss()
+		if m.notification.severity == "error" {
+			m.notification = dashboardNotification{}
+		}
+	}
+
+	var commands []tea.Cmd
+	if view.pending {
+		view.pending = false
+		if cmd := m.invalidate(msg.index); cmd != nil {
+			commands = append(commands, cmd)
+		}
+	}
+	if msg.index == m.current {
+		if cmd := m.scheduleDetail(); cmd != nil {
+			commands = append(commands, cmd)
+		}
+	}
+	if events, ok := view.resource.(*dashboardEventResource); ok {
+		events.SetEvents(m.events)
+		rows, _ := events.List(m.ctx)
+		view.table.setRows(rows)
+	}
+	return m, tea.Batch(commands...)
+}
+
+func (m *dashboardModel) invalidate(index int) tea.Cmd {
+	if index < 0 || index >= len(m.views) {
+		return nil
+	}
+	view := &m.views[index]
+	if view.loading {
+		view.pending = true
+		return nil
+	}
+	if view.invalidating {
+		return nil
+	}
+	view.invalidating = true
+	return afterDashboard(m.clock, dashboardInvalidateDelay, func(time.Time) tea.Msg { return dashboardInvalidateMsg{index: index} })
+}
+
+func (m dashboardModel) updateInvalidation(index int) (tea.Model, tea.Cmd) {
+	if index < 0 || index >= len(m.views) {
+		return m, nil
+	}
+	view := &m.views[index]
+	view.invalidating = false
+	if view.loading {
+		view.pending = true
+		return m, nil
+	}
+	view.loading = true
+	view.generation++
+	return m, m.loadCommand(index, view.generation)
+}
+
+func (m *dashboardModel) scheduleDetail() tea.Cmd {
+	if m.current < 0 || m.current >= len(m.views) {
+		return nil
+	}
+	view := &m.views[m.current]
+	row, ok := view.table.selectedRow()
+	if !ok {
+		view.detail++
+		m.inspector.setTitle("INSPECTOR")
+		m.inspector.setText("")
+		return nil
+	}
+	view.detail++
+	generation, index := view.detail, m.current
+	m.inspector.setTitle(row.ID)
+	m.inspector.setText("Loading details…")
+	return afterDashboard(m.clock, dashboardDetailDelay, func(time.Time) tea.Msg {
+		return dashboardDetailDelayMsg{index: index, generation: generation, row: row}
+	})
+}
+
+func (m dashboardModel) updateDetailDelay(msg dashboardDetailDelayMsg) (tea.Model, tea.Cmd) {
+	if msg.index != m.current || msg.index < 0 || msg.index >= len(m.views) || msg.generation != m.views[msg.index].detail {
+		return m, nil
+	}
+	resource, ctx, clock := m.views[msg.index].resource, m.ctx, m.clock
+	return m, func() tea.Msg {
+		text, err := resource.Describe(ctx, msg.row)
+		return dashboardDetailMsg{index: msg.index, generation: msg.generation, rowID: msg.row.ID, text: text, err: err, at: clock.Now()}
+	}
+}
+
+func (m dashboardModel) updateDetail(msg dashboardDetailMsg) (tea.Model, tea.Cmd) {
+	if msg.index != m.current || msg.index < 0 || msg.index >= len(m.views) || msg.generation != m.views[msg.index].detail {
+		return m, nil
+	}
+	row, ok := m.views[msg.index].table.selectedRow()
+	if !ok || row.ID != msg.rowID {
+		return m, nil
+	}
+	m.now = msg.at
+	m.inspector.setTitle(row.ID)
+	if msg.err != nil {
+		m.inspector.setText("Unable to load details: " + msg.err.Error() + "\nR retry")
+		return m, nil
+	}
+	m.inspector.setText(msg.text)
+	return m, nil
+}
+
+func (m *dashboardModel) pollCommand(index int) tea.Cmd {
+	if index < 0 || index >= len(m.views) {
+		return nil
+	}
+	refreshing, ok := m.views[index].resource.(RefreshingResource)
+	if !ok || refreshing.RefreshPolicy().VisibleEvery <= 0 {
+		return nil
+	}
+	m.views[index].poll++
+	generation := m.views[index].poll
+	delay := refreshing.RefreshPolicy().VisibleEvery
+	return afterDashboard(m.clock, delay, func(time.Time) tea.Msg { return dashboardPollMsg{index: index, generation: generation} })
+}
+
+func (m dashboardModel) updatePoll(msg dashboardPollMsg) (tea.Model, tea.Cmd) {
+	if msg.index != m.current || msg.index < 0 || msg.index >= len(m.views) || msg.generation != m.views[msg.index].poll {
+		return m, nil
+	}
+	return m, tea.Batch(m.invalidate(msg.index), m.pollCommand(msg.index))
+}

@@ -223,9 +223,10 @@ func runTUI(ctx context.Context, stdout, stderr io.Writer) int {
 		return exitUnavailable
 	}
 	defer conn.Close()
-	if err := tui.Run(ctx, controllerBackend{conn: conn}, controllerVersion(ctx, conn, version.Version), tui.Options{
+	if err := tui.RunDashboard(ctx, dashboardBackend{conn: conn}, controllerVersion(ctx, conn, version.Version), tui.Options{
 		Resources: tuiResources(ctx, conn, root),
 		Shell:     tuiShell(conn),
+		Theme:     tui.NewTheme(tui.DetectCapabilities()),
 	}); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitFailure
