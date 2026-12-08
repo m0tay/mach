@@ -139,6 +139,38 @@ type Candidate struct {
 	Desc string
 }
 
+// commandLine keeps the command-palette draft and its stateful helpers
+// together. It deliberately delegates parsing to splitWords so command mode
+// and raw machctl execution cannot disagree about quotes or escapes.
+type commandLine struct {
+	input     string
+	history   history
+	completer completer
+}
+
+func (p *commandLine) setInput(input string) {
+	if p.input != input {
+		p.completer.reset()
+	}
+	p.input = input
+}
+
+func (p *commandLine) addHistory() {
+	p.history.add(p.input)
+	p.completer.reset()
+}
+
+func (p *commandLine) previous() { p.setInput(p.history.up(p.input)) }
+func (p *commandLine) next()     { p.setInput(p.history.down()) }
+
+// completeViews performs the view-name completion used before the command's
+// first argument. Shell command completion remains owned by Shell.Complete.
+func (p *commandLine) completeViews(views []ViewName, backwards bool) int {
+	output, index := p.completer.complete(p.input, views, backwards)
+	p.input = output
+	return index
+}
+
 // resolve parses input as a view command and its optional row filter.
 func resolve(input string, views []ViewName) (Result, error) {
 	words := strings.Fields(input)

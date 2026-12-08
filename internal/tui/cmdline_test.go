@@ -99,3 +99,17 @@ func TestCmdlineHistory(t *testing.T) {
 		t.Fatalf("draft = %q", got)
 	}
 }
+
+func TestCommandLineKeepsDraftAcrossHistory(t *testing.T) {
+	p := commandLine{input: "vm list"}
+	p.addHistory()
+	p.setInput("draft")
+	p.previous()
+	if p.input != "vm list" {
+		t.Fatalf("previous = %q", p.input)
+	}
+	p.next()
+	if p.input != "draft" {
+		t.Fatalf("draft = %q", p.input)
+	}
+}
