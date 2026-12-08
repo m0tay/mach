@@ -34,7 +34,17 @@ proved on real vmnet:
 - guest internet through vmnet shared NAT;
 - the address and MAC kept across a restart.
 
-Still **to verify live:** bridged mode with DHCP on a physical interface.
+On the same day, `TestBridgedNetworkRootHelper` (opt-in:
+`MACH_E2E_BRIDGED_NETWORK`) proved bridged mode on Wi-Fi `en0`:
+- the guest leased a LAN address from the router's DHCP server;
+- host-to-guest ping;
+- guest internet.
+
+Two fixes came out of that run:
+- vmnet rejects an MTU in a bridged interface description, so the helper now
+  omits it in bridged mode;
+- a network that fails to start is now listed as unhealthy instead of
+  stopping the helper and every other network.
 
 ## Constraints and current behavior
 
