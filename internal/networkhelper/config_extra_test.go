@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,8 +101,35 @@ func TestServerValidationAndStarterFailure(t *testing.T) {
 			t.Fatal("invalid server config accepted")
 		}
 	}
-	if _, err := NewServer(base, func(Network) (Iface, error) { return nil, errors.New("starter failed") }); err == nil {
-		t.Fatal("starter failure ignored")
+	// A network whose interface fails to start stays listed as unhealthy and
+	// refuses attachments; the other networks keep working.
+	two := base
+	two.Networks = append(append([]Network(nil), base.Networks...), Network{Name: "lan", Identity: "lan-v1", Mode: "bridged", BridgeInterface: "en0", MTU: 1500})
+	server, err := NewServer(two, func(n Network) (Iface, error) {
+		if n.Name == "lan" {
+			return nil, errors.New("starter failed")
+		}
+		return newFakeIface(), nil
+	})
+	if err != nil {
+		t.Fatalf("one failed network stopped the server: %v", err)
+	}
+	defer server.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for server.networks["lan"].pump.status().Network.Healthy {
+		if time.Now().After(deadline) {
+			t.Fatal("failed network still healthy")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !server.networks["dev"].pump.status().Network.Healthy {
+		t.Fatal("working network marked unhealthy")
+	}
+	if _, _, _, err := server.attach("lan", "m1", "02:00:00:00:00:01"); err == nil || !strings.Contains(err.Error(), "unhealthy") {
+		t.Fatalf("attach to failed network = %v", err)
+	}
+	if _, err := (failedIface{err: errors.New("x")}).Write(nil); err == nil || (failedIface{}).Close() != nil {
+		t.Fatal("failedIface write/close")
 	}
 }
 

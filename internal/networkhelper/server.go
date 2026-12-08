@@ -52,8 +52,10 @@ func NewServer(config Config, starters ...Starter) (*Server, error) {
 	for _, n := range config.Networks {
 		iface, err := starter(n)
 		if err != nil {
-			s.Close()
-			return nil, fmt.Errorf("start network %q: %w", n.Name, err)
+			// One network that cannot start (an unplugged bridge interface,
+			// say) must not take down the others: report it unhealthy.
+			fmt.Fprintf(os.Stderr, "mach-networkd: start network %q: %v\n", n.Name, err)
+			iface = failedIface{err: err}
 		}
 		s.networks[n.Name] = &networkRuntime{network: n, pump: newFramePump(n, iface), attachments: make(map[string]*endpoint)}
 	}
@@ -275,6 +277,9 @@ func (s *Server) attach(name, machineID, macText string) ([]byte, *os.File, *end
 	if err != nil || len(mac) != 6 || mac[0]&1 != 0 || mac[0]&2 == 0 {
 		return nil, nil, nil, errors.New("MAC must be a locally administered unicast address")
 	}
+	if !rt.pump.healthy.Load() {
+		return nil, nil, nil, errors.New("network is unhealthy")
+	}
 	key := mac.String()
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -444,3 +449,11 @@ type wireNetwork struct {
 func configGeneration(c Config) string {
 	return fmt.Sprintf("v%d-%d", c.Version, len(c.Networks))
 }
+
+// failedIface stands in for a network whose interface failed to start, so the
+// frame pump marks it unhealthy at once.
+type failedIface struct{ err error }
+
+func (f failedIface) Read([]byte) (int, error)  { return 0, f.err }
+func (f failedIface) Write([]byte) (int, error) { return 0, f.err }
+func (f failedIface) Close() error              { return nil }
