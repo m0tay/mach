@@ -280,7 +280,12 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 	started, finish := lifecycleBegin(ctx, "clone", "source", req.GetSource(), "name", req.GetName())
 	defer func() { finish(resultErr) }()
 	unlock := s.lockMetadata(ctx, "clone")
-	defer unlock()
+	locked := true
+	defer func() {
+		if locked {
+			unlock()
+		}
+	}()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
@@ -352,18 +357,21 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, status.Error(codes.FailedPrecondition, "cannot inspect source host-sharing marker")
 	}
+	target := filepath.Join(machinesRoot, name)
+	if _, err := os.Lstat(target); err == nil {
+		return nil, status.Error(codes.AlreadyExists, "machine directory already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if _, pending := s.pendingCreates[name]; pending {
+		return nil, status.Error(codes.AlreadyExists, "machine is already being created")
+	}
 	lease, err := lockPersistentWorker(s.root, source.ID)
 	if err != nil {
 		return nil, err
 	}
 	defer lease.Close()
 	if err := os.MkdirAll(machinesRoot, 0o700); err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
-	}
-	target := filepath.Join(machinesRoot, name)
-	if _, err := os.Lstat(target); err == nil {
-		return nil, status.Error(codes.AlreadyExists, "machine directory already exists")
-	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	id, err := randomID()
@@ -383,6 +391,13 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 	}
 	committed := false
 	defer func() {
+		// Runs before the unlock defer above: release the reservation and remove
+		// a half-made clone under the lock.
+		if !locked {
+			unlock = s.lockMetadata(ctx, "clone cleanup")
+			locked = true
+		}
+		delete(s.pendingCreates, name)
 		if !committed {
 			_ = os.RemoveAll(staging)
 		}
@@ -390,7 +405,15 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 	if err := blockMigrationRollback(s.root, "VM disk clone"); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	if err := cloneOrCopy(sourceDisk, filepath.Join(staging, "disk.raw")); err != nil {
+	if s.pendingCreates == nil {
+		s.pendingCreates = map[string]struct{}{}
+	}
+	s.pendingCreates[name] = struct{}{}
+	// The source lease protects the disk from workers, deletion, and rename;
+	// release metadataMu for the clone, seed, capability, metadata, and sync I/O.
+	unlock()
+	locked = false
+	if err := cloneMachineDisk(sourceDisk, filepath.Join(staging, "disk.raw")); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	lifecycleStep(ctx, "clone", "disk clone", started, "source", sourceDisk, "destination", filepath.Join(staging, "disk.raw"))
@@ -424,6 +447,25 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if err := syncDir(staging); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	unlock = s.lockMetadata(ctx, "clone commit")
+	locked = true
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	fresh, err := legacy.Load(s.root)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	for _, machine := range fresh.Machines {
+		if machine.Directory != staging && strings.EqualFold(machine.Config.Name, name) {
+			return nil, status.Error(codes.AlreadyExists, "machine already exists")
+		}
+	}
+	if _, err := os.Lstat(target); err == nil {
+		return nil, status.Error(codes.AlreadyExists, "machine directory already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if err := os.Rename(staging, target); err != nil {
@@ -649,6 +691,7 @@ func randomID() (string, error) {
 // createDiskCopy is the create path's disk copy; tests replace it to hold a
 // create in its unlocked phase.
 var createDiskCopy = cloneOrCopy
+var cloneMachineDisk = cloneOrCopy
 
 var createMachineSeed = createAgentSeed
 

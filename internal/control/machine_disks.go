@@ -40,12 +40,19 @@ type legacyMachineDiskMetadata struct {
 }
 
 var createMachineImportSeed = createAgentSeed
+var exportCopyDisk = copyOpenFile
+var importCopyDisk = copyOpenFile
 
 func (s *server) ExportMachine(ctx context.Context, req *api.ExportMachineRequest) (response *api.ExportMachineResponse, resultErr error) {
 	_, finish := lifecycleBegin(ctx, "export", "name", req.GetName(), "destination", req.GetDestination())
 	defer func() { finish(resultErr) }()
 	unlock := s.lockMetadata(ctx, "export")
-	defer unlock()
+	locked := true
+	defer func() {
+		if locked {
+			unlock()
+		}
+	}()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
@@ -87,6 +94,12 @@ func (s *server) ExportMachine(ctx context.Context, req *api.ExportMachineReques
 		}
 	}
 
+	// The source lease protects the disk from workers, deletion, and rename;
+	// metadata reads and the destination check are complete, so copy/digest and
+	// sidecar writes can run without blocking metadata readers.
+	unlock()
+	locked = false
+
 	temporary, err := os.CreateTemp(parent, ".mach-export-*")
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
@@ -95,7 +108,7 @@ func (s *server) ExportMachine(ctx context.Context, req *api.ExportMachineReques
 	_ = temporary.Close()
 	_ = os.Remove(temporaryPath)
 	defer os.Remove(temporaryPath)
-	copiedDigest, err := copyOpenFile(ctx, source, temporaryPath)
+	copiedDigest, err := exportCopyDisk(ctx, source, temporaryPath)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -151,7 +164,12 @@ func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineReques
 	_, finish := lifecycleBegin(ctx, "import", "name", req.GetName(), "source", req.GetSource())
 	defer func() { finish(resultErr) }()
 	unlock := s.lockMetadata(ctx, "import")
-	defer unlock()
+	locked := true
+	defer func() {
+		if locked {
+			unlock()
+		}
+	}()
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
@@ -213,6 +231,9 @@ func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineReques
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	if _, pending := s.pendingCreates[name]; pending {
+		return nil, status.Error(codes.AlreadyExists, "machine is already being created")
+	}
 	id, err := randomID()
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
@@ -223,16 +244,31 @@ func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineReques
 	}
 	committed := false
 	defer func() {
+		// Runs before the unlock defer above: release the reservation and remove
+		// a half-made import under the lock.
+		if !locked {
+			unlock = s.lockMetadata(ctx, "import cleanup")
+			locked = true
+		}
+		delete(s.pendingCreates, name)
 		if !committed {
 			_ = os.RemoveAll(staging)
 		}
 	}()
+	if s.pendingCreates == nil {
+		s.pendingCreates = map[string]struct{}{}
+	}
+	s.pendingCreates[name] = struct{}{}
+	// The source is held open and fully validated, and the target name is
+	// reserved; release metadataMu for digest, copy, seed, and metadata I/O.
+	unlock()
+	locked = false
 	destinationDisk := filepath.Join(staging, "disk.raw")
 	sourceDigest, err := digestOpenFile(ctx, source)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	copiedDigest, err := copyOpenFile(ctx, source, destinationDisk)
+	copiedDigest, err := importCopyDisk(ctx, source, destinationDisk)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -282,6 +318,25 @@ func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineReques
 	if err := syncDir(staging); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	unlock = s.lockMetadata(ctx, "import commit")
+	locked = true
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	fresh, err := legacy.Load(s.root)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	for _, machine := range fresh.Machines {
+		if machine.Directory != staging && strings.EqualFold(machine.Config.Name, name) {
+			return nil, status.Error(codes.AlreadyExists, "machine already exists")
+		}
+	}
+	if _, err := os.Lstat(target); err == nil {
+		return nil, status.Error(codes.AlreadyExists, "machine directory already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
 	if err := blockMigrationRollback(s.root, "VM disk import"); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -292,7 +347,7 @@ func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineReques
 		_ = os.RemoveAll(target)
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	if state.Config.DefaultMachine == "" {
+	if fresh.Config.DefaultMachine == "" {
 		if err := patchConfigDefault(s.root, name); err != nil {
 			committed = true
 			return nil, status.Error(codes.Internal, err.Error())
