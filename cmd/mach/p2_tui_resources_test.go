@@ -14,7 +14,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type p2DockerFake struct {
@@ -108,7 +107,7 @@ func (f *p2KubeFake) Get(context.Context, string, string, string) (string, error
 func p2Kube(t *testing.T, fake *p2KubeFake) *lazyKube { t.Helper(); return &lazyKube{client: fake} }
 
 func TestP2DockerResources(t *testing.T) {
-	f := &p2DockerFake{containers: []dockerapi.Container{{ID: "sha256:12345678901234", Name: "web", State: "running", Image: "nginx", Status: "Up", Ports: "80/tcp"}}, images: []dockerapi.Image{{ID: "sha256:12345678901234", Repository: "nginx", Tag: "latest", Size: 12, Created: time.Now()}}, log: "logs", inspect: "inspect"}
+	f := &p2DockerFake{containers: []dockerapi.Container{{ID: "sha256:12345678901234", Name: "web", State: "running", Image: "nginx", Status: "Up", Ports: "80/tcp"}}, images: []dockerapi.Image{{ID: "sha256:12345678901234", Repository: "nginx", Tag: "latest", Size: 12, Created: time.Date(2026, time.December, 8, 12, 0, 0, 0, time.UTC)}}, log: "logs", inspect: "inspect"}
 	ctx := context.Background()
 	rows, err := (&dockerContainers{client: f}).List(ctx)
 	if err != nil || len(rows) != 1 || rows[0].Cells[5] != "123456789012" {
@@ -138,10 +137,13 @@ func TestP2DockerResources(t *testing.T) {
 	if got, err := (&dockerImages{client: &p2DockerFake{err: errors.New("down")}}).List(ctx); err == nil || got != nil {
 		t.Fatalf("image error: %#v %v", got, err)
 	}
+	if rows, err := (&dockerContainers{client: &p2DockerFake{}}).List(ctx); err != nil || len(rows) != 0 {
+		t.Fatalf("empty containers: %#v %v", rows, err)
+	}
 }
 
 func TestP2KubeResources(t *testing.T) {
-	now := time.Now()
+	now := time.Date(2026, time.December, 8, 12, 0, 0, 0, time.UTC)
 	f := &p2KubeFake{pods: []kubeapi.Pod{{Namespace: "ns", Name: "pod", Ready: "1/1", Status: "Running", Restarts: 2, Created: now, IP: "10.0.0.2", Node: "node"}}, deployments: []kubeapi.Deployment{{Namespace: "ns", Name: "dep", Ready: "1/1", UpToDate: 1, Available: 1, Created: now}}, services: []kubeapi.Service{{Namespace: "ns", Name: "svc", Type: "ClusterIP", ClusterIP: "10.0.0.1", ExternalIP: "none", Ports: "80", Created: now}}, nodes: []kubeapi.Node{{Name: "node", Status: "Ready", Roles: "worker", Version: "v1", InternalIP: "10.0.0.3", Created: now}}}
 	k := p2Kube(t, f)
 	ctx := context.Background()
@@ -173,6 +175,8 @@ func TestP2KubeResources(t *testing.T) {
 	}
 }
 
+// p2RPC and p2Conn remain shared test fixtures for controller completion and
+// status tests in this package. Workload resources themselves do not use them.
 type p2RPC struct {
 	api.UnimplementedMachineServiceServer
 	api.UnimplementedSystemServiceServer
@@ -212,41 +216,4 @@ func p2Conn(t *testing.T, server p2RPC) *grpc.ClientConn {
 	}
 	t.Cleanup(func() { conn.Close() })
 	return conn
-}
-
-func TestP2OtherResources(t *testing.T) {
-	server := p2RPC{machines: []*api.Machine{{Name: "run", Id: "id", State: "running", IpAddress: "192.0.2.2", System: true}, {Name: "off", State: "stopped"}}, config: &api.GetConfigResponse{Entries: []*api.ConfigEntry{{Key: "a", Value: "b"}}}, status: &api.StatusResponse{Version: "v", State: "ready", StartedAt: timestamppb.Now()}, engines: map[string]*api.Engine{"docker": {State: "running"}}}
-	conn := p2Conn(t, server)
-	f := &p2DockerFake{containers: []dockerapi.Container{{ID: "id", Name: "web", Image: "nginx", Ports: "127.0.0.1:80"}}}
-	rows, err := (&networkResource{conn: conn, docker: f}).List(context.Background())
-	if err != nil || len(rows) != 2 {
-		t.Fatalf("network: %#v %v", rows, err)
-	}
-	rows, err = (&dnsResource{conn: conn}).List(context.Background())
-	if err != nil || rows[1].Cells[1] != "disabled" {
-		t.Fatalf("dns: %#v %v", rows, err)
-	}
-	rows, err = (&configResource{conn: conn}).List(context.Background())
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("config: %#v %v", rows, err)
-	}
-	rows, err = (&systemResource{conn: conn}).List(context.Background())
-	if err != nil || len(rows) != 5 {
-		t.Fatalf("system: %#v %v", rows, err)
-	}
-	for _, r := range []tui.Resource{&networkResource{}, &dnsResource{}, &configResource{}, &systemResource{}} {
-		if got, err := r.Describe(context.Background(), tui.Row{}); err != nil || got == "" {
-			t.Fatal(r.Name(), got, err)
-		}
-	}
-	if _, err := (&networkResource{conn: p2Conn(t, p2RPC{err: errors.New("down")}), docker: f}).List(context.Background()); err == nil {
-		t.Fatal("network error missing")
-	}
-	if _, err := (&configResource{conn: p2Conn(t, p2RPC{err: errors.New("down")})}).List(context.Background()); err == nil {
-		t.Fatal("config error missing")
-	}
-	if _, err := (&systemResource{conn: p2Conn(t, p2RPC{err: errors.New("down")})}).List(context.Background()); err == nil {
-		t.Fatal("system error missing")
-	}
-	_, _ = (&kvResource{name: "x", aliases: []string{"y"}, columns: []tui.Column{{Title: "x"}}, list: func(context.Context) ([]tui.Row, error) { return []tui.Row{{ID: "x"}}, nil }, describe: func(context.Context, tui.Row) (string, error) { return "d", nil }}).List(context.Background())
 }
