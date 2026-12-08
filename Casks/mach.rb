@@ -4,7 +4,7 @@ cask "mach" do
 
   url "https://github.com/m0tay/mach/releases/download/v0.27.0/mach-0.27.0-aarch64-apple-darwin.tar.gz"
   name "Mach"
-  desc "Supersonic Linux virtualization & container engine for Apple Silicon"
+  desc "Linux VMs and container engines for Apple Silicon"
   homepage "https://github.com/m0tay/mach"
 
   depends_on arch: :arm64

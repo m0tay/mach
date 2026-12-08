@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_go_release_archive as checker
 
-DESC = "Supersonic Linux virtualization & container engine for Apple Silicon"
+DESC = "Linux VMs and container engines for Apple Silicon"
 HOMEPAGE = "https://github.com/m0tay/mach"
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
