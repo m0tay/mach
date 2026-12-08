@@ -1,6 +1,33 @@
 # Networking beyond Virtualization.framework NAT
 
-Status: design proposal; no implementation is implied by this document.
+Status: implemented on `main` (unreleased) for phases 1–5 and the rootless
+part of phase 6, on 2026-12-08:
+
+- `internal/networkhelper` and `cmd/mach-networkd` (phase 1). The control
+  protocol is a length-framed `SOCK_STREAM` socket, because macOS has no Unix
+  `SOCK_SEQPACKET`. An attachment lives as long as the control connection that
+  made it, because a datagram socketpair gives the helper no EOF when the VM
+  side closes. The controller therefore keeps one helper connection per
+  running named-network VM.
+- The worker's `VZFileHandleNetworkDeviceAttachment` (phase 2).
+- Controller state, allocation, attach, degraded and orphaned states, and
+  restore (phase 3).
+- `vm create --network`, `network ls|inspect|status` (phase 4).
+- `programs.mach.networking` with a root LaunchDaemon (phase 5).
+- The old vmnet code paths are retired.
+
+The `TestNamedNetworkWithoutRoot` e2e test runs the helper in-process with no
+vmnet interface. Its frame pump still switches frames between VMs, and the test
+proved on real VMs:
+- static pool addresses;
+- VM-to-VM ping, which NAT cannot do;
+- the address kept across a VM restart;
+- `network ls`/`inspect`;
+- a degraded state with no NAT fallback once the helper stops.
+
+Still **to verify live:** the real vmnet interface under root (shared internet,
+host reachability, bridged DHCP). That needs the user's own
+`sudo darwin-rebuild switch` with `programs.mach.networking` enabled.
 
 ## Constraints and current behavior
 
