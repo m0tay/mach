@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"strconv"
+	"strings"
 )
 
 type vmResource struct {
@@ -59,4 +61,409 @@ func (r *vmResource) Describe(ctx context.Context, row Row) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("VM %q not found", row.ID)
+}
+
+// dashboardVMResource is the controller-neutral VM view used by the pane
+// dashboard. vmResource above remains only for the old root-model seam.
+type dashboardVMResource struct {
+	b        DashboardBackend
+	machines map[string]Machine
+}
+
+func newDashboardVMResource(b DashboardBackend) *dashboardVMResource {
+	return &dashboardVMResource{b: b, machines: make(map[string]Machine)}
+}
+
+func (*dashboardVMResource) Name() string      { return "vm" }
+func (*dashboardVMResource) Aliases() []string { return []string{"vms", "machines"} }
+func (*dashboardVMResource) Columns() []Column {
+	return []Column{
+		{Title: "NAME", Width: 18},
+		{Title: "STATE", Width: 10},
+		{Title: "DISTRO", Width: 12},
+		{Title: "CPUS", Width: 5, Priority: 1},
+		{Title: "MEMORY", Width: 10, Priority: 2},
+		{Title: "IP", Width: 16, Priority: 3},
+	}
+}
+
+func (r *dashboardVMResource) List(ctx context.Context) ([]Row, error) {
+	machines, err := r.b.ListMachines(ctx, MachineListRequest{IncludeSystem: true})
+	if err != nil {
+		return nil, err
+	}
+	r.machines = make(map[string]Machine, len(machines))
+	rows := make([]Row, 0, len(machines))
+	for _, machine := range machines {
+		r.machines[machine.Name] = machine
+		rows = append(rows, machineRow(machine))
+	}
+	return rows, nil
+}
+
+func machineRow(machine Machine) Row {
+	name := machine.Name
+	if machine.Default {
+		name += " (default)"
+	}
+	return Row{
+		ID:    machine.Name,
+		State: machine.State,
+		Cells: []string{name, machine.State, machine.Distro, strconv.FormatUint(uint64(machine.CPUs), 10), fmt.Sprintf("%d MiB", machine.MemoryMiB), machine.IP},
+	}
+}
+
+func (r *dashboardVMResource) Describe(ctx context.Context, row Row) (string, error) {
+	machine, err := r.b.GetMachine(ctx, row.ID)
+	if err != nil {
+		return "", err
+	}
+	r.machines[machine.Name] = machine
+	return describeMachine(machine), nil
+}
+
+func describeMachine(machine Machine) string {
+	lines := []string{
+		"name: " + machine.Name,
+		"state: " + machine.State,
+		"distro: " + machine.Distro,
+		"architecture: " + machine.Architecture,
+		"ip: " + machine.IP,
+		fmt.Sprintf("cpus: %d", machine.CPUs),
+		fmt.Sprintf("memory: %d MiB", machine.MemoryMiB),
+		fmt.Sprintf("disk: %d GiB", machine.DiskGiB),
+		fmt.Sprintf("default: %t", machine.Default),
+		fmt.Sprintf("system: %t", machine.System),
+		fmt.Sprintf("isolated: %t", machine.Isolated),
+	}
+	if machine.Network.Name != "" {
+		lines = append(lines,
+			"network: "+machine.Network.Name,
+			"network address: "+machine.Network.Address,
+			"network state: "+machine.Network.State,
+		)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (r *dashboardVMResource) machine(row Row) Machine {
+	if machine, ok := r.machines[row.ID]; ok {
+		return machine
+	}
+	return Machine{Name: row.ID, State: row.State}
+}
+
+func (r *dashboardVMResource) Actions() []Action {
+	return []Action{
+		{
+			ID: "vm.start", Key: "s", Label: "start", Availability: func(row Row) Availability {
+				if r.machine(row).System {
+					return unavailable("system VMs are managed by Mach")
+				}
+				if !isStopped(row.State) {
+					return unavailable("VM is not stopped")
+				}
+				return available()
+			}, Execute: func(ctx context.Context, row Row, _ Values) (ActionResult, error) {
+				_, err := r.b.StartMachine(ctx, row.ID)
+				return ActionResult{Refresh: err == nil}, err
+			},
+		},
+		{
+			ID: "vm.stop", Key: "x", Label: "stop", Availability: func(row Row) Availability {
+				if r.machine(row).System {
+					return unavailable("system VMs are managed by Mach")
+				}
+				if !isRunning(row.State) {
+					return unavailable("VM is not running")
+				}
+				return available()
+			}, Execute: func(ctx context.Context, row Row, _ Values) (ActionResult, error) {
+				_, err := r.b.StopMachine(ctx, StopMachineRequest{Name: row.ID})
+				return ActionResult{Refresh: err == nil}, err
+			},
+		},
+		{
+			ID: "vm.restart", Key: "r", Label: "restart", Availability: func(row Row) Availability {
+				if r.machine(row).System {
+					return unavailable("system VMs are managed by Mach")
+				}
+				if !isRunning(row.State) {
+					return unavailable("VM is not running")
+				}
+				return available()
+			}, Execute: func(ctx context.Context, row Row, _ Values) (ActionResult, error) {
+				_, err := r.b.RestartMachine(ctx, row.ID)
+				return ActionResult{Refresh: err == nil}, err
+			},
+		},
+		{
+			ID: "vm.clone", Key: "c", Label: "clone", Fields: []Field{requiredTextField("name", "New name")}, Availability: func(row Row) Availability {
+				if r.machine(row).System {
+					return unavailable("system VMs cannot be cloned")
+				}
+				return available()
+			}, Execute: func(ctx context.Context, row Row, values Values) (ActionResult, error) {
+				name, err := requiredValue(values, "name")
+				if err != nil {
+					return ActionResult{}, err
+				}
+				_, err = r.b.CloneMachine(ctx, CloneMachineRequest{Source: row.ID, Name: name})
+				return ActionResult{Refresh: err == nil}, err
+			},
+		},
+		{
+			ID: "vm.rename", Key: "e", Label: "rename", Fields: []Field{requiredTextField("name", "New name")}, Availability: func(row Row) Availability {
+				if r.machine(row).System {
+					return unavailable("system VMs cannot be renamed")
+				}
+				return available()
+			}, Execute: func(ctx context.Context, row Row, values Values) (ActionResult, error) {
+				name, err := requiredValue(values, "name")
+				if err != nil {
+					return ActionResult{}, err
+				}
+				_, err = r.b.RenameMachine(ctx, RenameMachineRequest{Name: row.ID, NewName: name})
+				return ActionResult{Refresh: err == nil}, err
+			},
+		},
+		{
+			ID: "vm.delete", Key: "D", Label: "remove", Danger: DangerTypedTarget, Availability: func(row Row) Availability {
+				if r.machine(row).System {
+					return unavailable("system VMs cannot be deleted")
+				}
+				return available()
+			}, Execute: func(ctx context.Context, row Row, _ Values) (ActionResult, error) {
+				_, err := r.b.DeleteMachine(ctx, DeleteMachineRequest{Name: row.ID})
+				return ActionResult{Refresh: err == nil}, err
+			},
+		},
+		{
+			ID: "vm.default", Key: "*", Label: "make default", Availability: func(row Row) Availability {
+				machine := r.machine(row)
+				if machine.System {
+					return unavailable("system VMs cannot be the default")
+				}
+				if machine.Default {
+					return unavailable("already the default VM")
+				}
+				return available()
+			}, Execute: func(ctx context.Context, row Row, _ Values) (ActionResult, error) {
+				_, err := r.b.SetDefaultMachine(ctx, row.ID)
+				return ActionResult{Refresh: err == nil}, err
+			},
+		},
+		{
+			ID: "vm.shell", Key: "enter", Label: "shell", Primary: true, Availability: func(row Row) Availability {
+				if !isRunning(row.State) {
+					return unavailable("VM is not running")
+				}
+				return available()
+			}, Execute: func(_ context.Context, row Row, _ Values) (ActionResult, error) {
+				return ActionResult{Exec: r.b.ShellCommand(row.ID), Refresh: true}, nil
+			},
+		},
+		{
+			ID: "vm.logs", Key: "l", Label: "logs", Fields: logFields(), Execute: func(ctx context.Context, row Row, values Values) (ActionResult, error) {
+				stream, err := r.b.MachineLogs(ctx, MachineLogRequest{Machine: row.ID, Source: MachineLogSource(values.String("source")), Follow: values.String("follow") == "true"})
+				if err != nil {
+					return ActionResult{}, err
+				}
+				return ActionResult{Stream: stream}, nil
+			},
+		},
+		transferAction(r, "vm.upload", "u", "upload", true),
+		transferAction(r, "vm.download", "d", "download", false),
+	}
+}
+
+func (r *dashboardVMResource) GlobalActions() []Action {
+	return []Action{{
+		ID: "vm.create", Key: "n", Label: "create", Fields: createMachineFields(),
+		Execute: func(ctx context.Context, _ Row, values Values) (ActionResult, error) {
+			request, err := createMachineRequest(values)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			_, err = r.b.CreateMachine(ctx, request)
+			return ActionResult{Refresh: err == nil}, err
+		},
+	}}
+}
+
+func (*dashboardVMResource) EmptyState() EmptyState {
+	return EmptyState{Title: "No VMs yet", Detail: "Create a Linux VM to get started.", NextAction: "n creates one"}
+}
+
+func (*dashboardVMResource) RefreshPolicy() RefreshPolicy {
+	return RefreshPolicy{EventKinds: []string{"machine", "vm", "worker", "network"}}
+}
+
+func (r *dashboardVMResource) PrimaryAction(row Row) string {
+	if isRunning(row.State) {
+		return "vm.shell"
+	}
+	return ""
+}
+
+func available() Availability { return Availability{Enabled: true} }
+
+func unavailable(reason string) Availability { return Availability{Reason: reason} }
+
+func isRunning(state string) bool {
+	return strings.EqualFold(state, "running")
+}
+
+func isStopped(state string) bool {
+	return strings.EqualFold(state, "stopped") || strings.EqualFold(state, "off")
+}
+
+func requiredTextField(name, label string) Field {
+	return Field{Name: name, Label: label, Kind: FieldText, Required: true, Validate: func(values Values) error {
+		_, err := requiredValue(values, name)
+		return err
+	}}
+}
+
+func requiredValue(values Values, name string) (string, error) {
+	value := strings.TrimSpace(values.String(name))
+	if value == "" {
+		return "", fmt.Errorf("%s is required", name)
+	}
+	return value, nil
+}
+
+func createMachineFields() []Field {
+	return []Field{
+		requiredTextField("distro", "Distro"),
+		{Name: "name", Label: "Name", Kind: FieldText},
+		{Name: "cpus", Label: "CPUs", Kind: FieldText, Validate: positiveUintField("cpus", 32)},
+		{Name: "memory", Label: "Memory (MiB)", Kind: FieldText, Validate: positiveUintField("memory", 64)},
+		{Name: "disk", Label: "Disk (GiB)", Kind: FieldText, Validate: positiveUintField("disk", 64)},
+		{Name: "network", Label: "Network", Kind: FieldText},
+		{Name: "share-users", Label: "Share /Users", Kind: FieldBoolean, Default: "false"},
+		{Name: "isolated", Label: "Isolated", Kind: FieldBoolean, Default: "false"},
+	}
+}
+
+func positiveUintField(name string, bits int) func(Values) error {
+	return func(values Values) error {
+		value := strings.TrimSpace(values.String(name))
+		if value == "" {
+			return nil
+		}
+		parsed, err := strconv.ParseUint(value, 10, bits)
+		if err != nil || parsed == 0 {
+			return fmt.Errorf("%s must be a positive number", name)
+		}
+		return nil
+	}
+}
+
+func createMachineRequest(values Values) (CreateMachineRequest, error) {
+	distro, err := requiredValue(values, "distro")
+	if err != nil {
+		return CreateMachineRequest{}, err
+	}
+	request := CreateMachineRequest{Name: strings.TrimSpace(values.String("name")), Distro: distro, Network: strings.TrimSpace(values.String("network")), ShareUsers: values.String("share-users") == "true", Isolated: values.String("isolated") == "true"}
+	if request.CPUs, err = optionalUint32(values, "cpus"); err != nil {
+		return CreateMachineRequest{}, err
+	}
+	if request.MemoryMiB, err = optionalUint64(values, "memory"); err != nil {
+		return CreateMachineRequest{}, err
+	}
+	if request.DiskGiB, err = optionalUint64(values, "disk"); err != nil {
+		return CreateMachineRequest{}, err
+	}
+	return request, nil
+}
+
+func optionalUint32(values Values, name string) (uint32, error) {
+	value := strings.TrimSpace(values.String(name))
+	if value == "" {
+		return 0, nil
+	}
+	parsed, err := strconv.ParseUint(value, 10, 32)
+	if err != nil || parsed == 0 {
+		return 0, fmt.Errorf("%s must be a positive number", name)
+	}
+	return uint32(parsed), nil
+}
+
+func optionalUint64(values Values, name string) (uint64, error) {
+	value := strings.TrimSpace(values.String(name))
+	if value == "" {
+		return 0, nil
+	}
+	parsed, err := strconv.ParseUint(value, 10, 64)
+	if err != nil || parsed == 0 {
+		return 0, fmt.Errorf("%s must be a positive number", name)
+	}
+	return parsed, nil
+}
+
+func logFields() []Field {
+	return []Field{
+		{Name: "source", Label: "Source", Kind: FieldSelect, Default: string(MachineLogWorker), Required: true, Options: []FieldOption{{Value: string(MachineLogWorker), Label: "Worker"}, {Value: string(MachineLogConsole), Label: "Current console"}, {Value: string(MachineLogPreviousConsole), Label: "Previous console"}}, Validate: func(values Values) error {
+			switch MachineLogSource(values.String("source")) {
+			case MachineLogWorker, MachineLogConsole, MachineLogPreviousConsole:
+				return nil
+			default:
+				return fmt.Errorf("select a log source")
+			}
+		}},
+		{Name: "follow", Label: "Follow", Kind: FieldBoolean, Default: "false"},
+	}
+}
+
+func transferAction(r *dashboardVMResource, id, key, label string, upload bool) Action {
+	fields := []Field{
+		{Name: "local", Label: "Host path", Kind: FieldText, Required: true, Validate: func(values Values) error { _, err := requiredValue(values, "local"); return err }},
+		{Name: "guest", Label: "Guest path", Kind: FieldText, Required: true, Validate: absoluteGuestPath},
+	}
+	if !upload {
+		fields = append(fields, Field{Name: "overwrite", Label: "Overwrite existing host file", Kind: FieldBoolean, Default: "false"})
+	}
+	return Action{
+		ID: id, Key: key, Label: label, Fields: fields,
+		Danger: func() Danger {
+			if upload {
+				return DangerNone
+			}
+			return DangerConfirm
+		}(),
+		Availability: func(row Row) Availability {
+			if !isRunning(row.State) {
+				return unavailable("VM is not running")
+			}
+			return available()
+		},
+		Execute: func(ctx context.Context, row Row, values Values) (ActionResult, error) {
+			local, err := requiredValue(values, "local")
+			if err != nil {
+				return ActionResult{}, err
+			}
+			if err := absoluteGuestPath(values); err != nil {
+				return ActionResult{}, err
+			}
+			request := TransferRequest{Machine: row.ID, LocalPath: local, GuestPath: values.String("guest"), Overwrite: values.String("overwrite") == "true"}
+			if upload {
+				_, err = r.b.Upload(ctx, request)
+			} else {
+				_, err = r.b.Download(ctx, request)
+			}
+			return ActionResult{Refresh: err == nil}, err
+		},
+	}
+}
+
+func absoluteGuestPath(values Values) error {
+	guest, err := requiredValue(values, "guest")
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(guest, "/") {
+		return fmt.Errorf("guest path must be absolute")
+	}
+	return nil
 }
