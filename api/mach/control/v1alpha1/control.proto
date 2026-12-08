@@ -99,21 +99,15 @@ message Machine {
   bool isolated = 11;
   bool system = 12;
   bool default_machine = 13;
-  VmnetReservation vmnet = 14;
+  reserved 14;
+  reserved "vmnet";
   NetworkAttachment network = 15;
-}
-
-message VmnetReservation {
-  string subnet = 1;
-  string guest_ip = 2;
-  string mac_address = 3;
-  bool shared = 4;
-  repeated string forwards = 5;
 }
 
 message ListMachinesRequest {
   bool include_system = 1;
-  bool vmnet_only = 2;
+  reserved 2;
+  reserved "vmnet_only";
 }
 
 message ListMachinesResponse {
@@ -138,11 +132,9 @@ message CreateMachineRequest {
   bool isolated = 6;
   bool ephemeral = 7;
   string distro = 8;
-  string vmnet_subnet = 9;
-  string vmnet_guest_ip = 10;
   bool ensure_default = 11;
-  bool vmnet_shared = 12;
-  repeated string vmnet_forwards = 13;
+  reserved 9, 10, 12, 13;
+  reserved "vmnet_subnet", "vmnet_guest_ip", "vmnet_shared", "vmnet_forwards";
   bool share_users = 14;
   string network = 15;
 }

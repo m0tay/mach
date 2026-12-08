@@ -3,6 +3,7 @@
   "packages": {
     "github.com/m0tay/mach/cmd/mach": 80,
     "github.com/m0tay/mach/cmd/mach-agent": 0,
+    "github.com/m0tay/mach/cmd/mach-networkd": 51,
     "github.com/m0tay/mach/internal/applecontainer": 81,
     "github.com/m0tay/mach/internal/control": 73,
     "github.com/m0tay/mach/internal/dockerapi": 92,
@@ -15,6 +16,7 @@
     "github.com/m0tay/mach/internal/logx": 90,
     "github.com/m0tay/mach/internal/machdns": 84,
     "github.com/m0tay/mach/internal/menu": 91,
+    "github.com/m0tay/mach/internal/networkhelper": 80,
     "github.com/m0tay/mach/internal/portfwd": 93,
     "github.com/m0tay/mach/internal/sshclient": 90,
     "github.com/m0tay/mach/internal/tui": 95,
@@ -24,6 +26,10 @@
     {
       "glob": "internal/worker/*_darwin_arm64.go",
       "reason": "Apple Virtualization.framework glue; covered by e2e."
+    },
+    {
+      "glob": "internal/networkhelper/vmnet_darwin_arm64.go",
+      "reason": "vmnet.framework glue; needs root, covered by the network live suite."
     },
     {
       "glob": "internal/menu/appkit_darwin.go",

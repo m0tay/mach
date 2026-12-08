@@ -23,7 +23,7 @@
   pname = "mach";
   inherit src version vendorHash;
 
-  subPackages = [ "cmd/mach" ];
+  subPackages = [ "cmd/mach" "cmd/mach-networkd" ];
   env.CGO_ENABLED = 0;
   ldflags = [
     "-s"
@@ -51,6 +51,7 @@
   postInstall = ''
     install -d $out/libexec/mach
     mv $out/bin/mach $out/libexec/mach/.mach-real
+    mv $out/bin/mach-networkd $out/libexec/mach/mach-networkd
     install -m 0755 mach-agent-linux-arm64 $out/libexec/mach/mach-agent
     ln -s .mach-real $out/libexec/mach/machd
     for name in mach machctl machd; do

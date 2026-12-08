@@ -108,8 +108,8 @@ func TestReadOnlyController(t *testing.T) {
 		absent string
 	}{
 		{"network status", 0, "dns:", "vmnet"},
-		{"vm create debian --vmnet 10.0.0.0/24 10.0.0.2", exitUsage, "com.apple.vm.networking", ""},
-		{"vm create debian --vmnet-shared", exitUsage, "VMs use NAT networking", ""},
+		{"vm create debian --vmnet 10.0.0.0/24 10.0.0.2", exitUsage, "--vmnet flags are retired", ""},
+		{"vm create debian --vmnet-shared", exitUsage, "use --network NAME", ""},
 		{"bogus", exitUsage, `unknown command "bogus"; run 'machctl help'`, "Usage:"},
 		{"vm bogus", exitUsage, `machctl vm: unknown command "bogus"; run 'machctl help vm'`, ""},
 		{"system status", 0, "vms:", ""},

@@ -58,7 +58,6 @@ func TestU5CreateValidationAndNaming(t *testing.T) {
 		{"protected", &api.CreateMachineRequest{Name: "mach-system", Image: image}, codes.FailedPrecondition},
 		{"too-small", &api.CreateMachineRequest{Name: "small", Image: large, DiskGib: 1}, codes.InvalidArgument},
 		{"too-memory", &api.CreateMachineRequest{Name: "memory", Image: image, MemoryMib: ^uint64(0)}, codes.InvalidArgument},
-		{"forwarding", &api.CreateMachineRequest{Name: "forward", Image: image, VmnetForwards: []string{"80"}}, codes.FailedPrecondition},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -67,9 +66,6 @@ func TestU5CreateValidationAndNaming(t *testing.T) {
 				t.Fatalf("code=%v, want %v (%v)", got, test.want, err)
 			}
 		})
-	}
-	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Name: "vmnet", Image: image, VmnetSubnet: "192.168.1.0/24"}); u5Code(err) != codes.FailedPrecondition {
-		t.Fatalf("vmnet rejection: %v", err)
 	}
 	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Name: "first", Image: image}); err != nil {
 		t.Fatal(err)

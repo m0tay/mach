@@ -4,49 +4,26 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 
-	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
-	"github.com/m0tay/mach/internal/legacy"
-	"github.com/m0tay/mach/internal/worker"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-func (s *server) fixtureVMNetReservation(m legacy.Machine) (*api.VmnetReservation, error) {
-	if !s.nativeWorkers || m.Config.Isolated || m.IsSystem() {
-		return nil, nil
-	}
-	return readVMNetReservation(m.Directory, m.ID)
-}
+// retiredVMNetFile is the marker of a pre-0.28 vmnet reservation. Mach never
+// created one in a released build, but a VM that has one must not silently
+// start on NAT with a different address.
+const retiredVMNetFile = "mach-vmnet"
 
-func readVMNetReservation(directory, id string) (*api.VmnetReservation, error) {
-	data, _, err := readRegular(filepath.Join(directory, managedNetworkFile))
+func checkRetiredVMNet(directory string) error {
+	_, err := os.Lstat(filepath.Join(directory, retiredVMNetFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil
 	}
 	if err != nil {
-		return nil, status.Errorf(codes.FailedPrecondition, "read managed vmnet configuration: %v", err)
+		return status.Errorf(codes.FailedPrecondition, "inspect %s: %v", retiredVMNetFile, err)
 	}
-	marker, _, err := readRegular(filepath.Join(directory, managedDiskMarker))
-	if err != nil || string(marker) != id {
-		return nil, status.Error(codes.FailedPrecondition, "vmnet reservation requires a matching managed disk marker")
-	}
-	fields := strings.Fields(string(data))
-	shared := len(fields) >= 3 && fields[2] == "shared"
-	if len(fields) != 2 && !shared {
-		return nil, status.Error(codes.FailedPrecondition, "invalid managed vmnet configuration")
-	}
-	mac, err := worker.GuestNetworkMAC(fields[0], fields[1], id)
-	if err != nil {
-		return nil, status.Errorf(codes.FailedPrecondition, "invalid managed vmnet configuration: %v", err)
-	}
-	reservation := &api.VmnetReservation{Subnet: fields[0], GuestIp: fields[1], MacAddress: mac, Shared: shared}
-	if shared {
-		reservation.Forwards = fields[3:]
-		if err := worker.ValidatePortForwards(reservation.Forwards); err != nil {
-			return nil, status.Errorf(codes.FailedPrecondition, "invalid managed vmnet configuration: %v", err)
-		}
-	}
-	return reservation, nil
+	return status.Errorf(codes.FailedPrecondition,
+		"this VM has a retired vmnet reservation (%s); vmnet reservations were replaced by named networks: "+
+			"remove the file to start it on NAT, or recreate it with machctl vm create --network NAME",
+		filepath.Join(directory, retiredVMNetFile))
 }

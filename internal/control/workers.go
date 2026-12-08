@@ -255,23 +255,14 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 		}
 	}
 	if workerCommand == "worker-agent-serve-managed" && !machine.GetIsolated() {
-		reservation, err := readVMNetReservation(directory, id)
-		if err != nil {
+		if err := checkRetiredVMNet(directory); err != nil {
 			return nil, err
 		}
-		if reservation != nil {
-			args = append(args, "--vmnet", reservation.GetSubnet(), reservation.GetGuestIp())
-			if reservation.GetShared() {
-				args = append(args, "--vmnet-shared")
-				args = append(args, reservation.GetForwards()...)
-			}
-		} else {
-			mac, err := worker.GuestNATMAC(id)
-			if err != nil {
-				return nil, status.Error(codes.FailedPrecondition, err.Error())
-			}
-			args = append(args, "--nat", mac)
+		mac, err := worker.GuestNATMAC(id)
+		if err != nil {
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
+		args = append(args, "--nat", mac)
 	}
 	cmd := exec.Command(executable, args...)
 	cmd.ExtraFiles = []*os.File{lease}

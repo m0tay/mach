@@ -241,20 +241,10 @@ func (s *server) ListMachines(_ context.Context, req *api.ListMachinesRequest) (
 	}
 	result := &api.ListMachinesResponse{Machines: make([]*api.Machine, 0, len(state.Machines))}
 	for _, m := range state.Machines {
-		if m.IsSystem() && (!req.GetIncludeSystem() || req.GetVmnetOnly()) {
+		if m.IsSystem() && !req.GetIncludeSystem() {
 			continue
 		}
-		machine := s.snapshot(state.Config, m)
-		if req.GetVmnetOnly() {
-			machine.Vmnet, err = s.fixtureVMNetReservation(m)
-			if err != nil {
-				return nil, err
-			}
-			if machine.Vmnet == nil {
-				continue
-			}
-		}
-		result.Machines = append(result.Machines, machine)
+		result.Machines = append(result.Machines, s.snapshot(state.Config, m))
 	}
 	return result, nil
 }
@@ -273,14 +263,7 @@ func (s *server) GetMachine(_ context.Context, req *api.GetMachineRequest) (*api
 	}
 	for _, m := range state.Machines {
 		if strings.EqualFold(m.Config.Name, name) || strings.EqualFold(m.ID, name) {
-			machine := s.snapshot(state.Config, m)
-			if req.GetIncludeNetwork() {
-				machine.Vmnet, err = s.fixtureVMNetReservation(m)
-				if err != nil {
-					return nil, err
-				}
-			}
-			return &api.GetMachineResponse{Machine: machine}, nil
+			return &api.GetMachineResponse{Machine: s.snapshot(state.Config, m)}, nil
 		}
 	}
 	return nil, status.Errorf(codes.NotFound, "machine %q not found", name)

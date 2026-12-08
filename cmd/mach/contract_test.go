@@ -27,7 +27,6 @@ func contractMachine() *api.Machine {
 		Id: "machine-id", Name: "machine", Distro: "debian", Architecture: "arm64", Cpus: 2,
 		MemoryMib: 3072, DiskGib: 20, State: "running", IpAddress: "192.0.2.1", Pid: 42,
 		Isolated: true, System: true, DefaultMachine: true,
-		Vmnet:   &api.VmnetReservation{Subnet: "192.0.2.0/24", GuestIp: "192.0.2.1", MacAddress: "02:00:00:00:00:01", Shared: true, Forwards: []string{"80"}},
 		Network: &api.NetworkAttachment{Name: "devnet", Identity: "dev-v1", MacAddress: "02:00:00:00:00:02", Address: "192.0.2.1/24", State: "attached"},
 	}
 }

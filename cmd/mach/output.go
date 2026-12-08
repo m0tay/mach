@@ -105,33 +105,6 @@ func adminErrorMessage(command, root string, err error) string {
 	return line
 }
 
-func printResponseWithoutLegacyVmnet(out io.Writer, response proto.Message) error {
-	data, err := (protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}).Marshal(response)
-	if err != nil {
-		return err
-	}
-	var value any
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	removeLegacyVmnet(value)
-	return json.NewEncoder(out).Encode(value)
-}
-
-func removeLegacyVmnet(value any) {
-	switch value := value.(type) {
-	case map[string]any:
-		delete(value, "vmnet")
-		for _, child := range value {
-			removeLegacyVmnet(child)
-		}
-	case []any:
-		for _, child := range value {
-			removeLegacyVmnet(child)
-		}
-	}
-}
-
 func printNetworkStatusJSON(ctx context.Context, out io.Writer, conn *grpc.ClientConn, machines *api.ListMachinesResponse) error {
 	helperResponse, err := api.NewMachineServiceClient(conn).ListNetworks(ctx, &api.ListNetworksRequest{})
 	helper := helperResponse.GetHelper()
@@ -148,7 +121,6 @@ func printNetworkStatusJSON(ctx context.Context, out io.Writer, conn *grpc.Clien
 	if err := json.Unmarshal(data, &value); err != nil {
 		return err
 	}
-	removeLegacyVmnet(value)
 	helperData, err := (protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}).Marshal(helper)
 	if err != nil {
 		return err

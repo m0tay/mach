@@ -83,9 +83,11 @@ the helper control socket and never ask for network policy.
 
 ### Helper protocol
 
-Use a versioned Unix `SOCK_SEQPACKET` control protocol. Each request and response
-is one bounded message (initial maximum 16 KiB); an attach response carries
-exactly one file descriptor with `SCM_RIGHTS`. A fixed header contains magic,
+Use a versioned Unix `SOCK_STREAM` control protocol; macOS has no Unix
+`SOCK_SEQPACKET` (measured: `socket: protocol not supported`). Each request and
+response is one length-framed message (initial maximum 16 KiB); an attach
+response carries exactly one file descriptor with `SCM_RIGHTS`, sent in the same
+write as its header. A fixed header contains magic,
 major/minor protocol versions, operation, request ID, and payload length. The
 payload may use a small generated representation, but it must reject unknown
 required fields and trailing data.

@@ -26,13 +26,7 @@ import (
 
 var machineName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$|^[a-z0-9]$`)
 
-// VMNetUnsupportedMessage explains why vmnet requests are refused.
-const VMNetUnsupportedMessage = "vmnet requires Apple's com.apple.vm.networking entitlement, which this build does not have; VMs use NAT networking"
-
 func (s *server) CreateMachine(ctx context.Context, req *api.CreateMachineRequest) (*api.CreateMachineResponse, error) {
-	if req.GetVmnetSubnet() != "" || req.GetVmnetGuestIp() != "" || req.GetVmnetShared() || len(req.GetVmnetForwards()) != 0 {
-		return nil, status.Error(codes.FailedPrecondition, VMNetUnsupportedMessage)
-	}
 	return s.createManagedMachine(ctx, req, false)
 }
 
@@ -106,24 +100,9 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	if _, pending := s.pendingCreates[name]; pending {
 		return nil, status.Error(codes.AlreadyExists, "machine is already being created")
 	}
-	forwards := req.GetVmnetForwards()
-	if len(forwards) != 0 && !req.GetVmnetShared() {
-		return nil, status.Error(codes.InvalidArgument, "vmnet forwarding requires shared mode")
-	}
-	if err := worker.ValidatePortForwards(forwards); err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
-	}
 	source := req.GetImage()
 	var agent []byte
 	managedImage := source == "" && s.managedVMCreation()
-	if req.GetVmnetSubnet() != "" || req.GetVmnetGuestIp() != "" || req.GetVmnetShared() {
-		if _, err := worker.GuestNetworkMAC(req.GetVmnetSubnet(), req.GetVmnetGuestIp(), ""); err != nil {
-			return nil, status.Error(codes.InvalidArgument, err.Error())
-		}
-		if !managedImage || req.GetIsolated() {
-			return nil, status.Error(codes.FailedPrecondition, "vmnet requires a new non-isolated managed cloud fixture")
-		}
-	}
 	id, err := randomID()
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
@@ -196,22 +175,7 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	if agent != nil {
 		stepStarted := time.Now()
 		mac := ""
-		if subnet := req.GetVmnetSubnet(); subnet != "" {
-			mac, err = worker.GuestNetworkMAC(subnet, req.GetVmnetGuestIp(), id)
-			if err != nil {
-				return nil, status.Error(codes.InvalidArgument, err.Error())
-			}
-			config := subnet + "\n" + req.GetVmnetGuestIp() + "\n"
-			if req.GetVmnetShared() {
-				config += "shared\n"
-				for _, rule := range forwards {
-					config += rule + "\n"
-				}
-			}
-			if err := os.WriteFile(filepath.Join(directory, managedNetworkFile), []byte(config), 0o600); err != nil {
-				return nil, status.Error(codes.Internal, err.Error())
-			}
-		} else if !req.GetIsolated() {
+		if !req.GetIsolated() {
 			mac, err = worker.GuestNATMAC(id)
 			if err != nil {
 				return nil, status.Error(codes.Internal, err.Error())

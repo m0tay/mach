@@ -222,7 +222,7 @@ func TestCloneManagedMachineCreatesIndependentStoppedIdentity(t *testing.T) {
 			t.Fatalf("missing clone artifact %s: %v", path, err)
 		}
 	}
-	for _, path := range []string{"efi_vars.bin", managedNetworkFile} {
+	for _, path := range []string{"efi_vars.bin", retiredVMNetFile} {
 		if _, err := os.Lstat(filepath.Join(clone.Directory, path)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("clone inherited %s: %v", path, err)
 		}

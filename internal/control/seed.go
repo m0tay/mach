@@ -28,7 +28,6 @@ const (
 	cloneCapabilityFile = "mach-clone-capability"
 	cloneCapability     = "seed-identity-v1\n"
 	hostShareMarker     = "mach-share-users"
-	managedNetworkFile  = "mach-vmnet"
 	seedStampFile       = "mach-seed-stamp"
 )
 

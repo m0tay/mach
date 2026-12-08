@@ -437,7 +437,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if len(args) >= 2 && args[0] == "vm" && args[1] == "create" {
 		for _, arg := range args[2:] {
 			if strings.HasPrefix(arg, "--vmnet") {
-				printError(stderr, "machctl vm create: "+control.VMNetUnsupportedMessage)
+				printError(stderr, "machctl vm create: --vmnet flags are retired; use --network NAME with a named network from programs.mach.networking")
 				return exitUsage
 			}
 		}
@@ -641,8 +641,6 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		switch adminArgs.command {
 		case "network status":
 			printErr = printNetworkStatusJSON(request, stdout, conn, response.(*api.ListMachinesResponse))
-		case "vm ls", "vm inspect", "network ls", "network inspect":
-			printErr = printResponseWithoutLegacyVmnet(stdout, response)
 		default:
 			printErr = printResponse(stdout, response, true)
 		}

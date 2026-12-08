@@ -10,7 +10,7 @@
       go = pkgs.go_1_27;
       version = builtins.replaceStrings [ "\n" ] [ "" ] (builtins.readFile ./VERSION);
       # Refresh when imports change: nix-check reports the expected hash.
-      vendorHash = "sha256-JVPyMZlTt+RjBprZTVbHxXeHN+PQyDaPANxgVbyG+7M=";
+      vendorHash = "sha256-Q3jm20jKBqZucalcWeY2lxuR8Sx8HUkbXE9xIk5kWDM=";
       machFor = p: p.callPackage ./nix/package.nix {
         src = self;
         inherit version vendorHash;
@@ -60,6 +60,7 @@
 
       checks.${system} = {
         build = mach;
+        network-module = import ./nix/network-module-test.nix { inherit self pkgs; };
         go-version = pkgs.runCommand "mach-go-version" { nativeBuildInputs = [ go ]; } ''
           case "$(go env GOVERSION)" in
             go1.27.*) touch $out ;;

@@ -44,10 +44,32 @@ mach.darwinModules.default
   #   defaultCpus = 2; defaultMemoryMiB = 2048; defaultDiskGiB = 20;
   # };
   # programs.mach.environment = { };  # extra controller env, overrides the above
+
+  # Optional named vmnet networks. Stop named-network VMs before applying a
+  # change: darwin-rebuild switch restarts mach-networkd and disconnects them.
+  # programs.mach.networking = {
+  #   enable = true;
+  #   networks.dev = {
+  #     mode = "shared";
+  #     cidr = "192.168.106.0/24";
+  #     gateway = "192.168.106.1";
+  #     dhcp.start = "192.168.106.2"; dhcp.end = "192.168.106.99";
+  #     pool.start = "192.168.106.100"; pool.end = "192.168.106.254";
+  #   };
+  #   networks.lan = { mode = "bridged"; interface = "en0"; };
+  # };
 }
 ```
 
 The module registers the same `com.machvm.go.controller` and `com.machvm.go.menu` agents as `machctl system install`, pointing at the Nix store, so `darwin-rebuild switch` keeps them current. Do not also run `machctl system install` or `system uninstall`. `controller.enable` defaults to on, because `mach` and `machctl` need the controller, and `menu.enable` follows it. Each non-null `settings` value is applied with `machctl config set` on every switch (a failure warns rather than failing activation), so it overrides runtime changes to that key; leave a key `null` to manage it with `machctl config`. A non-default `stateDir` is exported to shells as `MACH_HOME`. The flake's `vendorHash` must be refreshed when Go imports change; `just nix-check` prints the expected value.
+
+`programs.mach.networking.enable` installs the root-owned `mach-networkd`
+LaunchDaemon and an immutable Nix-store configuration. Shared and host networks
+require a private CIDR, DHCP range, and static pool; bridged networks require a
+host interface and use LAN DHCP. The helper is deliberately separate from the
+controller and no sudoers rule or user LaunchAgent is installed. Stop VMs using
+named networks before `darwin-rebuild switch`, because updating the helper
+disconnects their NICs; restart those VMs afterward if they become degraded.
 
 Mach keeps its state under `~/.mach`. Disks and Docker/K3s state from a Rust-era (v0.15 and older) installation are user data and are never changed in place; import them explicitly (see `machctl docker import` and `machctl system migrate`).
 

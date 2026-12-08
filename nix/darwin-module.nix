@@ -26,12 +26,83 @@ let
   cfg = config.programs.mach;
   machd = "${cfg.package}/libexec/mach/machd";
   machctl = "${cfg.package}/bin/machctl";
+  machNetworkd = "${cfg.package}/libexec/mach/mach-networkd";
   defaultStateDir = "/Users/${cfg.user}/.mach";
+  configuredUser = lib.attrByPath [ "users" "users" cfg.user ] null config;
+  configuredUID = if configuredUser == null then null else configuredUser.uid;
+  networkSocket =
+    if configuredUID == null
+    then "/var/run/mach-network/unknown/control.sock"
+    else "/var/run/mach-network/${toString configuredUID}/control.sock";
+
+  ipv4 = value:
+    if value == null
+    then null
+    else let
+      parts = lib.splitString "." value;
+      parsed = map (part: builtins.tryEval (lib.toInt part)) parts;
+    in
+      if builtins.length parts == 4
+        && lib.all (part: part.success && part.value >= 0 && part.value <= 255) parsed
+      then lib.foldl' (total: part: total * 256 + part.value) 0 parsed
+      else null;
+
+  cidr = value:
+    if value == null
+    then null
+    else let
+      parts = lib.splitString "/" value;
+      address = if builtins.length parts == 2 then ipv4 (builtins.elemAt parts 0) else null;
+      prefixResult = if builtins.length parts == 2 then builtins.tryEval (lib.toInt (builtins.elemAt parts 1)) else { success = false; value = null; };
+      prefix = if prefixResult.success then prefixResult.value else null;
+      width = if prefix != null && prefix >= 0 && prefix <= 32
+        then lib.foldl' (size: _: size * 2) 1 (lib.range 1 (32 - prefix))
+        else null;
+    in
+      if address != null && width != null
+      then {
+        start = (address / width) * width;
+        end = (address / width) * width + width - 1;
+      }
+      else null;
+
+  networkEntries = lib.mapAttrsToList (name: network:
+    {
+      inherit name;
+      identity = network.identity;
+      mode = network.mode;
+      mtu = network.mtu;
+    }
+    // lib.optionalAttrs (network.cidr != null) {
+      cidr = network.cidr;
+      gateway = network.gateway;
+      dhcp = {
+        start = network.dhcp.start;
+        end = network.dhcp.end;
+      };
+      pool = {
+        start = network.pool.start;
+        end = network.pool.end;
+      };
+    }
+    // lib.optionalAttrs (network.interface != null) {
+      interface = network.interface;
+    }) cfg.networking.networks;
+
+  networkConfig = pkgs.writeText "mach-networkd.json" (builtins.toJSON {
+    version = 1;
+    uid = configuredUID;
+    socket = networkSocket;
+    networks = networkEntries;
+  });
 
   environment = {
     MACH_HOME = cfg.stateDir;
     MACH_DNS_ADDRESS = cfg.dns.listenAddress;
     MACH_PROXY_ADDRESS = cfg.proxy.listenAddress;
+  }
+  // lib.optionalAttrs cfg.networking.enable {
+    MACH_NETWORK_SOCKET = networkSocket;
   }
   // cfg.environment;
 
@@ -153,6 +224,79 @@ in
         the values derived from the options above.
       '';
     };
+
+    networking = {
+      enable = lib.mkEnableOption "the Mach vmnet helper and named networks";
+
+      networks = mkOption {
+        type = types.attrsOf (types.submodule ({ name, ... }: {
+          options = {
+            mode = mkOption {
+              type = types.enum [ "shared" "host" "bridged" ];
+              description = "vmnet mode for this named network.";
+            };
+
+            identity = mkOption {
+              type = types.str;
+              default = "${name}-v1";
+              description = "Stable identity used when matching persisted attachments.";
+            };
+
+            cidr = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "Private IPv4 CIDR for shared and host networks.";
+            };
+
+            gateway = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "Private IPv4 gateway for shared and host networks.";
+            };
+
+            dhcp = {
+              start = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "Beginning of the vmnet DHCP range.";
+              };
+              end = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "End of the vmnet DHCP range.";
+              };
+            };
+
+            pool = {
+              start = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "Beginning of Mach's static address pool.";
+              };
+              end = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "End of Mach's static address pool.";
+              };
+            };
+
+            interface = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "Host interface for a bridged network.";
+            };
+
+            mtu = mkOption {
+              type = types.ints.positive;
+              default = 1500;
+              description = "Maximum transmission unit for attached guests.";
+            };
+          };
+        }));
+        default = { };
+        description = "Declarative vmnet networks keyed by name.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable (
@@ -181,6 +325,85 @@ in
           }
         ];
       }
+
+      (lib.mkIf cfg.networking.enable {
+        assertions = [
+          {
+            assertion = configuredUID != null;
+            message = "programs.mach.networking.enable requires users.users.${cfg.user}.uid to be set.";
+          }
+          {
+            assertion = lib.all (network: let
+              private = network.mode != "bridged";
+            in
+              (private
+                && network.cidr != null
+                && network.gateway != null
+                && network.dhcp.start != null
+                && network.dhcp.end != null
+                && network.pool.start != null
+                && network.pool.end != null
+                && network.interface == null)
+              || (!private && network.cidr == null && network.gateway == null
+                && network.dhcp.start == null && network.dhcp.end == null
+                && network.pool.start == null && network.pool.end == null
+                && network.interface != null)) (lib.attrValues cfg.networking.networks);
+            message = "shared and host networks require cidr, gateway, dhcp, and pool fields and forbid interface; bridged networks require interface and forbid private fields.";
+          }
+          {
+            assertion = lib.all (network:
+              network.mode == "bridged"
+              || (cidr network.cidr != null
+                && ipv4 network.gateway != null
+                && ipv4 network.dhcp.start != null
+                && ipv4 network.dhcp.end != null
+                && ipv4 network.pool.start != null
+                && ipv4 network.pool.end != null)) (lib.attrValues cfg.networking.networks);
+            message = "shared and host network addresses must be valid IPv4 values and CIDRs.";
+          }
+          {
+            assertion = lib.all (network:
+              network.mode == "bridged" || (let
+                subnet = cidr network.cidr;
+                gateway = ipv4 network.gateway;
+                dhcpStart = ipv4 network.dhcp.start;
+                dhcpEnd = ipv4 network.dhcp.end;
+                poolStart = ipv4 network.pool.start;
+                poolEnd = ipv4 network.pool.end;
+              in
+                subnet != null && gateway != null && dhcpStart != null && dhcpEnd != null
+                && poolStart != null && poolEnd != null
+                && gateway >= subnet.start && gateway <= subnet.end
+                && dhcpStart >= subnet.start && dhcpEnd <= subnet.end && dhcpStart <= dhcpEnd
+                && poolStart >= subnet.start && poolEnd <= subnet.end && poolStart <= poolEnd
+                && dhcpEnd < poolStart)) (lib.attrValues cfg.networking.networks);
+            message = "shared and host DHCP and static pools must be ordered and contained in their CIDR without overlap.";
+          }
+          {
+            assertion = lib.all (network:
+              let current = cidr network.cidr; in
+              network.mode == "bridged" || current == null || lib.all (other:
+                other.name == network.name || other.mode == "bridged" || (let candidate = cidr other.cidr; in
+                candidate == null || current.end < candidate.start || candidate.end < current.start)
+              ) (lib.mapAttrsToList (name: value: value // { inherit name; }) cfg.networking.networks))
+              (lib.mapAttrsToList (name: value: value // { inherit name; }) cfg.networking.networks);
+            message = "shared and host network CIDRs may not overlap.";
+          }
+        ];
+      })
+
+      (lib.mkIf cfg.networking.enable {
+        launchd.daemons.mach-networkd.serviceConfig = {
+          Label = "com.machvm.go.networkd";
+          Program = machNetworkd;
+          ProgramArguments = [ machNetworkd "--config" networkConfig ];
+          UserName = "root";
+          RunAtLoad = true;
+          KeepAlive = true;
+          StandardErrorPath = "/var/log/mach-networkd.log";
+          StandardOutPath = "/var/log/mach-networkd.log";
+        };
+      })
 
       (lib.mkIf cfg.controller.enable {
         # launchd will not create the socket's parent directory. Settings go
