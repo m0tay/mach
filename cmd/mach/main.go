@@ -542,6 +542,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 	case "vm start":
 		response, err = api.NewMachineServiceClient(conn).StartMachine(request, &api.StartMachineRequest{Name: adminArgs.name})
+		if err == nil && !adminArgs.noWait {
+			response, err = waitMachineReady(request, api.NewMachineServiceClient(conn), response.(*api.StartMachineResponse))
+		}
 	case "vm stop":
 		response, err = api.NewMachineServiceClient(conn).StopMachine(request, &api.StopMachineRequest{Name: adminArgs.name})
 	case "vm logs":
@@ -551,7 +554,12 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 		return runMachineLogs(logContext, api.NewMachineServiceClient(conn), adminArgs, stdout, stderr)
 	case "vm restart":
-		response, err = restartMachine(request, api.NewMachineServiceClient(conn), adminArgs.name)
+		var started *api.StartMachineResponse
+		started, err = restartMachine(request, api.NewMachineServiceClient(conn), adminArgs.name)
+		response = started
+		if err == nil && !adminArgs.noWait {
+			response, err = waitMachineReady(request, api.NewMachineServiceClient(conn), started)
+		}
 	case "vm inspect":
 		response, err = api.NewMachineServiceClient(conn).GetMachine(request,
 			&api.GetMachineRequest{Name: adminArgs.name, IncludeNetwork: true})
@@ -686,6 +694,34 @@ func waitForController(ctx context.Context, root string) error {
 	return err
 }
 
+// machineReadyPoll is how often vm start and restart check readiness.
+var machineReadyPoll = 500 * time.Millisecond
+
+// waitMachineReady blocks until the started VM's guest agent is ready, as
+// mach does before running a command. The request deadline bounds it.
+func waitMachineReady(ctx context.Context, client api.MachineServiceClient, started *api.StartMachineResponse) (*api.StartMachineResponse, error) {
+	name := started.GetOperation().GetResource()
+	for {
+		resolved, err := client.GetMachine(ctx, &api.GetMachineRequest{Name: name})
+		if err != nil {
+			return nil, err
+		}
+		switch state := resolved.GetMachine().GetState(); state {
+		case "running":
+			started.Operation.State = state
+			return started, nil
+		case "starting":
+		default:
+			return nil, status.Errorf(codes.Unavailable, "%s stopped before it was ready (state %s); see machctl vm logs %s", name, state, name)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, status.Errorf(codes.DeadlineExceeded, "%s is not ready yet; it keeps booting (check with machctl vm inspect %s)", name, name)
+		case <-time.After(machineReadyPoll):
+		}
+	}
+}
+
 func restartMachine(ctx context.Context, client api.MachineServiceClient, name string) (*api.StartMachineResponse, error) {
 	resolved, err := client.GetMachine(ctx, &api.GetMachineRequest{Name: name})
 	if err != nil {
@@ -732,6 +768,7 @@ type adminCommand struct {
 	request         string
 	since           time.Duration
 	shareUsers      bool
+	noWait          bool
 	network         string
 }
 
@@ -836,6 +873,8 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 				return adminCommand{}, false
 			}
 			result.disk = value
+		case arg == "--no-wait" && (result.command == "vm start" || result.command == "vm restart") && !result.noWait:
+			result.noWait = true
 		case arg == "--isolated" && result.command == "vm create" && !result.isolated:
 			result.isolated = true
 		case arg == "--share-users" && result.command == "vm create" && !result.shareUsers:

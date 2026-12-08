@@ -84,8 +84,16 @@ cpus, memory, disk, ip, mac, path, share users, created). Named-network
 machines also show network, network address, and network state. Defaults to the
 configured default machine.
 .TP
-.B vm start | stop | restart [machine]
+.B vm start | stop | restart [machine] [--no-wait]
 Change machine state, defaulting to the configured default.
+.B start
+and
+.B restart
+wait until the guest agent is ready, as
+.B mach
+does;
+.B --no-wait
+returns once the VM is starting.
 .TP
 .BI vm " rm " machine " [--force]"
 Delete a machine. Protected infrastructure cannot be removed through this VM

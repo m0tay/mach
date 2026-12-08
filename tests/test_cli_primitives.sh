@@ -173,7 +173,7 @@ assert m["system"] is False and m["architecture"] and m["cpus"] > 0 and int(m["m
 ipaddress.IPv4Address(m["ip_address"])
 PY
 net_out=$("$ctl" network status)
-grep -Eq "^$machine +nat +[0-9.]+ +([0-9a-f]{2}:){5}[0-9a-f]{2}$" <<<"$net_out" || fail "network status lacks the NAT row for $machine: $net_out"
+grep -Eq "^$machine +nat +[0-9.]+ +([0-9a-f]{2}:){5}[0-9a-f]{2} +-$" <<<"$net_out" || fail "network status lacks the NAT row for $machine: $net_out"
 [[ $(json_field "$scratch/inspect.json" 'd["machine"]["default_machine"]') == True ]] || fail "first VM is not the default"
 pass "vm create/ls/inspect --json shape; first VM is default"
 
