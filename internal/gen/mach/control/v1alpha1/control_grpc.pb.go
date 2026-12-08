@@ -1015,6 +1015,7 @@ const (
 	EngineService_GetEngine_FullMethodName      = "/mach.control.v1alpha1.EngineService/GetEngine"
 	EngineService_SetEngineState_FullMethodName = "/mach.control.v1alpha1.EngineService/SetEngineState"
 	EngineService_ImportDocker_FullMethodName   = "/mach.control.v1alpha1.EngineService/ImportDocker"
+	EngineService_EngineLogs_FullMethodName     = "/mach.control.v1alpha1.EngineService/EngineLogs"
 	EngineService_DockerLogs_FullMethodName     = "/mach.control.v1alpha1.EngineService/DockerLogs"
 )
 
@@ -1026,6 +1027,7 @@ type EngineServiceClient interface {
 	GetEngine(ctx context.Context, in *GetEngineRequest, opts ...grpc.CallOption) (*GetEngineResponse, error)
 	SetEngineState(ctx context.Context, in *SetEngineStateRequest, opts ...grpc.CallOption) (*SetEngineStateResponse, error)
 	ImportDocker(ctx context.Context, in *ImportDockerRequest, opts ...grpc.CallOption) (*ImportDockerResponse, error)
+	EngineLogs(ctx context.Context, in *EngineLogsRequest, opts ...grpc.CallOption) (*EngineLogsResponse, error)
 	DockerLogs(ctx context.Context, in *DockerLogsRequest, opts ...grpc.CallOption) (*DockerLogsResponse, error)
 }
 
@@ -1077,6 +1079,16 @@ func (c *engineServiceClient) ImportDocker(ctx context.Context, in *ImportDocker
 	return out, nil
 }
 
+func (c *engineServiceClient) EngineLogs(ctx context.Context, in *EngineLogsRequest, opts ...grpc.CallOption) (*EngineLogsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EngineLogsResponse)
+	err := c.cc.Invoke(ctx, EngineService_EngineLogs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *engineServiceClient) DockerLogs(ctx context.Context, in *DockerLogsRequest, opts ...grpc.CallOption) (*DockerLogsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DockerLogsResponse)
@@ -1095,6 +1107,7 @@ type EngineServiceServer interface {
 	GetEngine(context.Context, *GetEngineRequest) (*GetEngineResponse, error)
 	SetEngineState(context.Context, *SetEngineStateRequest) (*SetEngineStateResponse, error)
 	ImportDocker(context.Context, *ImportDockerRequest) (*ImportDockerResponse, error)
+	EngineLogs(context.Context, *EngineLogsRequest) (*EngineLogsResponse, error)
 	DockerLogs(context.Context, *DockerLogsRequest) (*DockerLogsResponse, error)
 	mustEmbedUnimplementedEngineServiceServer()
 }
@@ -1117,6 +1130,9 @@ func (UnimplementedEngineServiceServer) SetEngineState(context.Context, *SetEngi
 }
 func (UnimplementedEngineServiceServer) ImportDocker(context.Context, *ImportDockerRequest) (*ImportDockerResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ImportDocker not implemented")
+}
+func (UnimplementedEngineServiceServer) EngineLogs(context.Context, *EngineLogsRequest) (*EngineLogsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EngineLogs not implemented")
 }
 func (UnimplementedEngineServiceServer) DockerLogs(context.Context, *DockerLogsRequest) (*DockerLogsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DockerLogs not implemented")
@@ -1214,6 +1230,24 @@ func _EngineService_ImportDocker_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _EngineService_EngineLogs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EngineLogsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EngineServiceServer).EngineLogs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EngineService_EngineLogs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EngineServiceServer).EngineLogs(ctx, req.(*EngineLogsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _EngineService_DockerLogs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DockerLogsRequest)
 	if err := dec(in); err != nil {
@@ -1254,6 +1288,10 @@ var EngineService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ImportDocker",
 			Handler:    _EngineService_ImportDocker_Handler,
+		},
+		{
+			MethodName: "EngineLogs",
+			Handler:    _EngineService_EngineLogs_Handler,
 		},
 		{
 			MethodName: "DockerLogs",
