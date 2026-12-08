@@ -408,7 +408,7 @@ in
         launchd.daemons.mach-networkd.serviceConfig = {
           Label = "com.machvm.go.networkd";
           Program = machNetworkd;
-          ProgramArguments = [ machNetworkd "--config" networkConfig ];
+          ProgramArguments = [ "${machNetworkd}" "--config" "${networkConfig}" ];
           UserName = "root";
           RunAtLoad = true;
           KeepAlive = true;

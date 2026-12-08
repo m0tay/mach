@@ -105,6 +105,7 @@ let
   checks = [
     goodAssertions
     (goodDaemon.UserName == "root")
+    (lib.all builtins.isString goodDaemon.ProgramArguments)
     (goodDaemon.RunAtLoad && goodDaemon.KeepAlive)
     (goodDaemon.ProgramArguments == [ goodDaemon.Program "--config" (builtins.elemAt goodDaemon.ProgramArguments 2) ])
     (good.config.launchd.user.agents.mach-controller.serviceConfig.EnvironmentVariables.MACH_NETWORK_SOCKET == "/var/run/mach-network/501/control.sock")
