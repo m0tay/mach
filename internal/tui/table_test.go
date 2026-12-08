@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -23,6 +25,41 @@ func TestTableColumns(t *testing.T) {
 				t.Fatalf("columns at %d: got %q, want %q", test.width, got, test.want)
 			}
 		})
+	}
+}
+
+func TestTablePaneStatesAndFocus(t *testing.T) {
+	table := newTable("VMs", []Column{{"NAME", 12, 0}, {"STATE", 12, 0}})
+	area := rect{Width: 30, Height: 5}
+	plain := NewTheme(Capabilities{})
+	table.setLoadError(errors.New("controller unavailable"), time.Time{})
+	lines := table.renderWithTheme(area, plain, "VMs", true, time.Time{}, EmptyState{})
+	if got := ansi.Strip(lines[0]); got != "VMs [focus]" {
+		t.Fatalf("focused title = %q", got)
+	}
+	if !strings.Contains(ansi.Strip(strings.Join(lines, "\n")), "Unable to load") {
+		t.Fatalf("first load error = %#v", lines)
+	}
+	table.setRows([]Row{{ID: "alpha", Cells: []string{"alpha", "running"}}})
+	table.setLoadError(errors.New("offline"), time.Unix(100, 0))
+	lines = table.renderWithTheme(area, plain, "VMs", false, time.Unix(105, 0), EmptyState{})
+	if !strings.Contains(ansi.Strip(strings.Join(lines, "\n")), "STALE · 5s ago") {
+		t.Fatalf("stale rows = %#v", lines)
+	}
+	table.setRows(nil)
+	lines = table.renderWithTheme(area, plain, "VMs", false, time.Time{}, EmptyState{Title: "No VMs yet", NextAction: "n creates one"})
+	if got := ansi.Strip(lines[1]); got != "No VMs yet" {
+		t.Fatalf("empty state = %#v", lines)
+	}
+	table.setFilter("missing")
+	lines = table.renderWithTheme(area, plain, "VMs", false, time.Time{}, EmptyState{Title: "No VMs yet"})
+	if got := ansi.Strip(lines[1]); got != `No matches for "missing"` {
+		t.Fatalf("filter state = %q", got)
+	}
+	for _, line := range lines {
+		if ansi.StringWidth(line) > area.Width {
+			t.Fatalf("line too wide: %q", line)
+		}
 	}
 }
 

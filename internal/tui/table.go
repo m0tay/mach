@@ -1,23 +1,33 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
+	"time"
 )
 
-type table struct {
+// tableModel is a filtered, selectable table. It deliberately contains no
+// Bubble Tea state so a root model can compose it in any pane.
+type tableModel struct {
 	thing    string
 	columns  []Column
 	rows     []Row
 	filter   string
 	selected int
 	offset   int
+	loaded   bool
+	err      error
+	staleAt  time.Time
 }
 
-func newTable(thing string, columns []Column) *table {
-	return &table{thing: thing, columns: append([]Column(nil), columns...)}
+// table remains the compatibility name used by the pre-pane root model.
+type table = tableModel
+
+func newTable(thing string, columns []Column) *tableModel {
+	return &tableModel{thing: thing, columns: append([]Column(nil), columns...)}
 }
 
-func (t *table) filteredRows() []Row {
+func (t *tableModel) filteredRows() []Row {
 	if t.filter == "" {
 		return t.rows
 	}
@@ -38,7 +48,7 @@ func (t *table) filteredRows() []Row {
 	return filtered
 }
 
-func (t *table) setRows(rows []Row) {
+func (t *tableModel) setRows(rows []Row) {
 	var selectedID string
 	selected := false
 	if current, ok := t.selectedRow(); ok {
@@ -46,6 +56,7 @@ func (t *table) setRows(rows []Row) {
 		selected = true
 	}
 	t.rows = append([]Row(nil), rows...)
+	t.loaded, t.err, t.staleAt = true, nil, time.Time{}
 	filtered := t.filteredRows()
 	if selected {
 		for i, row := range filtered {
@@ -59,31 +70,31 @@ func (t *table) setRows(rows []Row) {
 	t.clamp()
 }
 
-func (t *table) setFilter(filter string) {
+func (t *tableModel) setFilter(filter string) {
 	t.filter = filter
 	t.clamp()
 }
 
-func (t *table) move(n int) {
+func (t *tableModel) move(n int) {
 	t.selected += n
 	t.clamp()
 }
 
-func (t *table) top() {
+func (t *tableModel) top() {
 	t.selected = 0
 	t.clamp()
 }
 
-func (t *table) bottom() {
+func (t *tableModel) bottom() {
 	t.selected = len(t.filteredRows()) - 1
 	t.clamp()
 }
 
-func (t *table) page(height int) {
+func (t *tableModel) page(height int) {
 	t.move(max(1, height))
 }
 
-func (t *table) selectedRow() (Row, bool) {
+func (t *tableModel) selectedRow() (Row, bool) {
 	rows := t.filteredRows()
 	if t.selected < 0 || t.selected >= len(rows) {
 		return Row{}, false
@@ -91,7 +102,7 @@ func (t *table) selectedRow() (Row, bool) {
 	return rows[t.selected], true
 }
 
-func (t *table) clamp() {
+func (t *tableModel) clamp() {
 	rows := t.filteredRows()
 	if len(rows) == 0 {
 		t.selected = 0
@@ -102,7 +113,7 @@ func (t *table) clamp() {
 	t.offset = min(max(0, t.offset), len(rows)-1)
 }
 
-func (t *table) visibleColumns(width int) []Column {
+func (t *tableModel) visibleColumns(width int) []Column {
 	columns := append([]Column(nil), t.columns...)
 	for totalWidth(columns) > width {
 		index := -1
@@ -136,6 +147,17 @@ func (t *table) visibleColumns(width int) []Column {
 	return columns
 }
 
+// setLoadError keeps existing rows visible as stale data. Before a successful
+// load it instead selects the first-load error state.
+func (t *tableModel) setLoadError(err error, at time.Time) {
+	t.err = err
+	if t.loaded && !at.IsZero() {
+		t.staleAt = at
+	}
+}
+
+func (t *tableModel) clearError() { t.err, t.staleAt = nil, time.Time{} }
+
 func totalWidth(columns []Column) int {
 	width := max(0, len(columns)-1)
 	for _, column := range columns {
@@ -145,7 +167,7 @@ func totalWidth(columns []Column) int {
 }
 
 // render returns the header followed by the rows that fit below it.
-func (t *table) render(width, height int, stateStyle func(string) string) []string {
+func (t *tableModel) render(width, height int, stateStyle func(string) string) []string {
 	columns := t.visibleColumns(width)
 	layout := make([]tableColumn, len(columns))
 	for i, column := range columns {
@@ -193,4 +215,113 @@ func (t *table) render(width, height int, stateStyle func(string) string) []stri
 		lines = append(lines, truncate(line, width))
 	}
 	return lines
+}
+
+// renderWithTheme renders a rectangle-sized table using cached capabilities.
+// The title records focus in text, rather than relying on a coloured border.
+func (t *tableModel) renderWithTheme(area rect, theme Theme, title string, focused bool, now time.Time, empty EmptyState) []string {
+	if area.empty() {
+		return nil
+	}
+	lines := make([]string, 0, area.Height)
+	if title != "" {
+		focus := ""
+		if focused {
+			focus = " [focus]"
+		}
+		lines = append(lines, truncate(theme.Bold(title)+theme.Accent(focus), area.Width))
+	}
+	if t.err != nil && !t.loaded {
+		return padRect(lines, area.Width, area.Height, theme.Error("Unable to load: "+t.err.Error()), "R retry · :system doctor")
+	}
+	if t.err != nil && t.loaded {
+		age := ""
+		if !t.staleAt.IsZero() && !now.IsZero() {
+			age = " · " + formatAge(now.Sub(t.staleAt))
+		}
+		lines = append(lines, truncate(theme.Pending("STALE"+age+" · "+t.err.Error()+" · R retry"), area.Width))
+	}
+	rows := t.filteredRows()
+	if len(rows) == 0 {
+		message := "No " + t.thing + " yet"
+		if t.filter != "" {
+			message = `No matches for "` + t.filter + `"`
+		} else if empty.Title != "" {
+			message = empty.Title
+		}
+		lines = append(lines, truncate(message, area.Width))
+		if t.filter == "" && empty.Detail != "" {
+			lines = append(lines, truncate(empty.Detail, area.Width))
+		}
+		if t.filter == "" && empty.NextAction != "" {
+			lines = append(lines, truncate(empty.NextAction, area.Width))
+		}
+		return padRect(lines, area.Width, area.Height)
+	}
+
+	available := area.Height - len(lines)
+	if available <= 0 {
+		return padRect(lines, area.Width, area.Height)
+	}
+	columns := t.visibleColumns(area.Width)
+	layout := make([]tableColumn, len(columns))
+	headers := make([]string, len(columns))
+	for i, column := range columns {
+		layout[i], headers[i] = tableColumn{width: column.Width}, column.Title
+	}
+	lines = append(lines, truncate(theme.Bold(renderColumns(layout, headers...)), area.Width))
+	available--
+	if available <= 0 {
+		return padRect(lines, area.Width, area.Height)
+	}
+	if t.selected < t.offset {
+		t.offset = t.selected
+	}
+	if t.selected >= t.offset+available {
+		t.offset = t.selected - available + 1
+	}
+	t.offset = min(max(0, t.offset), max(0, len(rows)-available))
+	for i, row := range rows[t.offset:min(len(rows), t.offset+available)] {
+		values := make([]string, len(columns))
+		for j, column := range columns {
+			if j < len(row.Cells) {
+				values[j] = row.Cells[j]
+			}
+			if strings.EqualFold(column.Title, "STATE") {
+				values[j] = theme.State(values[j])
+			}
+		}
+		line := renderColumns(layout, values...)
+		if t.offset+i == t.selected {
+			line = theme.Selected(line)
+		}
+		lines = append(lines, truncate(line, area.Width))
+	}
+	return padRect(lines, area.Width, area.Height)
+}
+
+func padRect(lines []string, width, height int, extra ...string) []string {
+	for _, line := range extra {
+		if len(lines) >= height {
+			break
+		}
+		lines = append(lines, truncate(line, width))
+	}
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	return lines
+}
+
+func formatAge(age time.Duration) string {
+	if age < time.Second {
+		return "just now"
+	}
+	if age < time.Minute {
+		return fmt.Sprintf("%ds ago", int(age.Seconds()))
+	}
+	return fmt.Sprintf("%dm ago", int(age.Minutes()))
 }
