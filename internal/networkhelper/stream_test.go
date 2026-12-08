@@ -355,7 +355,7 @@ func TestListenAndServeShutdownRemovesSocket(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(5 * time.Second): // generous: the full suite runs in parallel
 		t.Fatal("ListenAndServe did not stop")
 	}
 	cancel()

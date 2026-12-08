@@ -1218,10 +1218,10 @@ type dashboardModel struct {
 	overlays  overlayStack
 	pending   dashboardPendingAction
 
-	filtering bool
-	filter    string
-	command   bool
-	cmdline   commandLine
+	filtering  bool
+	filter     string
+	command    bool
+	cmdline    commandLine
 	candidates []Completion
 	usage      string
 	pendingRaw []string
