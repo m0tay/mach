@@ -56,6 +56,8 @@ func (s *server) Exec(stream grpc.BidiStreamingServer[api.ExecRequest, api.ExecR
 		_ = cleanup()
 		client, cleanup, err = p6ExecClient(s, ctx, start)
 		if err != nil {
+			// The deferred cleanup must not call a nil function.
+			cleanup = func() error { return nil }
 			return err
 		}
 		commands, err = openGuestExec(ctx, client, initial)
