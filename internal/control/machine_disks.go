@@ -328,7 +328,9 @@ func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineReques
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
 	for _, machine := range fresh.Machines {
-		if machine.Directory != staging && strings.EqualFold(machine.Config.Name, name) {
+		// Load may see the staging copy through an unresolved root
+		// (/tmp vs /private/tmp); its base name is unique.
+		if filepath.Base(machine.Directory) != filepath.Base(staging) && strings.EqualFold(machine.Config.Name, name) {
 			return nil, status.Error(codes.AlreadyExists, "machine already exists")
 		}
 	}
