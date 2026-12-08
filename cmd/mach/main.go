@@ -45,9 +45,36 @@ const (
 
 var invocationRequestID string
 
+// workerNetworkFile opens the inherited named-network descriptor. Only the
+// controller's --network spawn passes it, so it is opened after the
+// arguments validate, never for a malformed command line.
+var workerNetworkFile = func() *os.File {
+	return os.NewFile(uintptr(worker.NetworkAttachmentFD), "network")
+}
+
+func parseWorkerNetworkArgs(args []string) (*worker.FileHandleNetwork, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	if strings.HasPrefix(args[0], "--vmnet") {
+		return nil, errors.New("--vmnet is retired; use --network MAC MTU")
+	}
+	if args[0] != "--network" {
+		return nil, fmt.Errorf("unexpected worker network argument %q", args[0])
+	}
+	if len(args) != 3 {
+		return nil, errors.New("--network requires MAC and MTU")
+	}
+	mtu, err := strconv.Atoi(args[2])
+	if err != nil {
+		return nil, fmt.Errorf("invalid --network MTU %q: %w", args[2], err)
+	}
+	return worker.NewFileHandleNetwork(workerNetworkFile(), args[1], mtu)
+}
+
 func init() {
 	// VZVirtualMachine's default dispatch queue is the native main queue.
-	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && (os.Args[1] == "menu-worker" || slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve", "worker-agent-bootstrap", "worker-agent-serve-managed", "worker-network-check", "worker-ephemeral-check", "worker-ephemeral-serve"}, os.Args[1])) {
+	if filepath.Base(os.Args[0]) == "machd" && len(os.Args) > 1 && (os.Args[1] == "menu-worker" || slices.Contains([]string{"worker-boot", "worker-agent-check", "worker-agent-serve", "worker-agent-bootstrap", "worker-agent-serve-managed", "worker-ephemeral-check", "worker-ephemeral-serve"}, os.Args[1])) {
 		runtime.LockOSThread()
 	}
 }
@@ -173,19 +200,12 @@ func runWithLogging(ctx context.Context, name string, args []string, stdout, std
 			fmt.Fprintln(stdout, "VM worker started and stopped with a disposable APFS clone")
 			return 0
 		}
-		if len(args) == 6 && args[0] == "worker-network-check" {
-			if err := worker.BootNetworkSmoke(ctx, args[1], args[2], args[3], args[4], args[5]); err != nil {
-				fmt.Fprintln(stderr, err)
-				return exitFailure
-			}
-			fmt.Fprintln(stdout, "VM worker started and stopped with a host-only vmnet attachment")
-			return 0
-		}
 		managed := len(args) > 0 && args[0] == "worker-agent-serve-managed"
 		bootstrap := len(args) > 0 && args[0] == "worker-agent-bootstrap"
-		var subnet, guestIP, natMAC string
-		var shareUsers, sharedNetwork, rosetta bool
-		var forwards []string
+		var network *worker.FileHandleNetwork
+		var natMAC string
+		var shareUsers, rosetta bool
+		var err error
 		if managed && len(args) >= 5 {
 			extra := args[5:]
 			rosetta = true
@@ -200,22 +220,27 @@ func runWithLogging(ctx context.Context, name string, args []string, stdout, std
 			if len(extra) >= 2 && extra[0] == "--nat" {
 				natMAC = extra[1]
 				extra = extra[2:]
-			} else if len(extra) >= 3 && extra[0] == "--vmnet" {
-				subnet, guestIP = extra[1], extra[2]
-				extra = extra[3:]
-				if len(extra) > 0 && extra[0] == "--vmnet-shared" {
-					sharedNetwork = true
-					forwards = extra[1:]
-					extra = nil
-				}
+			} else if len(extra) > 0 {
+				network, err = parseWorkerNetworkArgs(extra)
+				extra = nil
 			}
-			if len(extra) == 0 {
+			if err == nil && len(extra) == 0 {
 				args = args[:5]
 			}
 		}
 		if bootstrap && len(args) == 7 && args[5] == "--legacy-nat" {
 			natMAC = args[6]
 			args = args[:5]
+		}
+		if err != nil {
+			if network != nil {
+				_ = network.Close()
+			}
+			fmt.Fprintln(stderr, err)
+			return exitFailure
+		}
+		if network != nil {
+			defer network.Close()
 		}
 		if len(args) == 5 && (managed || bootstrap || args[0] == "worker-agent-serve") {
 			root, err := stateRoot()
@@ -224,7 +249,7 @@ func runWithLogging(ctx context.Context, name string, args []string, stdout, std
 				listener, err = control.ListenGuest(root, args[4])
 				if err == nil {
 					defer listener.Close()
-					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed || bootstrap, shareUsers, rosetta, subnet, guestIP, sharedNetwork, forwards, natMAC, managed)
+					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed || bootstrap, shareUsers, rosetta, network, natMAC, managed)
 				}
 			}
 			if err != nil {
@@ -416,6 +441,10 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 				return exitUsage
 			}
 		}
+		if containsAdminFlag(args[2:], "--isolated") && containsAdminFlag(args[2:], "--network") {
+			printError(stderr, "machctl vm create: --isolated and --network are mutually exclusive")
+			return exitUsage
+		}
 	}
 	adminArgs, ok := parseAdminCommand(args)
 	if !ok {
@@ -501,9 +530,16 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		response, err = api.NewSystemServiceClient(conn).Doctor(request, &api.DoctorRequest{})
 	case "system migrate":
 		response, err = api.NewSystemServiceClient(conn).Migrate(request, &api.MigrateRequest{Rollback: adminArgs.rollback})
+	case "network ls":
+		response, err = api.NewMachineServiceClient(conn).ListNetworks(request, &api.ListNetworksRequest{})
+	case "network inspect":
+		response, err = api.NewMachineServiceClient(conn).GetNetwork(request, &api.GetNetworkRequest{Name: adminArgs.name})
 	case "vm ls", "network status":
 		response, err = api.NewMachineServiceClient(conn).ListMachines(request,
-			&api.ListMachinesRequest{IncludeSystem: adminArgs.system, VmnetOnly: adminArgs.command == "network status" && adminArgs.json})
+			&api.ListMachinesRequest{IncludeSystem: adminArgs.system})
+		if err == nil && adminArgs.command == "network status" && adminArgs.name != "" {
+			response.(*api.ListMachinesResponse).Machines = machinesForNetwork(response.(*api.ListMachinesResponse).GetMachines(), adminArgs.name)
+		}
 	case "vm start":
 		response, err = api.NewMachineServiceClient(conn).StartMachine(request, &api.StartMachineRequest{Name: adminArgs.name})
 	case "vm stop":
@@ -523,6 +559,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		response, err = api.NewMachineServiceClient(conn).CreateMachine(request, &api.CreateMachineRequest{
 			Name: adminArgs.name, Distro: adminArgs.distro, Image: adminArgs.image, Cpus: adminArgs.cpus,
 			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated, ShareUsers: adminArgs.shareUsers,
+			Network: adminArgs.network,
 		})
 	case "vm clone":
 		response, err = api.NewMachineServiceClient(conn).CloneMachine(request,
@@ -547,6 +584,10 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 				&api.SetDefaultMachineRequest{Name: adminArgs.name})
 		}
 	}
+	if err != nil && adminArgs.command == "network ls" && slices.Contains([]codes.Code{codes.Unimplemented, codes.Unavailable, codes.DeadlineExceeded}, status.Code(err)) {
+		response = &api.ListNetworksResponse{Helper: &api.HelperStatus{Available: false, Socket: defaultNetworkHelperSocket(), Message: status.Convert(err).Message()}}
+		err = nil
+	}
 	if err == nil && isDockerMutation(adminArgs.command) {
 		handoff, cancelHandoff := context.WithTimeout(ctx, 2*time.Minute+30*time.Second)
 		err = updateDockerContext(handoff, adminArgs.command, root, conn, stderr)
@@ -554,10 +595,17 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	if err != nil {
 		printError(stderr, adminErrorMessage(adminArgs.command, root, err))
+		if adminArgs.command == "network inspect" && status.Code(err) == codes.NotFound {
+			return exitFailure
+		}
 		return exitCodeForError(err)
 	}
 	if !adminArgs.json && !isDNSMutation(adminArgs.command) {
-		if handled, err := renderHuman(request, stdout, stderr, conn, root, adminArgs.command, adminArgs.system, response); handled {
+		renderCommand := adminArgs.command
+		if adminArgs.command == "network status" && adminArgs.name != "" {
+			renderCommand += " " + adminArgs.name
+		}
+		if handled, err := renderHuman(request, stdout, stderr, conn, root, renderCommand, adminArgs.system, response); handled {
 			if errors.Is(err, errChecksFailed) {
 				return exitFailure
 			}
@@ -580,7 +628,23 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		fmt.Fprintf(stdout, "dns: %sd\n", strings.TrimPrefix(adminArgs.command, "dns "))
 		return syncResolver(ctx, adminArgs.command == "dns enable", stderr)
 	}
-	if err := printResponse(stdout, response, adminArgs.json); err != nil {
+	if adminArgs.json {
+		var printErr error
+		switch adminArgs.command {
+		case "network status":
+			printErr = printNetworkStatusJSON(request, stdout, conn, response.(*api.ListMachinesResponse))
+		case "vm ls", "vm inspect", "network ls", "network inspect":
+			printErr = printResponseWithoutLegacyVmnet(stdout, response)
+		default:
+			printErr = printResponse(stdout, response, true)
+		}
+		if printErr != nil {
+			printError(stderr, printErr.Error())
+			return exitFailure
+		}
+		return 0
+	}
+	if err := printResponse(stdout, response, false); err != nil {
 		printError(stderr, err.Error())
 		return exitFailure
 	}
@@ -668,6 +732,16 @@ type adminCommand struct {
 	request         string
 	since           time.Duration
 	shareUsers      bool
+	network         string
+}
+
+func containsAdminFlag(args []string, flag string) bool {
+	for _, arg := range args {
+		if arg == flag {
+			return true
+		}
+	}
+	return false
 }
 
 func parseAdminCommand(args []string) (adminCommand, bool) {
@@ -766,6 +840,9 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.isolated = true
 		case arg == "--share-users" && result.command == "vm create" && !result.shareUsers:
 			result.shareUsers = true
+		case arg == "--network" && result.command == "vm create" && result.network == "" && index+1 < len(args) && args[index+1] != "" && !strings.HasPrefix(args[index+1], "-"):
+			index++
+			result.network = args[index]
 		case arg == "--force" && result.command == "vm rm" && !result.force:
 			result.force = true
 		case len(arg) > 0 && arg[0] != '-' && result.source == "" && (result.command == "vm clone" || result.command == "vm rename"):
@@ -784,7 +861,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.name = arg
 		case len(arg) > 0 && arg[0] != '-' && result.distro == "" && result.command == "vm create":
 			result.distro = arg
-		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm inspect" || result.command == "vm start" || result.command == "vm stop" || result.command == "vm restart" || result.command == "vm rm" || result.command == "vm logs" || result.command == "vm default"):
+		case len(arg) > 0 && arg[0] != '-' && result.name == "" && (result.command == "vm inspect" || result.command == "vm start" || result.command == "vm stop" || result.command == "vm restart" || result.command == "vm rm" || result.command == "vm logs" || result.command == "vm default" || result.command == "network inspect" || result.command == "network status"):
 			result.name = arg
 		case len(arg) > 0 && arg[0] != '-' && result.command == "system bundle" && result.path == "":
 			result.path = arg
@@ -795,10 +872,14 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 	if result.command == "vm create" && result.distro == "" ||
 		(result.command == "vm clone" || result.command == "vm rename") && (result.source == "" || result.name == "") || result.command == "vm rm" && result.name == "" ||
 		result.command == "docker import" && result.sourceDirectory == "" ||
-		(result.command == "vm export" || result.command == "vm import") && (result.name == "" || result.path == "") {
+		(result.command == "vm export" || result.command == "vm import") && (result.name == "" || result.path == "") ||
+		result.command == "network inspect" && result.name == "" {
 		return adminCommand{}, false
 	}
 	if result.command == "vm create" && result.isolated && result.shareUsers {
+		return adminCommand{}, false
+	}
+	if result.command == "vm create" && result.isolated && result.network != "" {
 		return adminCommand{}, false
 	}
 	if (result.command == "config get" || result.command == "config set") && result.configKey == "" ||

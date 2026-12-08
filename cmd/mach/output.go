@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/m0tay/mach/internal/control"
@@ -11,6 +14,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -33,10 +37,14 @@ func renderHuman(ctx context.Context, out, errOut io.Writer, conn *grpc.ClientCo
 			return true, renderContainerStatus(out, message.GetEngine())
 		}
 	case *api.ListMachinesResponse:
-		if command == "network status" {
-			return true, renderNetworkStatus(ctx, out, errOut, conn, root)
+		if strings.HasPrefix(command, "network status") {
+			return true, renderNetworkStatus(ctx, out, errOut, conn, root, strings.TrimSpace(strings.TrimPrefix(command, "network status")))
 		}
 		return true, printMachinesHint(ctx, out, errOut, conn, message.GetMachines(), system)
+	case *api.ListNetworksResponse:
+		return true, renderNetworkList(out, message)
+	case *api.GetNetworkResponse:
+		return true, renderNetworkInspect(out, message)
 	case *api.GetMachineResponse:
 		if command == "vm default" {
 			_, err := fmt.Fprintln(out, message.GetMachine().GetName())
@@ -95,6 +103,66 @@ func adminErrorMessage(command, root string, err error) string {
 		line += "; see: machctl system logs --file controller --request " + invocationRequestID
 	}
 	return line
+}
+
+func printResponseWithoutLegacyVmnet(out io.Writer, response proto.Message) error {
+	data, err := (protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}).Marshal(response)
+	if err != nil {
+		return err
+	}
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	removeLegacyVmnet(value)
+	return json.NewEncoder(out).Encode(value)
+}
+
+func removeLegacyVmnet(value any) {
+	switch value := value.(type) {
+	case map[string]any:
+		delete(value, "vmnet")
+		for _, child := range value {
+			removeLegacyVmnet(child)
+		}
+	case []any:
+		for _, child := range value {
+			removeLegacyVmnet(child)
+		}
+	}
+}
+
+func printNetworkStatusJSON(ctx context.Context, out io.Writer, conn *grpc.ClientConn, machines *api.ListMachinesResponse) error {
+	helperResponse, err := api.NewMachineServiceClient(conn).ListNetworks(ctx, &api.ListNetworksRequest{})
+	helper := helperResponse.GetHelper()
+	if err != nil {
+		helper = &api.HelperStatus{Available: false, Socket: defaultNetworkHelperSocket(), Message: status.Convert(err).Message()}
+	} else if helper == nil {
+		helper = &api.HelperStatus{Available: false, Socket: defaultNetworkHelperSocket()}
+	}
+	data, err := (protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}).Marshal(machines)
+	if err != nil {
+		return err
+	}
+	var value map[string]any
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	removeLegacyVmnet(value)
+	helperData, err := (protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}).Marshal(helper)
+	if err != nil {
+		return err
+	}
+	var helperValue any
+	if err := json.Unmarshal(helperData, &helperValue); err != nil {
+		return err
+	}
+	value["helper"] = helperValue
+	return json.NewEncoder(out).Encode(value)
+}
+
+func defaultNetworkHelperSocket() string {
+	return "/var/run/mach-network/" + strconv.Itoa(os.Getuid()) + "/control.sock"
 }
 
 // NoDefaultMachineHint is the controller's no-default message.

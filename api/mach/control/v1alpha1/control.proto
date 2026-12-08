@@ -19,6 +19,8 @@ service MachineService {
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
   rpc CreateMachine(CreateMachineRequest) returns (CreateMachineResponse);
+  rpc ListNetworks(ListNetworksRequest) returns (ListNetworksResponse);
+  rpc GetNetwork(GetNetworkRequest) returns (GetNetworkResponse);
   rpc CloneMachine(CloneMachineRequest) returns (CloneMachineResponse);
   rpc RenameMachine(RenameMachineRequest) returns (RenameMachineResponse);
   rpc ExportMachine(ExportMachineRequest) returns (ExportMachineResponse);
@@ -98,6 +100,7 @@ message Machine {
   bool system = 12;
   bool default_machine = 13;
   VmnetReservation vmnet = 14;
+  NetworkAttachment network = 15;
 }
 
 message VmnetReservation {
@@ -141,6 +144,55 @@ message CreateMachineRequest {
   bool vmnet_shared = 12;
   repeated string vmnet_forwards = 13;
   bool share_users = 14;
+  string network = 15;
+}
+
+message NetworkAttachment {
+  string name = 1;
+  string identity = 2;
+  string mac_address = 3;
+  string address = 4;
+  string state = 5;
+}
+
+message HelperStatus {
+  bool available = 1;
+  string socket = 2;
+  string version = 3;
+  string generation = 4;
+  string message = 5;
+}
+
+message NetworkDefinition {
+  string name = 1;
+  string identity = 2;
+  string mode = 3;
+  string cidr = 4;
+  string gateway = 5;
+  string dhcp_start = 6;
+  string dhcp_end = 7;
+  string pool_start = 8;
+  string pool_end = 9;
+  string bridge_interface = 10;
+  uint32 mtu = 11;
+  bool healthy = 12;
+  repeated Machine machines = 13;
+}
+
+message ListNetworksRequest {}
+
+message ListNetworksResponse {
+  HelperStatus helper = 1;
+  repeated NetworkDefinition networks = 2;
+}
+
+message GetNetworkRequest {
+  string name = 1;
+}
+
+message GetNetworkResponse {
+  HelperStatus helper = 1;
+  NetworkDefinition network = 2;
 }
 
 message CreateMachineResponse {

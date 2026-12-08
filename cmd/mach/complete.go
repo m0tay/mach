@@ -26,6 +26,10 @@ type completionSource interface {
 	Config(context.Context) ([]completionConfigEntry, error)
 }
 
+type networkCompletionSource interface {
+	Networks(context.Context) ([]string, error)
+}
+
 type controllerCompletionSource struct{ conn *grpc.ClientConn }
 
 func (s controllerCompletionSource) Machines(ctx context.Context) ([]completionMachine, error) {
@@ -56,8 +60,22 @@ func (s controllerCompletionSource) Config(ctx context.Context) ([]completionCon
 	return entries, nil
 }
 
+func (s controllerCompletionSource) Networks(ctx context.Context) ([]string, error) {
+	request, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	response, err := api.NewMachineServiceClient(s.conn).ListNetworks(request, &api.ListNetworksRequest{})
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(response.GetNetworks()))
+	for _, network := range response.GetNetworks() {
+		names = append(names, network.GetName())
+	}
+	return names, nil
+}
+
 var completionFlagDescriptions = map[string]string{
-	"--name": "VM name", "--cpus": "virtual CPUs", "--memory": "memory in MiB", "--disk": "disk size in GiB",
+	"--name": "VM name", "--network": "named network", "--cpus": "virtual CPUs", "--memory": "memory in MiB", "--disk": "disk size in GiB",
 	"--image": "local image file", "--isolated": "no /Users share", "--force": "even if running", "--system": "include system VMs",
 	"--json": "JSON output", "--follow": "keep streaming", "--console": "guest console log", "--previous": "previous boot",
 	"--lines": "line count", "--rollback": "undo the last migration", "--share-users": "share host /Users", "--package": "package file",
@@ -112,11 +130,30 @@ func completeMachctl(ctx context.Context, src completionSource, args []string) [
 		return filterCompletions(partial, candidates)
 	}
 	if len(args) >= 3 && takesValue(metadata, args[len(args)-2]) {
+		if args[len(args)-2] == "--network" {
+			return networkCompletions(ctx, src, partial)
+		}
 		return valueCompletions(metadata, args[len(args)-2], partial)
 	}
 	position := positionalIndex(metadata, args[2:len(args)-1])
 	placeholder := positionalPlaceholder(metadata, position)
 	return positionalCompletions(ctx, src, placeholder, partial)
+}
+
+func networkCompletions(ctx context.Context, src completionSource, partial string) []tui.Completion {
+	networks, ok := src.(networkCompletionSource)
+	if !ok {
+		return nil
+	}
+	names, err := networks.Networks(ctx)
+	if err != nil {
+		return nil
+	}
+	result := make([]tui.Completion, 0, len(names))
+	for _, name := range names {
+		result = append(result, tui.Completion{Value: name})
+	}
+	return filterCompletions(partial, result)
 }
 
 func topLevelCompletions() []tui.Completion {
@@ -247,7 +284,7 @@ func positionalPlaceholder(command adminCommandMetadata, index int) string {
 		if strings.HasPrefix(field, "-") || field == "|" || (i > 2 && fields[i-1] == "|") {
 			continue
 		}
-		if strings.Contains(field, "|") || field == "COMMAND" || field == "DISTRO" || field == "MACHINE" || field == "OLD" || field == "SOURCE" || field == "RAW_DISK" || field == "DIR" || field == "KEY" || field == "VALUE" || field == "NEW_NAME" || field == "GUEST_PATH" {
+		if strings.Contains(field, "|") || field == "COMMAND" || field == "DISTRO" || field == "MACHINE" || field == "NAME" || field == "OLD" || field == "SOURCE" || field == "RAW_DISK" || field == "DIR" || field == "KEY" || field == "VALUE" || field == "NEW_NAME" || field == "GUEST_PATH" {
 			positionals = append(positionals, field)
 		}
 	}
@@ -285,6 +322,8 @@ func positionalCompletions(ctx context.Context, src completionSource, placeholde
 			}
 		}
 		return filterCompletions(partial, result)
+	case "NAME":
+		return networkCompletions(ctx, src, partial)
 	case "KEY":
 		if src == nil {
 			return nil
@@ -369,11 +408,14 @@ func completionNeedsSource(args []string) bool {
 		return false
 	}
 	partial := args[len(args)-1]
-	if strings.HasPrefix(partial, "-") || len(args) >= 3 && takesValue(command, args[len(args)-2]) {
+	if strings.HasPrefix(partial, "-") {
 		return false
 	}
+	if len(args) >= 3 && takesValue(command, args[len(args)-2]) {
+		return args[len(args)-2] == "--network"
+	}
 	switch positionalPlaceholder(command, positionalIndex(command, args[2:len(args)-1])) {
-	case "MACHINE", "OLD", "SOURCE", "KEY":
+	case "MACHINE", "OLD", "SOURCE", "KEY", "NAME":
 		return true
 	}
 	return false

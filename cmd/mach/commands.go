@@ -13,7 +13,7 @@ type adminCommandMetadata struct {
 // surface. Internal fixture commands are dispatched separately and stay out of
 // help and shell completion.
 var publicAdminCommands = []adminCommandMetadata{
-	{group: "vm", verb: "create", usage: "vm create DISTRO [--name NAME] [--image PATH] [--cpus N] [--memory MIB] [--disk GIB] [--isolated | --share-users]", short: "vm create DISTRO [flags]", controller: true, desc: "Create a VM"},
+	{group: "vm", verb: "create", usage: "vm create DISTRO [--name NAME] [--image PATH] [--cpus N] [--memory MIB] [--disk GIB] [--isolated | --network NAME] [--share-users]", short: "vm create DISTRO [flags]", controller: true, desc: "Create a VM"},
 	{group: "vm", verb: "ls", usage: "vm ls [--system]", controller: true, desc: "List VMs"},
 	{group: "vm", verb: "inspect", usage: "vm inspect [MACHINE]", controller: true, desc: "Show one VM"},
 	{group: "vm", verb: "start", usage: "vm start [MACHINE]", controller: true, desc: "Start a VM"},
@@ -39,7 +39,9 @@ var publicAdminCommands = []adminCommandMetadata{
 	{group: "docker", verb: "logs", usage: "docker logs [--lines N]", controller: true, desc: "Docker engine log tail"},
 	{group: "k8s", verb: "status", usage: "k8s status", controller: true, desc: "K3s state and API endpoint"},
 	{group: "k8s", verb: "kubeconfig", usage: "k8s kubeconfig", controller: true, desc: "Write a standalone K3s kubeconfig"},
-	{group: "network", verb: "status", usage: "network status", controller: true, desc: "NAT addresses, DNS, proxy, published ports"},
+	{group: "network", verb: "ls", usage: "network ls", controller: true, desc: "List configured networks"},
+	{group: "network", verb: "inspect", usage: "network inspect NAME", controller: true, desc: "Show one configured network"},
+	{group: "network", verb: "status", usage: "network status [NAME]", controller: true, desc: "Attachments, DNS, proxy, published ports"},
 	{group: "dns", verb: "enable", usage: "dns enable", controller: true, desc: "Enable *.mach.local DNS"},
 	{group: "dns", verb: "disable", usage: "dns disable", controller: true, desc: "Disable *.mach.local DNS"},
 	{group: "dns", verb: "status", usage: "dns status", controller: true, desc: "DNS listener and host resolver state"},

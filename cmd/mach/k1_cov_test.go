@@ -13,6 +13,7 @@ import (
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/logx"
 	"github.com/m0tay/mach/internal/tui"
+	"golang.org/x/sys/unix"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -114,12 +115,48 @@ func TestK1DispatchAndAdminValidation(t *testing.T) {
 		{"worker-validate", filepath.Join(t.TempDir(), "missing"), "1", "1"},
 		{"worker-agent-check", filepath.Join(t.TempDir(), "missing"), "1", "1", "dev"},
 		{"worker-ephemeral-check", filepath.Join(t.TempDir(), "missing"), "1", "1", "dev"},
-		{"worker-network-check", filepath.Join(t.TempDir(), "missing"), "1", "1", "10.0.0.0/24", "10.0.0.2"},
+		{"worker-agent-serve-managed", filepath.Join(t.TempDir(), "missing"), "1", "1", "dev", "--vmnet"},
 	} {
 		var out, errOut bytes.Buffer
 		if code := runWithLogging(t.Context(), "machd", args, &out, &errOut, time.Now(), "", ""); code != exitFailure || errOut.Len() == 0 {
 			t.Errorf("worker %v exit=%d err=%q", args[0], code, errOut.String())
 		}
+	}
+}
+
+func TestWorkerNetworkArgumentParser(t *testing.T) {
+	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_DGRAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(pair[1])
+	opened := 0
+	old := workerNetworkFile
+	t.Cleanup(func() { workerNetworkFile = old })
+	workerNetworkFile = func() *os.File {
+		opened++
+		return os.NewFile(uintptr(pair[0]), "network")
+	}
+	for _, args := range [][]string{
+		{"--vmnet", "10.0.0.0/24", "10.0.0.2"},
+		{"--share"},
+		{"--network", "02:00:00:00:00:01"},
+		{"--network", "02:00:00:00:00:01", "big"},
+	} {
+		if _, err := parseWorkerNetworkArgs(args); err == nil {
+			t.Fatalf("parseWorkerNetworkArgs(%q) succeeded", args)
+		}
+	}
+	if opened != 0 {
+		t.Fatalf("malformed arguments opened the inherited descriptor %d times", opened)
+	}
+	network, err := parseWorkerNetworkArgs([]string{"--network", "02:00:00:00:00:01", "1500"})
+	if err != nil || network == nil {
+		t.Fatalf("network argument = %v, %v", network, err)
+	}
+	defer network.Close()
+	if opened != 1 {
+		t.Fatalf("descriptor opened %d times, want 1", opened)
 	}
 }
 

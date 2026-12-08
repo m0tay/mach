@@ -54,16 +54,22 @@ commands do not represent VM lifecycle operations.
 Migrate supported legacy state, or request the supported rollback path.
 .SH VM COMMANDS
 .TP
-.BI vm " create " distro " [--name " name "] [--image " URL "] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated | --share-users]"
-Create a managed VM. VMs use NAT networking; vmnet needs Apple's restricted
-com.apple.vm.networking entitlement and is rejected before any work starts. New
-VMs do not share host
+.BI vm " create " distro " [--name " name "] [--image " URL "] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated | --network " name "] [--share-users]"
+Create a managed VM. Omitting
+.B --network
+uses the default NAT attachment. Named networks are declared in nix-darwin;
+.B --isolated
+and
+.B --network
+are mutually exclusive. New VMs do not share host
 .B /Users
 by default; use
 .B --share-users
 to seed the host share. The
 .B --isolated
 option keeps network isolation and cannot be combined with
+.B --network
+or
 .B --share-users.
 .TP
 .B vm ls [--system]
@@ -74,7 +80,9 @@ is supplied.
 .TP
 .B vm inspect [machine]
 Print one machine as aligned key: value lines (name, id, state, distro, arch,
-cpus, memory, disk, ip, mac, path, share users, created), defaulting to the configured default.
+cpus, memory, disk, ip, mac, path, share users, created). Named-network
+machines also show network, network address, and network state. Defaults to the
+configured default machine.
 .TP
 .B vm start | stop | restart [machine]
 Change machine state, defaulting to the configured default.
@@ -188,9 +196,22 @@ use separate image stores.
 Write a standalone kubeconfig for the K3s API through Mach's host relay.
 .SH NETWORK AND CONFIGURATION COMMANDS
 .TP
-.B network status
-Print each running VM with its NAT IP and MAC address, the DNS and proxy
-listener addresses, and Docker-published ports forwarded on 127.0.0.1.
+.B network ls
+List declarative networks with NAME, MODE, SUBNET, MACHINES, and HEALTH. If
+the helper is unavailable, print its expected socket and the nix-darwin
+remediation, then exit successfully.
+.TP
+.BI network " inspect " name
+Print one declarative network as key: value lines, including its address pools,
+bridge interface, MTU, health, and attached machines. A missing network exits
+with status 1.
+.TP
+.B network status [name]
+Print each running VM with its network, IP, MAC, and attachment state, followed
+by DNS, proxy, and Docker-published ports forwarded on 127.0.0.1. Supplying a
+name limits the VM table to that named network. Helper failure is reported with
+the expected socket and nix-darwin remediation. JSON uses generic network and
+attachment fields; the retired vmnet schema is not emitted.
 .TP
 .B config list
 List controller configuration. The

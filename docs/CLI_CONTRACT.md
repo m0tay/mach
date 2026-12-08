@@ -1,8 +1,9 @@
 # CLI contract from v1.0
 
 Mach follows Semantic Versioning. Within v1.x, the interfaces below remain
-compatible: existing flags, commands, exit statuses, and JSON field names will
-not be removed or renamed. New commands and JSON fields may be added.
+compatible: existing flags, commands, exit statuses, and JSON field names remain
+stable unless a command explicitly documents a retired compatibility field.
+New commands and JSON fields may be added.
 
 ## `mach` portal
 
@@ -28,7 +29,7 @@ for the command overview.
 | `vm` | `create`, `ls`, `inspect`, `start`, `stop`, `restart`, `rm`, `default`, `logs`, `run`, `clone`, `rename`, `upload`, `download`, `export`, `import` |
 | `docker` | `enable`, `disable`, `start`, `stop`, `restart`, `import`, `status`, `logs` |
 | `k8s` | `status` |
-| `network` | `status` |
+| `network` | `ls`, `inspect`, `status` |
 | `dns` | `enable`, `disable`, `status` |
 | `config` | `list`, `get`, `set` |
 | `system` | `status`, `logs`, `doctor`, `start`, `stop`, `restart`, `install`, `uninstall`, `migrate` |
@@ -49,6 +50,8 @@ for the command overview.
 
 Stdout contains command data. Stderr contains diagnostics, warnings, prompts,
 and errors. `mach` preserves the guest command's exit status (0--255).
+`network inspect` uses status 1 when the requested declarative network is not
+found.
 
 ## `--json`
 
@@ -58,7 +61,10 @@ are JSON strings because they are 64-bit protobuf integers. `vm logs` and
 
 | Command | Top-level JSON fields |
 | --- | --- |
-| `vm ls`, `network status` | `machines` (`array<machine>`) |
+| `vm ls` | `machines` (`array<machine>`) |
+| `network ls` | `helper`, `networks` (`array<network_definition>`) |
+| `network inspect` | `helper`, `network` (`network_definition`) |
+| `network status` | `helper`, `machines` (`array<machine>`) |
 | `vm inspect` | `machine` (`machine`) |
 | `vm default` | `machine` (`machine`) |
 | `vm create`, `vm rm`, `vm clone`, `vm rename`, `vm export`, `vm import` | `operation` (`operation`) |
@@ -74,8 +80,10 @@ are JSON strings because they are 64-bit protobuf integers. `vm logs` and
 
 | Object | Fields |
 | --- | --- |
-| `machine` | `id`, `name`, `distro`, `architecture`, `state`, `ip_address` (`string`); `cpus`, `pid` (`number`); `memory_mib`, `disk_gib` (`string`); `isolated`, `system`, `default_machine` (`boolean`); `vmnet` (`vmnet`) |
-| `vmnet` | `subnet`, `guest_ip`, `mac_address` (`string`); `shared` (`boolean`); `forwards` (`array<string>`) |
+| `machine` | `id`, `name`, `distro`, `architecture`, `state`, `ip_address` (`string`); `cpus`, `pid` (`number`); `memory_mib`, `disk_gib` (`string`); `isolated`, `system`, `default_machine` (`boolean`); `network` (`network_attachment`, when attached) |
+| `network_attachment` | `name`, `identity`, `mac_address`, `address`, `state` (`string`) |
+| `helper` | `available` (`boolean`); `socket`, `version`, `generation`, `message` (`string`) |
+| `network_definition` | `name`, `identity`, `mode`, `cidr`, `gateway`, `dhcp_start`, `dhcp_end`, `pool_start`, `pool_end`, `bridge_interface` (`string`); `mtu` (`number`); `healthy` (`boolean`); `machines` (`array<machine>`) |
 | `engine` | `name`, `kind`, `version`, `state`, `diagnostic` (`string`); `primary`, `compatible` (`boolean`); `clusters` (`array<cluster>`) |
 | `cluster` | `id`, `state` (`string`) |
 | `config_entry` | `key`, `value` (`string`) |

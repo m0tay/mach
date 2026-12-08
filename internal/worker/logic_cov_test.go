@@ -88,18 +88,6 @@ func TestU11ConsoleAndEFIErrorPaths(t *testing.T) {
 }
 
 func TestU11NetworkValidationBranches(t *testing.T) {
-	if _, err := parseNetwork("192.168.1.0/24", "192.168.1.1"); err == nil {
-		t.Fatal("accepted host address")
-	}
-	if _, err := managedNetwork("bad", "bad", "id"); err == nil {
-		t.Fatal("accepted invalid managed network")
-	}
-	if _, err := parsePortForwards(make([]string, 33)); err == nil {
-		t.Fatal("accepted too many forwards")
-	}
-	if _, err := parsePortForwards([]string{"1:2/tcp", "1:3/tcp"}); err == nil {
-		t.Fatal("accepted duplicate forwards")
-	}
 	if _, err := GuestNATMAC(strings.Repeat("x", 129)); err == nil {
 		t.Fatal("accepted long identity")
 	}

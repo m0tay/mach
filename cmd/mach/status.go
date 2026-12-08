@@ -84,7 +84,7 @@ func printMachine(out io.Writer, root string, m *api.Machine) error {
 		ip = "-"
 	}
 	mac, _ := worker.GuestNATMAC(m.GetId())
-	return block(out,
+	fields := []field{
 		field{"name", m.GetName()},
 		field{"id", m.GetId()},
 		field{"state", m.GetState()},
@@ -103,7 +103,15 @@ func printMachine(out io.Writer, root string, m *api.Machine) error {
 		field{"isolated", yesNo(m.GetIsolated())},
 		field{"system", yesNo(m.GetSystem())},
 		field{"logs", "machctl vm logs " + m.GetName()},
-	)
+	}
+	if attachment := m.GetNetwork(); attachment != nil {
+		fields = append(fields,
+			field{"network", attachment.GetName()},
+			field{"network address", attachment.GetAddress()},
+			field{"network state", attachment.GetState()},
+		)
+	}
+	return block(out, fields...)
 }
 
 func pidText(pid uint32) string {
@@ -331,24 +339,108 @@ func listening(address string) string {
 	return "listening"
 }
 
-func renderNetworkStatus(ctx context.Context, out, errOut io.Writer, conn *grpc.ClientConn, root string) error {
+func machinesForNetwork(machines []*api.Machine, name string) []*api.Machine {
+	if name == "" {
+		return machines
+	}
+	filtered := make([]*api.Machine, 0, len(machines))
+	for _, machine := range machines {
+		if attachment := machine.GetNetwork(); attachment != nil && attachment.GetName() == name {
+			filtered = append(filtered, machine)
+		}
+	}
+	return filtered
+}
+
+func renderHelperStatus(out io.Writer, helper *api.HelperStatus) error {
+	if helper == nil || !helper.GetAvailable() {
+		socket := defaultNetworkHelperSocket()
+		if helper != nil && helper.GetSocket() != "" {
+			socket = helper.GetSocket()
+		}
+		if _, err := fmt.Fprintf(out, "helper: unavailable (socket %s)\n", socket); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(out, "next: configure programs.mach.networking in nix-darwin, then run 'sudo darwin-rebuild switch'")
+		return err
+	}
+	return nil
+}
+
+func renderNetworkList(out io.Writer, response *api.ListNetworksResponse) error {
+	if err := renderHelperStatus(out, response.GetHelper()); err != nil {
+		return err
+	}
+	rows := make([][]string, 0, len(response.GetNetworks()))
+	for _, network := range response.GetNetworks() {
+		health := "unhealthy"
+		if network.GetHealthy() {
+			health = "healthy"
+		}
+		rows = append(rows, []string{network.GetName(), network.GetMode(), network.GetCidr(), strconv.Itoa(len(network.GetMachines())), health})
+	}
+	return table(out, []string{"NAME", "MODE", "SUBNET", "MACHINES", "HEALTH"}, rows)
+}
+
+func renderNetworkInspect(out io.Writer, response *api.GetNetworkResponse) error {
+	if err := renderHelperStatus(out, response.GetHelper()); err != nil {
+		return err
+	}
+	network := response.GetNetwork()
+	if network == nil {
+		return nil
+	}
+	if err := block(out,
+		field{"name", network.GetName()},
+		field{"identity", network.GetIdentity()},
+		field{"mode", network.GetMode()},
+		field{"cidr", network.GetCidr()},
+		field{"gateway", network.GetGateway()},
+		field{"dhcp start", network.GetDhcpStart()},
+		field{"dhcp end", network.GetDhcpEnd()},
+		field{"pool start", network.GetPoolStart()},
+		field{"pool end", network.GetPoolEnd()},
+		field{"bridge interface", network.GetBridgeInterface()},
+		field{"mtu", strconv.FormatUint(uint64(network.GetMtu()), 10)},
+		field{"healthy", yesNo(network.GetHealthy())},
+	); err != nil {
+		return err
+	}
+	if len(network.GetMachines()) == 0 {
+		return nil
+	}
+	rows := make([][]string, 0, len(network.GetMachines()))
+	for _, machine := range network.GetMachines() {
+		attachment := machine.GetNetwork()
+		rows = append(rows, []string{machine.GetName(), attachment.GetAddress(), attachment.GetState()})
+	}
+	return table(out, []string{"MACHINE", "ADDRESS", "STATE"}, rows)
+}
+
+func renderNetworkStatus(ctx context.Context, out, errOut io.Writer, conn *grpc.ClientConn, root string, networkNames ...string) error {
 	listed, err := api.NewMachineServiceClient(conn).ListMachines(ctx, &api.ListMachinesRequest{IncludeSystem: true})
 	if err != nil {
 		return err
 	}
 	var rows [][]string
 	stopped := 0
-	for _, m := range listed.GetMachines() {
+	for _, m := range machinesForNetwork(listed.GetMachines(), firstString(networkNames)) {
 		if m.GetState() != "running" {
 			stopped++
 			continue
 		}
-		mac, _ := worker.GuestNATMAC(m.GetId())
-		rows = append(rows, []string{m.GetName(), "nat", m.GetIpAddress(), mac})
+		network, address, mac, attachmentState := "nat", m.GetIpAddress(), "", ""
+		if attachment := m.GetNetwork(); attachment != nil {
+			network, address, mac, attachmentState = attachment.GetName(), attachment.GetAddress(), attachment.GetMacAddress(), attachment.GetState()
+		}
+		if mac == "" {
+			mac, _ = worker.GuestNATMAC(m.GetId())
+		}
+		rows = append(rows, []string{m.GetName(), network, address, mac, attachmentState})
 	}
 	if len(rows) == 0 {
 		fmt.Fprintln(out, "vms: none running (VMs use NAT networking)")
-	} else if err := table(out, []string{"NAME", "NETWORK", "IP", "MAC"}, rows); err != nil {
+	} else if err := table(out, []string{"NAME", "NETWORK", "IP", "MAC", "ATTACHMENT"}, rows); err != nil {
 		return err
 	}
 	if stopped > 0 {
@@ -387,6 +479,15 @@ func renderNetworkStatus(ctx context.Context, out, errOut io.Writer, conn *grpc.
 	if len(ports) == 0 {
 		portsText = "none"
 	}
+	var helper *api.HelperStatus
+	if networks, helperErr := api.NewMachineServiceClient(conn).ListNetworks(ctx, &api.ListNetworksRequest{}); helperErr == nil {
+		helper = networks.GetHelper()
+	} else {
+		helper = &api.HelperStatus{Available: false, Socket: defaultNetworkHelperSocket(), Message: helperErr.Error()}
+	}
+	if err := renderHelperStatus(out, helper); err != nil {
+		return err
+	}
 	if _, err := fmt.Fprintln(out); err != nil {
 		return err
 	}
@@ -401,4 +502,11 @@ func renderNetworkStatus(ctx context.Context, out, errOut io.Writer, conn *grpc.
 		return nil
 	}
 	return table(out, []string{"PORTS", "TARGET", "CONTAINER"}, ports)
+}
+
+func firstString(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
 }

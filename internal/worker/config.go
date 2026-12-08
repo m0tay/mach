@@ -29,7 +29,7 @@ func IsAgentStartupTimeout(err error) bool {
 type bootOptions struct {
 	expectedAgent         string
 	listener              net.Listener
-	network               *networkOptions
+	network               *FileHandleNetwork
 	natMAC                string
 	writable              bool
 	persistentEFI         bool
@@ -71,14 +71,17 @@ func CheckGuestAgent(ctx context.Context, disk, cpuArg, memoryArg, machineID str
 }
 
 // ServeGuestAgent boots a fixture and relays its agent to a local listener.
-func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, machineID string, writable, shareUsers, rosetta bool, subnet, guestIP string, sharedNetwork bool, forwards []string, natMAC string, recordCloneCapability bool) error {
+func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, machineID string, writable, shareUsers, rosetta bool, network *FileHandleNetwork, natMAC string, recordCloneCapability bool) error {
+	if network != nil {
+		defer network.Close()
+	}
 	if machineID == "" {
 		return fmt.Errorf("expected guest machine ID must not be empty")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
 		options := bootOptions{expectedAgent: machineID, listener: listener, writable: writable, shareUsers: shareUsers, rosetta: rosetta, persistentEFI: writable, natMAC: natMAC, recordCloneCapability: recordCloneCapability}
-		if natMAC != "" && (subnet != "" || guestIP != "") {
-			return errors.New("NAT and vmnet attachments are mutually exclusive")
+		if natMAC != "" && network != nil {
+			return errors.New("NAT and file-handle network attachments are mutually exclusive")
 		}
 		if recordCloneCapability {
 			// Only Go-managed machines own their directory; legacy and
@@ -88,18 +91,7 @@ func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, m
 		if writable {
 			options.agentStartupTimeout = managedAgentStartupTimeout
 		}
-		if subnet != "" || guestIP != "" {
-			network, err := managedNetwork(subnet, guestIP, machineID)
-			if err != nil {
-				return err
-			}
-			network.shared = sharedNetwork
-			network.forwards, err = parsePortForwards(forwards)
-			if err != nil {
-				return err
-			}
-			options.network = &network
-		}
+		options.network = network
 		return bootSmoke(ctx, path, cpus, memory, options)
 	})
 }

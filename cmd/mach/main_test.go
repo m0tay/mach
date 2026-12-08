@@ -114,7 +114,7 @@ func TestReadOnlyController(t *testing.T) {
 		{"vm bogus", exitUsage, `machctl vm: unknown command "bogus"; run 'machctl help vm'`, ""},
 		{"system status", 0, "vms:", ""},
 
-		{"network status --json", 0, `{"machines":[]}`, ""},
+		{"network status --json", 0, `"helper":{"available":false`, "vmnet"},
 		{"config get default_memory_mib", 0, "3072", ""},
 		{"config list --json", 0, `"key":"default_disk_gib"`, ""},
 		{"config get missing", exitNotFound, "not found", ""},
@@ -240,6 +240,10 @@ func TestParseMachineMutationCommands(t *testing.T) {
 	}
 	if _, ok := parseAdminCommand(strings.Fields("vm create debian --isolated --share-users")); ok {
 		t.Fatal("isolated and share-users were accepted together")
+	}
+	network, ok := parseAdminCommand(strings.Fields("vm create debian --network devnet --share-users"))
+	if !ok || network.network != "devnet" || !network.shareUsers {
+		t.Fatalf("network create parse: %+v, %v", network, ok)
 	}
 	removed, ok := parseAdminCommand(strings.Fields("vm rm dev --force"))
 	if !ok || removed.name != "dev" || !removed.force {

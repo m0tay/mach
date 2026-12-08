@@ -27,7 +27,8 @@ func contractMachine() *api.Machine {
 		Id: "machine-id", Name: "machine", Distro: "debian", Architecture: "arm64", Cpus: 2,
 		MemoryMib: 3072, DiskGib: 20, State: "running", IpAddress: "192.0.2.1", Pid: 42,
 		Isolated: true, System: true, DefaultMachine: true,
-		Vmnet: &api.VmnetReservation{Subnet: "192.0.2.0/24", GuestIp: "192.0.2.1", MacAddress: "02:00:00:00:00:01", Shared: true, Forwards: []string{"80"}},
+		Vmnet:   &api.VmnetReservation{Subnet: "192.0.2.0/24", GuestIp: "192.0.2.1", MacAddress: "02:00:00:00:00:01", Shared: true, Forwards: []string{"80"}},
+		Network: &api.NetworkAttachment{Name: "devnet", Identity: "dev-v1", MacAddress: "02:00:00:00:00:02", Address: "192.0.2.1/24", State: "attached"},
 	}
 }
 
@@ -79,18 +80,18 @@ func startContractController(t *testing.T) {
 
 func TestJSONContractFields(t *testing.T) {
 	startContractController(t)
-	machineFields := []string{"architecture", "cpus", "default_machine", "disk_gib", "distro", "id", "ip_address", "isolated", "memory_mib", "name", "pid", "state", "system", "vmnet"}
+	machineFields := []string{"architecture", "cpus", "default_machine", "disk_gib", "distro", "id", "ip_address", "isolated", "memory_mib", "name", "network", "pid", "state", "system"}
 	engineFields := []string{"clusters", "compatible", "diagnostic", "kind", "name", "primary", "state", "version"}
 	for _, test := range []struct {
 		args   string
 		fields map[string][]string
 	}{
-		{"vm ls --json", map[string][]string{"": {"machines"}, "machines[]": machineFields, "machines[].vmnet": {"forwards", "guest_ip", "mac_address", "shared", "subnet"}}},
-		{"vm inspect --json", map[string][]string{"": {"machine"}, "machine": machineFields, "machine.vmnet": {"forwards", "guest_ip", "mac_address", "shared", "subnet"}}},
+		{"vm ls --json", map[string][]string{"": {"machines"}, "machines[]": machineFields, "machines[].network": {"address", "identity", "mac_address", "name", "state"}}},
+		{"vm inspect --json", map[string][]string{"": {"machine"}, "machine": machineFields, "machine.network": {"address", "identity", "mac_address", "name", "state"}}},
 		{"system status --json", map[string][]string{"": {"managed_vm_creation", "socket_path", "started_at", "state", "version"}}},
 		{"docker status --json", map[string][]string{"": {"engine"}, "engine": engineFields, "engine.clusters[]": {"id", "state"}}},
 		{"k8s status --json", map[string][]string{"": {"engine"}, "engine": engineFields, "engine.clusters[]": {"id", "state"}}},
-		{"network status --json", map[string][]string{"": {"machines"}, "machines[]": machineFields, "machines[].vmnet": {"forwards", "guest_ip", "mac_address", "shared", "subnet"}}},
+		{"network status --json", map[string][]string{"": {"helper", "machines"}, "helper": {"available", "generation", "message", "socket", "version"}, "machines[]": machineFields, "machines[].network": {"address", "identity", "mac_address", "name", "state"}}},
 	} {
 		t.Run(test.args, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
