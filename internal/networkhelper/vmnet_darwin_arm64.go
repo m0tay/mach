@@ -115,7 +115,9 @@ func Start(n Network) (Iface, error) {
 		setString(desc, "vmnet_end_address", n.DHCPEnd.String())
 		setString(desc, "vmnet_subnet_mask", netmask(n.CIDR))
 	}
-	if n.MTU != 0 {
+	// vmnet.h: in bridged mode the physical interface sets the MTU, and an
+	// MTU in the interface description makes vmnet_start_interface fail.
+	if n.MTU != 0 && n.Mode != "bridged" {
 		setUint(desc, "vmnet_mtu", uint64(n.MTU))
 	}
 
@@ -130,7 +132,7 @@ func Start(n Network) (Iface, error) {
 	defer completion.Release()
 	ref := startIface(desc, queue, completion)
 	if ref == 0 {
-		return nil, errors.New("start vmnet interface: no interface returned (is mach-networkd running as root?)")
+		return nil, fmt.Errorf("start vmnet interface %s: vmnet rejected the interface description (mach-networkd must run as root; a bridged interface must be listed by vmnet)", n.Name)
 	}
 	if status := <-started; status != vmnetSuccess {
 		return nil, fmt.Errorf("start vmnet interface %s: status %d", n.Name, status)
