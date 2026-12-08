@@ -29,7 +29,8 @@ let
   machNetworkd = "${cfg.package}/libexec/mach/mach-networkd";
   defaultStateDir = "/Users/${cfg.user}/.mach";
   configuredUser = lib.attrByPath [ "users" "users" cfg.user ] null config;
-  configuredUID = if configuredUser == null then null else configuredUser.uid;
+  userUID = if configuredUser == null then null else configuredUser.uid or null;
+  configuredUID = if cfg.networking.uid != null then cfg.networking.uid else userUID;
   networkSocket =
     if configuredUID == null
     then "/var/run/mach-network/unknown/control.sock"
@@ -228,6 +229,17 @@ in
     networking = {
       enable = lib.mkEnableOption "the Mach vmnet helper and named networks";
 
+      uid = mkOption {
+        type = types.nullOr types.int;
+        default = null;
+        example = 501;
+        description = ''
+          Numeric UID of programs.mach.user, the only user the root helper
+          accepts. Defaults to users.users.<user>.uid; set it here when
+          nix-darwin does not manage that user (check with `id -u`).
+        '';
+      };
+
       networks = mkOption {
         type = types.attrsOf (types.submodule ({ name, ... }: {
           options = {
@@ -330,7 +342,7 @@ in
         assertions = [
           {
             assertion = configuredUID != null;
-            message = "programs.mach.networking.enable requires users.users.${cfg.user}.uid to be set.";
+            message = "programs.mach.networking.enable needs the UID of ${cfg.user}: set programs.mach.networking.uid (see `id -u`) or users.users.${cfg.user}.uid.";
           }
           {
             assertion = lib.all (network: let

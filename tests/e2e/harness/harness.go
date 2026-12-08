@@ -52,6 +52,7 @@ type Env struct {
 	lock          *os.File
 	dns           string
 	proxy         string
+	networkSocket string
 	stdin         io.Reader
 	tty           bool
 	names         []string
@@ -61,7 +62,8 @@ type Env struct {
 }
 
 type options struct {
-	keep bool
+	keep          bool
+	networkSocket string
 }
 
 // Option changes Start's test-run behavior.
@@ -69,6 +71,13 @@ type Option func(*options)
 
 // KeepState keeps the private state root after a successful test.
 func KeepState() Option { return func(o *options) { o.keep = true } }
+
+// NetworkHelperSocket points the private controller at a test-owned
+// mach-networkd socket. Without it the controller gets a private path with no
+// helper behind it, so a run can never reach the host's real helper.
+func NetworkHelperSocket(path string) Option {
+	return func(o *options) { o.networkSocket = path }
+}
 
 // Capability is an optional host capability required by an e2e case.
 type Capability string
@@ -114,7 +123,10 @@ func Start(t *testing.T, opts ...Option) *Env {
 		t.Fatalf("e2e preflight: %v", err)
 	}
 
-	e := &Env{t: t, root: root, run: run, lock: lock}
+	e := &Env{t: t, root: root, run: run, lock: lock, networkSocket: settings.networkSocket}
+	if e.networkSocket == "" {
+		e.networkSocket = filepath.Join(root, "no-network-helper.sock")
+	}
 	e.bin = filepath.Join(root, "bin")
 	if err := os.MkdirAll(filepath.Join(root, "cover"), 0o700); err != nil {
 		e1StartFailure(t, e, fmt.Errorf("create e2e root: %w", err))
@@ -218,6 +230,9 @@ func (e *Env) VM(distro string, opts ...VMOption) string {
 	if settings.isolated {
 		args = append(args, "--isolated")
 	}
+	if settings.network != "" {
+		args = append(args, "--network", settings.network)
+	}
 	if result := e.Machctl(args...); result.Code != 0 {
 		e.vmSlots--
 		<-e1VMGate
@@ -243,6 +258,7 @@ type vmOptions struct {
 	image        string
 	isolated     bool
 	shareUsers   bool
+	network      string
 }
 
 // VMOption changes the default VM fixture.
@@ -262,6 +278,11 @@ func Image(path string) VMOption { return func(o *vmOptions) { o.image = path } 
 
 // SharedUsers enables the host /Users share for a VM.
 func SharedUsers() VMOption { return func(o *vmOptions) { o.isolated, o.shareUsers = false, true } }
+
+// NamedNetwork attaches the VM to a helper network instead of NAT.
+func NamedNetwork(name string) VMOption {
+	return func(o *vmOptions) { o.isolated, o.network = false, name }
+}
 
 // TUI starts bare machctl inside a private tmux server.
 func (e *Env) TUI(width, height int) *TUI {
@@ -450,6 +471,7 @@ func e1Env(e *Env) []string {
 	values = e1SetEnv(values, "KUBECONFIG", filepath.Join(e.root, "home", ".kube", "config"))
 	values = e1SetEnv(values, "MACH_DNS_ADDRESS", e.dns)
 	values = e1SetEnv(values, "MACH_PROXY_ADDRESS", e.proxy)
+	values = e1SetEnv(values, "MACH_NETWORK_SOCKET", e.networkSocket)
 	values = e1SetEnv(values, "GOCOVERDIR", filepath.Join(e.root, "cover"))
 	// hostbin holds only symlinks to docker and kubectl: the directories
 	// they live in may also hold the user's installed mach.

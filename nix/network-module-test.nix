@@ -115,6 +115,11 @@ let
     ((builtins.elemAt goodConfig.networks 0).dhcp.start == "192.168.106.2")
     ((builtins.elemAt goodConfig.networks 1).interface == "en0")
     (disabled.config.launchd.daemons == { })
+    ((builtins.fromJSON (builtins.readFile (builtins.elemAt (evaluate (lib.recursiveUpdate base {
+      users.users.alice.uid = null;
+      programs.mach.networking.uid = 777;
+    })).config.launchd.daemons.mach-networkd.serviceConfig.ProgramArguments 2))).uid == 777)
+    (rejected { users.users.alice.uid = null; })
     (rejected { programs.mach.networking.networks.bad = { mode = "bridged"; }; })
     (rejected { programs.mach.networking.networks.bad = {
       mode = "shared";

@@ -49,6 +49,7 @@ mach.darwinModules.default
   # change: darwin-rebuild switch restarts mach-networkd and disconnects them.
   # programs.mach.networking = {
   #   enable = true;
+  #   uid = 501;   # `id -u` of programs.mach.user, unless users.users.<user>.uid is set
   #   networks.dev = {
   #     mode = "shared";
   #     cidr = "192.168.106.0/24";
@@ -70,6 +71,9 @@ host interface and use LAN DHCP. The helper is deliberately separate from the
 controller and no sudoers rule or user LaunchAgent is installed. Stop VMs using
 named networks before `darwin-rebuild switch`, because updating the helper
 disconnects their NICs; restart those VMs afterward if they become degraded.
+Then create VMs on a network with `machctl vm create debian --network dev`;
+`machctl network ls` shows the helper's networks and health. VMs without
+`--network` keep using NAT.
 
 Mach keeps its state under `~/.mach`. Disks and Docker/K3s state from a Rust-era (v0.15 and older) installation are user data and are never changed in place; import them explicitly (see `machctl docker import` and `machctl system migrate`).
 
