@@ -596,6 +596,7 @@ func (s *server) DeleteMachine(ctx context.Context, req *api.DeleteMachineReques
 	if err := os.RemoveAll(directory); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	s.removeRestoreVM(target.ID)
 	lifecycleStep(ctx, "delete", "machine directory removal", time.Now(), "directory", directory)
 	if state.Config.DefaultMachine == target.Config.Name {
 		if err := patchConfigDefault(s.root, ""); err != nil {

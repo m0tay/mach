@@ -53,6 +53,9 @@ type server struct {
 	dns            *managedDNS
 	dnsAddress     string
 	workers        workerRegistry
+	restoreMu      sync.Mutex
+	restoreLoaded  bool
+	restoreIDs     map[string]struct{}
 	bootGateMu     sync.Mutex
 	bootGate       *bootGate
 	ephemeral      chan struct{}
@@ -163,6 +166,7 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	api.RegisterEngineServiceServer(rpc, s)
 	healthapi.RegisterHealthServer(rpc, health.NewServer())
 	reflection.Register(rpc)
+	go s.restoreOnStartup(ctx)
 	stop := context.AfterFunc(ctx, rpc.Stop)
 	defer stop()
 	if err := rpc.Serve(listener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {

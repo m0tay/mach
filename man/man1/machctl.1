@@ -198,6 +198,11 @@ List controller configuration. The
 key defaults to 3 and accepts an integer from 1 through 16; it controls the
 maximum number of VM boots allowed concurrently.
 .TP
+.B restore_vms
+defaults to true and restores VMs that were running when the controller last
+shut down. Setting it to false skips startup restoration while continuing to
+track the set of VMs that should be running.
+.TP
 .BI config " get " key
 Print a configuration value.
 .TP

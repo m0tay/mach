@@ -27,6 +27,7 @@ type K3sConfig struct {
 type Config struct {
 	Rosetta          bool         `json:"rosetta" yaml:"rosetta"`
 	DNSEnabled       bool         `json:"dns.enabled" yaml:"dns.enabled"`
+	RestoreVMs       bool         `json:"restore_vms" yaml:"restore_vms"`
 	BootConcurrency  uint32       `json:"boot_concurrency" yaml:"boot_concurrency"`
 	DefaultCPUs      uint32       `json:"default_cpus" yaml:"default_cpus"`
 	DefaultMemoryMiB uint64       `json:"default_memory_mib" yaml:"default_memory_mib"`
@@ -88,7 +89,7 @@ var ErrConfigPathOutsideRoot = errors.New("configured path is outside state root
 // invalid descriptor is reported so callers cannot mistake an incomplete
 // inventory for an empty one.
 func Load(root string) (State, error) {
-	state := State{Config: Config{Rosetta: true, BootConcurrency: 3, DataDir: root, MachinesDir: filepath.Join(root, "machines")}}
+	state := State{Config: Config{Rosetta: true, RestoreVMs: true, BootConcurrency: 3, DataDir: root, MachinesDir: filepath.Join(root, "machines")}}
 	if err := readMetadata(root, "config", &state.Config); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return State{}, err
 	}

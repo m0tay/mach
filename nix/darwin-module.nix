@@ -39,6 +39,7 @@ let
   settingKeys = {
     bootConcurrency = "boot_concurrency";
     rosetta = "rosetta";
+    restoreVms = "restore_vms";
     defaultCpus = "default_cpus";
     defaultMemoryMiB = "default_memory_mib";
     defaultDiskGiB = "default_disk_gib";
@@ -127,6 +128,9 @@ in
       rosetta = nullOr types.bool ''
         Give new VM boots the Rosetta share for x86_64 Linux binaries (`rosetta`; default true).
       '' false;
+      restoreVms = nullOr types.bool ''
+        Restore VMs that were running when the controller stopped (`restore_vms`; default true).
+      '' true;
       defaultCpus = nullOr types.ints.positive ''
         vCPUs for `machctl vm create` without --cpus (`default_cpus`; default 2).
       '' 4;

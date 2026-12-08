@@ -330,28 +330,11 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 		started := time.Now()
 		err := cmd.Wait()
 		_ = closeWatchdog()
-		registry.mu.Lock()
 		if cmd.ProcessState != nil {
 			worker.exitCode = cmd.ProcessState.ExitCode()
 			worker.agentStartupTimedOut = worker.exitCode == agentStartupTimeoutExitCode
 		}
-		delete(registry.byID, id)
-		if worker.guestConn != nil {
-			_ = worker.guestConn.Close()
-			worker.guestConn = nil
-		}
-		close(worker.done)
-		kind, message := "worker.exited", ""
-		if err != nil {
-			message = fmt.Sprintf("%v. See %s", err, worker.logPath)
-		}
-		if worker.stopping {
-			kind = "worker.stopped"
-		}
-		s.events.publish(kind, machine.GetName(), message, timestamppb.Now())
-		logx.From(ctx).Info("worker exited", "machine", machine.GetName(), "exit_code", worker.exitCode, "duration_ms", logx.Ms(time.Since(started)), "unexpected", !worker.stopping && err != nil)
-		registry.mu.Unlock()
-		worker.releaseBootSlot()
+		s.finishWorker(ctx, worker, machine, err, started)
 	}()
 	go s.monitorWorker(worker, machine)
 	if workerCommand == "worker-agent-bootstrap" && needsLegacyBootstrap {
@@ -387,6 +370,35 @@ func (s *server) clearStopRequest(id string) {
 		delete(r.stopRequested, id)
 	}
 	r.mu.Unlock()
+}
+
+func (s *server) finishWorker(ctx context.Context, worker *managedWorker, machine *api.Machine, err error, started time.Time) {
+	registry := &s.workers
+	registry.mu.Lock()
+	current := registry.byID[machine.GetId()] == worker
+	if current {
+		delete(registry.byID, machine.GetId())
+	}
+	if worker.guestConn != nil {
+		_ = worker.guestConn.Close()
+		worker.guestConn = nil
+	}
+	close(worker.done)
+	kind, message := "worker.exited", ""
+	if err != nil {
+		message = fmt.Sprintf("%v. See %s", err, worker.logPath)
+	}
+	if worker.stopping {
+		kind = "worker.stopped"
+	}
+	s.events.publish(kind, machine.GetName(), message, timestamppb.Now())
+	closing := registry.closing
+	logx.From(ctx).Info("worker exited", "machine", machine.GetName(), "exit_code", worker.exitCode, "duration_ms", logx.Ms(time.Since(started)), "unexpected", !worker.stopping && err != nil)
+	registry.mu.Unlock()
+	if current && !closing {
+		s.removeRestoreVM(machine.GetId())
+	}
+	worker.releaseBootSlot()
 }
 
 func (s *server) bootstrapLegacyWorker(worker *managedWorker, machine *api.Machine, mac net.HardwareAddr, baseline legacy.LeaseBaseline, agent []byte, identity guestIdentity) {
@@ -598,6 +610,7 @@ func (s *server) workerReady(id, name string, worker *managedWorker, ipAddress s
 	}
 	r.mu.Unlock()
 	if ready {
+		s.addRestoreVM(id)
 		worker.releaseBootSlot()
 	}
 	return nil

@@ -79,11 +79,11 @@ func TestU7ConfigSettingMatrix(t *testing.T) {
 		key, value string
 		code       codes.Code
 	}{
-		{"rosetta", "true", codes.OK}, {"rosetta", "false", codes.OK},
+		{"rosetta", "true", codes.OK}, {"rosetta", "false", codes.OK}, {"restore_vms", "true", codes.OK},
 		{"dns.enabled", "true", codes.OK}, {"default_cpus", "1", codes.OK},
 		{"default_memory_mib", "1", codes.OK}, {"default_disk_gib", "1", codes.OK},
 		{"boot_concurrency", "1", codes.OK},
-		{"unknown", "1", codes.NotFound}, {"rosetta", "yes", codes.InvalidArgument},
+		{"unknown", "1", codes.NotFound}, {"rosetta", "yes", codes.InvalidArgument}, {"restore_vms", "yes", codes.InvalidArgument},
 		{"dns.enabled", "1", codes.InvalidArgument}, {"default_cpus", "0", codes.InvalidArgument},
 		{"default_memory_mib", "18446744073709551615", codes.InvalidArgument},
 		{"default_disk_gib", "9223372036854775808", codes.InvalidArgument},
@@ -102,7 +102,7 @@ func TestU7ConfigSettingMatrix(t *testing.T) {
 func TestU7ConfigGetListAndMissingKey(t *testing.T) {
 	s, _ := u7NewServerState(t)
 	all, err := s.GetConfig(t.Context(), &api.GetConfigRequest{})
-	if err != nil || len(all.GetEntries()) != 6 {
+	if err != nil || len(all.GetEntries()) != 7 {
 		t.Fatalf("config list = %v, %v", all, err)
 	}
 	for _, entry := range all.GetEntries() {

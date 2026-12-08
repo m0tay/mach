@@ -25,6 +25,7 @@ func (s *server) GetConfig(_ context.Context, req *api.GetConfigRequest) (*api.G
 		{Key: "default_disk_gib", Value: strconv.FormatUint(disk, 10)},
 		{Key: "rosetta", Value: strconv.FormatBool(state.Config.Rosetta)},
 		{Key: "dns.enabled", Value: strconv.FormatBool(state.Config.DNSEnabled)},
+		{Key: "restore_vms", Value: strconv.FormatBool(state.Config.RestoreVMs)},
 	}
 	if key := req.GetKey(); key != "" {
 		for _, entry := range entries {
@@ -73,7 +74,7 @@ func (s *server) SetConfig(ctx context.Context, req *api.SetConfigRequest) (*api
 func parseConfigSetting(key, input string) (any, error) {
 	var maximum uint64
 	switch key {
-	case "rosetta", "dns.enabled":
+	case "rosetta", "dns.enabled", "restore_vms":
 		if input != "true" && input != "false" {
 			return nil, status.Errorf(codes.InvalidArgument, "%s must be true or false", key)
 		}

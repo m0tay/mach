@@ -40,7 +40,7 @@ mach.darwinModules.default
   # programs.mach.dns.listenAddress = "127.0.0.1:5354";    # MACH_DNS_ADDRESS
   # programs.mach.proxy.listenAddress = "127.0.0.1:28080"; # MACH_PROXY_ADDRESS
   # programs.mach.settings = {        # each null by default: left to `machctl config`
-  #   bootConcurrency = 3; rosetta = true;
+  #   bootConcurrency = 3; rosetta = true; restoreVms = true;
   #   defaultCpus = 2; defaultMemoryMiB = 2048; defaultDiskGiB = 20;
   # };
   # programs.mach.environment = { };  # extra controller env, overrides the above
