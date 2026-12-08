@@ -185,6 +185,16 @@ install:
     if [[ -n $existing && $existing != "$prefix/bin/mach" ]]; then
         echo "Note: 'mach' on PATH resolves to $existing; an earlier PATH entry (such as a Homebrew install) wins."
     fi
+    # nix-darwin is the canonical install; a second copy talks to the same
+    # launchd controller and can skew versions against it.
+    for candidate in $(type -ap mach 2>/dev/null); do
+        resolved=$(readlink -f "$candidate" 2>/dev/null || echo "$candidate")
+        if [[ $resolved == /nix/store/* ]]; then
+            echo "Warning: a nix-darwin mach is installed ($candidate). The canonical install is nix-darwin;"
+            echo "  this development copy in $prefix shares its controller. Remove it with: rm -r $libexec $prefix/bin/mach $prefix/bin/machctl"
+            break
+        fi
+    done
 
 # Release: build the archive and render Formula/Casks definitions; for the release workflow only.
 release:
