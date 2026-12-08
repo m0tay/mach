@@ -87,6 +87,7 @@ Never treat `go build`, `go vet`, or source inspection as proof of live VM behav
 
 - Root `VERSION` is the canonical stable SemVer value. Use `just version-set X.Y.Z`, then complete `$release-mach`; never update only manpages or Homebrew definitions.
 - Product changes increment the minor version unless the user explicitly chooses another SemVer transition. Workflow/docs-only changes keep the current product version.
+- Batch product changes: land them on `main` unreleased and cut one minor release per coherent set (for example a finished feature), not one per commit.
 - Preserve unrelated working-tree changes. Review exact targets before staging.
 - Use conventional commits. Do not force-push, rewrite unrelated history, or publish a release without the required remote/auth checks.
 - Keep the repository free of task-owned scratch files and abandoned VM fixtures.
