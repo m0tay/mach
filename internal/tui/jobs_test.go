@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -24,13 +23,7 @@ func runJobUntilDone(t *testing.T, m Model, cmd tea.Cmd) Model {
 	if cmd == nil {
 		t.Fatal("start returned nil command")
 	}
-	deadline := time.After(3 * time.Second)
-	for {
-		select {
-		case <-deadline:
-			t.Fatal("job did not finish")
-		default:
-		}
+	for range 10000 {
 		if cmd == nil {
 			return m
 		}
@@ -39,6 +32,8 @@ func runJobUntilDone(t *testing.T, m Model, cmd tea.Cmd) Model {
 			return m
 		}
 	}
+	t.Fatal("job did not finish")
+	return m
 }
 
 func runTestCmd(m Model, cmd tea.Cmd) (Model, tea.Cmd) {
@@ -88,7 +83,7 @@ func TestCommandJobOutputAndExit(t *testing.T) {
 }
 
 func TestCommandJobPaneControlsAndBuffer(t *testing.T) {
-	m, cmd := startTestJob(t, "while :; do echo x; sleep 0.05; done")
+	m, cmd := startTestJob(t, "while :; do printf x; done")
 	m, cmd = runTestCmd(m, cmd)
 	if m.mode != modeLogs {
 		t.Fatal("first output did not open pane")
@@ -139,7 +134,7 @@ func TestCommandJobFollowAndSmallView(t *testing.T) {
 }
 
 func TestCommandJobLeavesDashboardUsable(t *testing.T) {
-	m, cmd := startTestJob(t, "while :; do echo x; sleep 0.05; done")
+	m, cmd := startTestJob(t, "while :; do printf x; done")
 	m, _ = runTestCmd(m, cmd)
 	if _, cmd = update(m, key("j")); cmd != nil {
 		t.Fatal("navigation unexpectedly started a command")
