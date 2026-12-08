@@ -3254,6 +3254,102 @@ func (x *ImportDockerResponse) GetOperation() *Operation {
 	return nil
 }
 
+type EngineLogsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Lines         uint32                 `protobuf:"varint,2,opt,name=lines,proto3" json:"lines,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EngineLogsRequest) Reset() {
+	*x = EngineLogsRequest{}
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EngineLogsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EngineLogsRequest) ProtoMessage() {}
+
+func (x *EngineLogsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EngineLogsRequest.ProtoReflect.Descriptor instead.
+func (*EngineLogsRequest) Descriptor() ([]byte, []int) {
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *EngineLogsRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *EngineLogsRequest) GetLines() uint32 {
+	if x != nil {
+		return x.Lines
+	}
+	return 0
+}
+
+type EngineLogsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EngineLogsResponse) Reset() {
+	*x = EngineLogsResponse{}
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EngineLogsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EngineLogsResponse) ProtoMessage() {}
+
+func (x *EngineLogsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EngineLogsResponse.ProtoReflect.Descriptor instead.
+func (*EngineLogsResponse) Descriptor() ([]byte, []int) {
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *EngineLogsResponse) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
 type DockerLogsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Lines         uint32                 `protobuf:"varint,1,opt,name=lines,proto3" json:"lines,omitempty"`
@@ -3263,7 +3359,7 @@ type DockerLogsRequest struct {
 
 func (x *DockerLogsRequest) Reset() {
 	*x = DockerLogsRequest{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[53]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3275,7 +3371,7 @@ func (x *DockerLogsRequest) String() string {
 func (*DockerLogsRequest) ProtoMessage() {}
 
 func (x *DockerLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[53]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3288,7 +3384,7 @@ func (x *DockerLogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DockerLogsRequest.ProtoReflect.Descriptor instead.
 func (*DockerLogsRequest) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{53}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *DockerLogsRequest) GetLines() uint32 {
@@ -3307,7 +3403,7 @@ type DockerLogsResponse struct {
 
 func (x *DockerLogsResponse) Reset() {
 	*x = DockerLogsResponse{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[54]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3319,7 +3415,7 @@ func (x *DockerLogsResponse) String() string {
 func (*DockerLogsResponse) ProtoMessage() {}
 
 func (x *DockerLogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[54]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3332,7 +3428,7 @@ func (x *DockerLogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DockerLogsResponse.ProtoReflect.Descriptor instead.
 func (*DockerLogsResponse) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{54}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *DockerLogsResponse) GetText() string {
@@ -3357,7 +3453,7 @@ type StreamMachineLogsRequest struct {
 
 func (x *StreamMachineLogsRequest) Reset() {
 	*x = StreamMachineLogsRequest{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[55]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3369,7 +3465,7 @@ func (x *StreamMachineLogsRequest) String() string {
 func (*StreamMachineLogsRequest) ProtoMessage() {}
 
 func (x *StreamMachineLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[55]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3382,7 +3478,7 @@ func (x *StreamMachineLogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamMachineLogsRequest.ProtoReflect.Descriptor instead.
 func (*StreamMachineLogsRequest) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{55}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *StreamMachineLogsRequest) GetName() string {
@@ -3422,7 +3518,7 @@ type StreamMachineLogsResponse struct {
 
 func (x *StreamMachineLogsResponse) Reset() {
 	*x = StreamMachineLogsResponse{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[56]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3434,7 +3530,7 @@ func (x *StreamMachineLogsResponse) String() string {
 func (*StreamMachineLogsResponse) ProtoMessage() {}
 
 func (x *StreamMachineLogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[56]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3447,7 +3543,7 @@ func (x *StreamMachineLogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamMachineLogsResponse.ProtoReflect.Descriptor instead.
 func (*StreamMachineLogsResponse) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{56}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *StreamMachineLogsResponse) GetData() []byte {
@@ -3472,7 +3568,7 @@ type TransferStart struct {
 
 func (x *TransferStart) Reset() {
 	*x = TransferStart{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[57]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3484,7 +3580,7 @@ func (x *TransferStart) String() string {
 func (*TransferStart) ProtoMessage() {}
 
 func (x *TransferStart) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[57]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3497,7 +3593,7 @@ func (x *TransferStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransferStart.ProtoReflect.Descriptor instead.
 func (*TransferStart) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{57}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *TransferStart) GetMachine() string {
@@ -3548,7 +3644,7 @@ type TransferRequest struct {
 
 func (x *TransferRequest) Reset() {
 	*x = TransferRequest{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[58]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3560,7 +3656,7 @@ func (x *TransferRequest) String() string {
 func (*TransferRequest) ProtoMessage() {}
 
 func (x *TransferRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[58]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3573,7 +3669,7 @@ func (x *TransferRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransferRequest.ProtoReflect.Descriptor instead.
 func (*TransferRequest) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{58}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *TransferRequest) GetPayload() isTransferRequest_Payload {
@@ -3626,7 +3722,7 @@ type TransferResponse struct {
 
 func (x *TransferResponse) Reset() {
 	*x = TransferResponse{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[59]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3638,7 +3734,7 @@ func (x *TransferResponse) String() string {
 func (*TransferResponse) ProtoMessage() {}
 
 func (x *TransferResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[59]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3651,7 +3747,7 @@ func (x *TransferResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransferResponse.ProtoReflect.Descriptor instead.
 func (*TransferResponse) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{59}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *TransferResponse) GetData() []byte {
@@ -3672,7 +3768,7 @@ type ProxyOpen struct {
 
 func (x *ProxyOpen) Reset() {
 	*x = ProxyOpen{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[60]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3684,7 +3780,7 @@ func (x *ProxyOpen) String() string {
 func (*ProxyOpen) ProtoMessage() {}
 
 func (x *ProxyOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[60]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3697,7 +3793,7 @@ func (x *ProxyOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProxyOpen.ProtoReflect.Descriptor instead.
 func (*ProxyOpen) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{60}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *ProxyOpen) GetMachine() string {
@@ -3734,7 +3830,7 @@ type ProxyRequest struct {
 
 func (x *ProxyRequest) Reset() {
 	*x = ProxyRequest{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[61]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3746,7 +3842,7 @@ func (x *ProxyRequest) String() string {
 func (*ProxyRequest) ProtoMessage() {}
 
 func (x *ProxyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[61]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3759,7 +3855,7 @@ func (x *ProxyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProxyRequest.ProtoReflect.Descriptor instead.
 func (*ProxyRequest) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{61}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *ProxyRequest) GetPayload() isProxyRequest_Payload {
@@ -3812,7 +3908,7 @@ type ProxyResponse struct {
 
 func (x *ProxyResponse) Reset() {
 	*x = ProxyResponse{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[62]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3824,7 +3920,7 @@ func (x *ProxyResponse) String() string {
 func (*ProxyResponse) ProtoMessage() {}
 
 func (x *ProxyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[62]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3837,7 +3933,7 @@ func (x *ProxyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProxyResponse.ProtoReflect.Descriptor instead.
 func (*ProxyResponse) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{62}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ProxyResponse) GetData() []byte {
@@ -3856,7 +3952,7 @@ type GetConfigRequest struct {
 
 func (x *GetConfigRequest) Reset() {
 	*x = GetConfigRequest{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[63]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3868,7 +3964,7 @@ func (x *GetConfigRequest) String() string {
 func (*GetConfigRequest) ProtoMessage() {}
 
 func (x *GetConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[63]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3881,7 +3977,7 @@ func (x *GetConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConfigRequest.ProtoReflect.Descriptor instead.
 func (*GetConfigRequest) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{63}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *GetConfigRequest) GetKey() string {
@@ -3901,7 +3997,7 @@ type ConfigEntry struct {
 
 func (x *ConfigEntry) Reset() {
 	*x = ConfigEntry{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[64]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3913,7 +4009,7 @@ func (x *ConfigEntry) String() string {
 func (*ConfigEntry) ProtoMessage() {}
 
 func (x *ConfigEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[64]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3926,7 +4022,7 @@ func (x *ConfigEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigEntry.ProtoReflect.Descriptor instead.
 func (*ConfigEntry) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{64}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ConfigEntry) GetKey() string {
@@ -3952,7 +4048,7 @@ type GetConfigResponse struct {
 
 func (x *GetConfigResponse) Reset() {
 	*x = GetConfigResponse{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[65]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3964,7 +4060,7 @@ func (x *GetConfigResponse) String() string {
 func (*GetConfigResponse) ProtoMessage() {}
 
 func (x *GetConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[65]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3977,7 +4073,7 @@ func (x *GetConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConfigResponse.ProtoReflect.Descriptor instead.
 func (*GetConfigResponse) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{65}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *GetConfigResponse) GetEntries() []*ConfigEntry {
@@ -3997,7 +4093,7 @@ type SetConfigRequest struct {
 
 func (x *SetConfigRequest) Reset() {
 	*x = SetConfigRequest{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[66]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4009,7 +4105,7 @@ func (x *SetConfigRequest) String() string {
 func (*SetConfigRequest) ProtoMessage() {}
 
 func (x *SetConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[66]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4022,7 +4118,7 @@ func (x *SetConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetConfigRequest.ProtoReflect.Descriptor instead.
 func (*SetConfigRequest) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{66}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *SetConfigRequest) GetKey() string {
@@ -4048,7 +4144,7 @@ type SetConfigResponse struct {
 
 func (x *SetConfigResponse) Reset() {
 	*x = SetConfigResponse{}
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[67]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4060,7 +4156,7 @@ func (x *SetConfigResponse) String() string {
 func (*SetConfigResponse) ProtoMessage() {}
 
 func (x *SetConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[67]
+	mi := &file_mach_control_v1alpha1_control_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4073,7 +4169,7 @@ func (x *SetConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetConfigResponse.ProtoReflect.Descriptor instead.
 func (*SetConfigResponse) Descriptor() ([]byte, []int) {
-	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{67}
+	return file_mach_control_v1alpha1_control_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *SetConfigResponse) GetEntry() *ConfigEntry {
@@ -4312,7 +4408,12 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x13ImportDockerRequest\x128\n" +
 	"\x18source_machine_directory\x18\x01 \x01(\tR\x16sourceMachineDirectory\"V\n" +
 	"\x14ImportDockerResponse\x12>\n" +
-	"\toperation\x18\x01 \x01(\v2 .mach.control.v1alpha1.OperationR\toperation\")\n" +
+	"\toperation\x18\x01 \x01(\v2 .mach.control.v1alpha1.OperationR\toperation\"=\n" +
+	"\x11EngineLogsRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05lines\x18\x02 \x01(\rR\x05lines\"(\n" +
+	"\x12EngineLogsResponse\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\")\n" +
 	"\x11DockerLogsRequest\x12\x14\n" +
 	"\x05lines\x18\x01 \x01(\rR\x05lines\"(\n" +
 	"\x12DockerLogsResponse\x12\x12\n" +
@@ -4391,12 +4492,14 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x11StreamMachineLogs\x12/.mach.control.v1alpha1.StreamMachineLogsRequest\x1a0.mach.control.v1alpha1.StreamMachineLogsResponse0\x01\x12S\n" +
 	"\x04Exec\x12\".mach.control.v1alpha1.ExecRequest\x1a#.mach.control.v1alpha1.ExecResponse(\x010\x01\x12_\n" +
 	"\bTransfer\x12&.mach.control.v1alpha1.TransferRequest\x1a'.mach.control.v1alpha1.TransferResponse(\x010\x01\x12V\n" +
-	"\x05Proxy\x12#.mach.control.v1alpha1.ProxyRequest\x1a$.mach.control.v1alpha1.ProxyResponse(\x010\x012\x90\x04\n" +
+	"\x05Proxy\x12#.mach.control.v1alpha1.ProxyRequest\x1a$.mach.control.v1alpha1.ProxyResponse(\x010\x012\xf3\x04\n" +
 	"\rEngineService\x12d\n" +
 	"\vListEngines\x12).mach.control.v1alpha1.ListEnginesRequest\x1a*.mach.control.v1alpha1.ListEnginesResponse\x12^\n" +
 	"\tGetEngine\x12'.mach.control.v1alpha1.GetEngineRequest\x1a(.mach.control.v1alpha1.GetEngineResponse\x12m\n" +
 	"\x0eSetEngineState\x12,.mach.control.v1alpha1.SetEngineStateRequest\x1a-.mach.control.v1alpha1.SetEngineStateResponse\x12g\n" +
 	"\fImportDocker\x12*.mach.control.v1alpha1.ImportDockerRequest\x1a+.mach.control.v1alpha1.ImportDockerResponse\x12a\n" +
+	"\n" +
+	"EngineLogs\x12(.mach.control.v1alpha1.EngineLogsRequest\x1a).mach.control.v1alpha1.EngineLogsResponse\x12a\n" +
 	"\n" +
 	"DockerLogs\x12(.mach.control.v1alpha1.DockerLogsRequest\x1a).mach.control.v1alpha1.DockerLogsResponseBJZHgithub.com/m0tay/mach/internal/gen/mach/control/v1alpha1;controlv1alpha1b\x06proto3"
 
@@ -4413,7 +4516,7 @@ func file_mach_control_v1alpha1_control_proto_rawDescGZIP() []byte {
 }
 
 var file_mach_control_v1alpha1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_mach_control_v1alpha1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 68)
+var file_mach_control_v1alpha1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 70)
 var file_mach_control_v1alpha1_control_proto_goTypes = []any{
 	(ExecSignal)(0),                   // 0: mach.control.v1alpha1.ExecSignal
 	(*DoctorRequest)(nil),             // 1: mach.control.v1alpha1.DoctorRequest
@@ -4469,26 +4572,28 @@ var file_mach_control_v1alpha1_control_proto_goTypes = []any{
 	(*SetEngineStateResponse)(nil),    // 51: mach.control.v1alpha1.SetEngineStateResponse
 	(*ImportDockerRequest)(nil),       // 52: mach.control.v1alpha1.ImportDockerRequest
 	(*ImportDockerResponse)(nil),      // 53: mach.control.v1alpha1.ImportDockerResponse
-	(*DockerLogsRequest)(nil),         // 54: mach.control.v1alpha1.DockerLogsRequest
-	(*DockerLogsResponse)(nil),        // 55: mach.control.v1alpha1.DockerLogsResponse
-	(*StreamMachineLogsRequest)(nil),  // 56: mach.control.v1alpha1.StreamMachineLogsRequest
-	(*StreamMachineLogsResponse)(nil), // 57: mach.control.v1alpha1.StreamMachineLogsResponse
-	(*TransferStart)(nil),             // 58: mach.control.v1alpha1.TransferStart
-	(*TransferRequest)(nil),           // 59: mach.control.v1alpha1.TransferRequest
-	(*TransferResponse)(nil),          // 60: mach.control.v1alpha1.TransferResponse
-	(*ProxyOpen)(nil),                 // 61: mach.control.v1alpha1.ProxyOpen
-	(*ProxyRequest)(nil),              // 62: mach.control.v1alpha1.ProxyRequest
-	(*ProxyResponse)(nil),             // 63: mach.control.v1alpha1.ProxyResponse
-	(*GetConfigRequest)(nil),          // 64: mach.control.v1alpha1.GetConfigRequest
-	(*ConfigEntry)(nil),               // 65: mach.control.v1alpha1.ConfigEntry
-	(*GetConfigResponse)(nil),         // 66: mach.control.v1alpha1.GetConfigResponse
-	(*SetConfigRequest)(nil),          // 67: mach.control.v1alpha1.SetConfigRequest
-	(*SetConfigResponse)(nil),         // 68: mach.control.v1alpha1.SetConfigResponse
-	(*timestamppb.Timestamp)(nil),     // 69: google.protobuf.Timestamp
+	(*EngineLogsRequest)(nil),         // 54: mach.control.v1alpha1.EngineLogsRequest
+	(*EngineLogsResponse)(nil),        // 55: mach.control.v1alpha1.EngineLogsResponse
+	(*DockerLogsRequest)(nil),         // 56: mach.control.v1alpha1.DockerLogsRequest
+	(*DockerLogsResponse)(nil),        // 57: mach.control.v1alpha1.DockerLogsResponse
+	(*StreamMachineLogsRequest)(nil),  // 58: mach.control.v1alpha1.StreamMachineLogsRequest
+	(*StreamMachineLogsResponse)(nil), // 59: mach.control.v1alpha1.StreamMachineLogsResponse
+	(*TransferStart)(nil),             // 60: mach.control.v1alpha1.TransferStart
+	(*TransferRequest)(nil),           // 61: mach.control.v1alpha1.TransferRequest
+	(*TransferResponse)(nil),          // 62: mach.control.v1alpha1.TransferResponse
+	(*ProxyOpen)(nil),                 // 63: mach.control.v1alpha1.ProxyOpen
+	(*ProxyRequest)(nil),              // 64: mach.control.v1alpha1.ProxyRequest
+	(*ProxyResponse)(nil),             // 65: mach.control.v1alpha1.ProxyResponse
+	(*GetConfigRequest)(nil),          // 66: mach.control.v1alpha1.GetConfigRequest
+	(*ConfigEntry)(nil),               // 67: mach.control.v1alpha1.ConfigEntry
+	(*GetConfigResponse)(nil),         // 68: mach.control.v1alpha1.GetConfigResponse
+	(*SetConfigRequest)(nil),          // 69: mach.control.v1alpha1.SetConfigRequest
+	(*SetConfigResponse)(nil),         // 70: mach.control.v1alpha1.SetConfigResponse
+	(*timestamppb.Timestamp)(nil),     // 71: google.protobuf.Timestamp
 }
 var file_mach_control_v1alpha1_control_proto_depIdxs = []int32{
-	69, // 0: mach.control.v1alpha1.StatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	69, // 1: mach.control.v1alpha1.WatchEventsResponse.occurred_at:type_name -> google.protobuf.Timestamp
+	71, // 0: mach.control.v1alpha1.StatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	71, // 1: mach.control.v1alpha1.WatchEventsResponse.occurred_at:type_name -> google.protobuf.Timestamp
 	15, // 2: mach.control.v1alpha1.Machine.network:type_name -> mach.control.v1alpha1.NetworkAttachment
 	9,  // 3: mach.control.v1alpha1.ListMachinesResponse.machines:type_name -> mach.control.v1alpha1.Machine
 	9,  // 4: mach.control.v1alpha1.GetMachineResponse.machine:type_name -> mach.control.v1alpha1.Machine
@@ -4514,13 +4619,13 @@ var file_mach_control_v1alpha1_control_proto_depIdxs = []int32{
 	44, // 24: mach.control.v1alpha1.GetEngineResponse.engine:type_name -> mach.control.v1alpha1.Engine
 	39, // 25: mach.control.v1alpha1.SetEngineStateResponse.operation:type_name -> mach.control.v1alpha1.Operation
 	39, // 26: mach.control.v1alpha1.ImportDockerResponse.operation:type_name -> mach.control.v1alpha1.Operation
-	58, // 27: mach.control.v1alpha1.TransferRequest.start:type_name -> mach.control.v1alpha1.TransferStart
-	61, // 28: mach.control.v1alpha1.ProxyRequest.open:type_name -> mach.control.v1alpha1.ProxyOpen
-	65, // 29: mach.control.v1alpha1.GetConfigResponse.entries:type_name -> mach.control.v1alpha1.ConfigEntry
-	65, // 30: mach.control.v1alpha1.SetConfigResponse.entry:type_name -> mach.control.v1alpha1.ConfigEntry
+	60, // 27: mach.control.v1alpha1.TransferRequest.start:type_name -> mach.control.v1alpha1.TransferStart
+	63, // 28: mach.control.v1alpha1.ProxyRequest.open:type_name -> mach.control.v1alpha1.ProxyOpen
+	67, // 29: mach.control.v1alpha1.GetConfigResponse.entries:type_name -> mach.control.v1alpha1.ConfigEntry
+	67, // 30: mach.control.v1alpha1.SetConfigResponse.entry:type_name -> mach.control.v1alpha1.ConfigEntry
 	5,  // 31: mach.control.v1alpha1.SystemService.Status:input_type -> mach.control.v1alpha1.StatusRequest
-	64, // 32: mach.control.v1alpha1.SystemService.GetConfig:input_type -> mach.control.v1alpha1.GetConfigRequest
-	67, // 33: mach.control.v1alpha1.SystemService.SetConfig:input_type -> mach.control.v1alpha1.SetConfigRequest
+	66, // 32: mach.control.v1alpha1.SystemService.GetConfig:input_type -> mach.control.v1alpha1.GetConfigRequest
+	69, // 33: mach.control.v1alpha1.SystemService.SetConfig:input_type -> mach.control.v1alpha1.SetConfigRequest
 	1,  // 34: mach.control.v1alpha1.SystemService.Doctor:input_type -> mach.control.v1alpha1.DoctorRequest
 	3,  // 35: mach.control.v1alpha1.SystemService.Migrate:input_type -> mach.control.v1alpha1.MigrateRequest
 	7,  // 36: mach.control.v1alpha1.SystemService.WatchEvents:input_type -> mach.control.v1alpha1.WatchEventsRequest
@@ -4537,45 +4642,47 @@ var file_mach_control_v1alpha1_control_proto_depIdxs = []int32{
 	33, // 47: mach.control.v1alpha1.MachineService.StopMachine:input_type -> mach.control.v1alpha1.StopMachineRequest
 	35, // 48: mach.control.v1alpha1.MachineService.DeleteMachine:input_type -> mach.control.v1alpha1.DeleteMachineRequest
 	37, // 49: mach.control.v1alpha1.MachineService.SetDefaultMachine:input_type -> mach.control.v1alpha1.SetDefaultMachineRequest
-	56, // 50: mach.control.v1alpha1.MachineService.StreamMachineLogs:input_type -> mach.control.v1alpha1.StreamMachineLogsRequest
+	58, // 50: mach.control.v1alpha1.MachineService.StreamMachineLogs:input_type -> mach.control.v1alpha1.StreamMachineLogsRequest
 	42, // 51: mach.control.v1alpha1.MachineService.Exec:input_type -> mach.control.v1alpha1.ExecRequest
-	59, // 52: mach.control.v1alpha1.MachineService.Transfer:input_type -> mach.control.v1alpha1.TransferRequest
-	62, // 53: mach.control.v1alpha1.MachineService.Proxy:input_type -> mach.control.v1alpha1.ProxyRequest
+	61, // 52: mach.control.v1alpha1.MachineService.Transfer:input_type -> mach.control.v1alpha1.TransferRequest
+	64, // 53: mach.control.v1alpha1.MachineService.Proxy:input_type -> mach.control.v1alpha1.ProxyRequest
 	47, // 54: mach.control.v1alpha1.EngineService.ListEngines:input_type -> mach.control.v1alpha1.ListEnginesRequest
 	48, // 55: mach.control.v1alpha1.EngineService.GetEngine:input_type -> mach.control.v1alpha1.GetEngineRequest
 	50, // 56: mach.control.v1alpha1.EngineService.SetEngineState:input_type -> mach.control.v1alpha1.SetEngineStateRequest
 	52, // 57: mach.control.v1alpha1.EngineService.ImportDocker:input_type -> mach.control.v1alpha1.ImportDockerRequest
-	54, // 58: mach.control.v1alpha1.EngineService.DockerLogs:input_type -> mach.control.v1alpha1.DockerLogsRequest
-	6,  // 59: mach.control.v1alpha1.SystemService.Status:output_type -> mach.control.v1alpha1.StatusResponse
-	66, // 60: mach.control.v1alpha1.SystemService.GetConfig:output_type -> mach.control.v1alpha1.GetConfigResponse
-	68, // 61: mach.control.v1alpha1.SystemService.SetConfig:output_type -> mach.control.v1alpha1.SetConfigResponse
-	2,  // 62: mach.control.v1alpha1.SystemService.Doctor:output_type -> mach.control.v1alpha1.DoctorResponse
-	4,  // 63: mach.control.v1alpha1.SystemService.Migrate:output_type -> mach.control.v1alpha1.MigrateResponse
-	8,  // 64: mach.control.v1alpha1.SystemService.WatchEvents:output_type -> mach.control.v1alpha1.WatchEventsResponse
-	11, // 65: mach.control.v1alpha1.MachineService.ListMachines:output_type -> mach.control.v1alpha1.ListMachinesResponse
-	13, // 66: mach.control.v1alpha1.MachineService.GetMachine:output_type -> mach.control.v1alpha1.GetMachineResponse
-	22, // 67: mach.control.v1alpha1.MachineService.CreateMachine:output_type -> mach.control.v1alpha1.CreateMachineResponse
-	19, // 68: mach.control.v1alpha1.MachineService.ListNetworks:output_type -> mach.control.v1alpha1.ListNetworksResponse
-	21, // 69: mach.control.v1alpha1.MachineService.GetNetwork:output_type -> mach.control.v1alpha1.GetNetworkResponse
-	24, // 70: mach.control.v1alpha1.MachineService.CloneMachine:output_type -> mach.control.v1alpha1.CloneMachineResponse
-	26, // 71: mach.control.v1alpha1.MachineService.RenameMachine:output_type -> mach.control.v1alpha1.RenameMachineResponse
-	28, // 72: mach.control.v1alpha1.MachineService.ExportMachine:output_type -> mach.control.v1alpha1.ExportMachineResponse
-	30, // 73: mach.control.v1alpha1.MachineService.ImportMachine:output_type -> mach.control.v1alpha1.ImportMachineResponse
-	32, // 74: mach.control.v1alpha1.MachineService.StartMachine:output_type -> mach.control.v1alpha1.StartMachineResponse
-	34, // 75: mach.control.v1alpha1.MachineService.StopMachine:output_type -> mach.control.v1alpha1.StopMachineResponse
-	36, // 76: mach.control.v1alpha1.MachineService.DeleteMachine:output_type -> mach.control.v1alpha1.DeleteMachineResponse
-	38, // 77: mach.control.v1alpha1.MachineService.SetDefaultMachine:output_type -> mach.control.v1alpha1.SetDefaultMachineResponse
-	57, // 78: mach.control.v1alpha1.MachineService.StreamMachineLogs:output_type -> mach.control.v1alpha1.StreamMachineLogsResponse
-	43, // 79: mach.control.v1alpha1.MachineService.Exec:output_type -> mach.control.v1alpha1.ExecResponse
-	60, // 80: mach.control.v1alpha1.MachineService.Transfer:output_type -> mach.control.v1alpha1.TransferResponse
-	63, // 81: mach.control.v1alpha1.MachineService.Proxy:output_type -> mach.control.v1alpha1.ProxyResponse
-	46, // 82: mach.control.v1alpha1.EngineService.ListEngines:output_type -> mach.control.v1alpha1.ListEnginesResponse
-	49, // 83: mach.control.v1alpha1.EngineService.GetEngine:output_type -> mach.control.v1alpha1.GetEngineResponse
-	51, // 84: mach.control.v1alpha1.EngineService.SetEngineState:output_type -> mach.control.v1alpha1.SetEngineStateResponse
-	53, // 85: mach.control.v1alpha1.EngineService.ImportDocker:output_type -> mach.control.v1alpha1.ImportDockerResponse
-	55, // 86: mach.control.v1alpha1.EngineService.DockerLogs:output_type -> mach.control.v1alpha1.DockerLogsResponse
-	59, // [59:87] is the sub-list for method output_type
-	31, // [31:59] is the sub-list for method input_type
+	54, // 58: mach.control.v1alpha1.EngineService.EngineLogs:input_type -> mach.control.v1alpha1.EngineLogsRequest
+	56, // 59: mach.control.v1alpha1.EngineService.DockerLogs:input_type -> mach.control.v1alpha1.DockerLogsRequest
+	6,  // 60: mach.control.v1alpha1.SystemService.Status:output_type -> mach.control.v1alpha1.StatusResponse
+	68, // 61: mach.control.v1alpha1.SystemService.GetConfig:output_type -> mach.control.v1alpha1.GetConfigResponse
+	70, // 62: mach.control.v1alpha1.SystemService.SetConfig:output_type -> mach.control.v1alpha1.SetConfigResponse
+	2,  // 63: mach.control.v1alpha1.SystemService.Doctor:output_type -> mach.control.v1alpha1.DoctorResponse
+	4,  // 64: mach.control.v1alpha1.SystemService.Migrate:output_type -> mach.control.v1alpha1.MigrateResponse
+	8,  // 65: mach.control.v1alpha1.SystemService.WatchEvents:output_type -> mach.control.v1alpha1.WatchEventsResponse
+	11, // 66: mach.control.v1alpha1.MachineService.ListMachines:output_type -> mach.control.v1alpha1.ListMachinesResponse
+	13, // 67: mach.control.v1alpha1.MachineService.GetMachine:output_type -> mach.control.v1alpha1.GetMachineResponse
+	22, // 68: mach.control.v1alpha1.MachineService.CreateMachine:output_type -> mach.control.v1alpha1.CreateMachineResponse
+	19, // 69: mach.control.v1alpha1.MachineService.ListNetworks:output_type -> mach.control.v1alpha1.ListNetworksResponse
+	21, // 70: mach.control.v1alpha1.MachineService.GetNetwork:output_type -> mach.control.v1alpha1.GetNetworkResponse
+	24, // 71: mach.control.v1alpha1.MachineService.CloneMachine:output_type -> mach.control.v1alpha1.CloneMachineResponse
+	26, // 72: mach.control.v1alpha1.MachineService.RenameMachine:output_type -> mach.control.v1alpha1.RenameMachineResponse
+	28, // 73: mach.control.v1alpha1.MachineService.ExportMachine:output_type -> mach.control.v1alpha1.ExportMachineResponse
+	30, // 74: mach.control.v1alpha1.MachineService.ImportMachine:output_type -> mach.control.v1alpha1.ImportMachineResponse
+	32, // 75: mach.control.v1alpha1.MachineService.StartMachine:output_type -> mach.control.v1alpha1.StartMachineResponse
+	34, // 76: mach.control.v1alpha1.MachineService.StopMachine:output_type -> mach.control.v1alpha1.StopMachineResponse
+	36, // 77: mach.control.v1alpha1.MachineService.DeleteMachine:output_type -> mach.control.v1alpha1.DeleteMachineResponse
+	38, // 78: mach.control.v1alpha1.MachineService.SetDefaultMachine:output_type -> mach.control.v1alpha1.SetDefaultMachineResponse
+	59, // 79: mach.control.v1alpha1.MachineService.StreamMachineLogs:output_type -> mach.control.v1alpha1.StreamMachineLogsResponse
+	43, // 80: mach.control.v1alpha1.MachineService.Exec:output_type -> mach.control.v1alpha1.ExecResponse
+	62, // 81: mach.control.v1alpha1.MachineService.Transfer:output_type -> mach.control.v1alpha1.TransferResponse
+	65, // 82: mach.control.v1alpha1.MachineService.Proxy:output_type -> mach.control.v1alpha1.ProxyResponse
+	46, // 83: mach.control.v1alpha1.EngineService.ListEngines:output_type -> mach.control.v1alpha1.ListEnginesResponse
+	49, // 84: mach.control.v1alpha1.EngineService.GetEngine:output_type -> mach.control.v1alpha1.GetEngineResponse
+	51, // 85: mach.control.v1alpha1.EngineService.SetEngineState:output_type -> mach.control.v1alpha1.SetEngineStateResponse
+	53, // 86: mach.control.v1alpha1.EngineService.ImportDocker:output_type -> mach.control.v1alpha1.ImportDockerResponse
+	55, // 87: mach.control.v1alpha1.EngineService.EngineLogs:output_type -> mach.control.v1alpha1.EngineLogsResponse
+	57, // 88: mach.control.v1alpha1.EngineService.DockerLogs:output_type -> mach.control.v1alpha1.DockerLogsResponse
+	60, // [60:89] is the sub-list for method output_type
+	31, // [31:60] is the sub-list for method input_type
 	31, // [31:31] is the sub-list for extension type_name
 	31, // [31:31] is the sub-list for extension extendee
 	0,  // [0:31] is the sub-list for field type_name
@@ -4599,11 +4706,11 @@ func file_mach_control_v1alpha1_control_proto_init() {
 		(*ExecResponse_ExitCode)(nil),
 		(*ExecResponse_Error)(nil),
 	}
-	file_mach_control_v1alpha1_control_proto_msgTypes[58].OneofWrappers = []any{
+	file_mach_control_v1alpha1_control_proto_msgTypes[60].OneofWrappers = []any{
 		(*TransferRequest_Start)(nil),
 		(*TransferRequest_Data)(nil),
 	}
-	file_mach_control_v1alpha1_control_proto_msgTypes[61].OneofWrappers = []any{
+	file_mach_control_v1alpha1_control_proto_msgTypes[63].OneofWrappers = []any{
 		(*ProxyRequest_Open)(nil),
 		(*ProxyRequest_Data)(nil),
 	}
@@ -4613,7 +4720,7 @@ func file_mach_control_v1alpha1_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mach_control_v1alpha1_control_proto_rawDesc), len(file_mach_control_v1alpha1_control_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   68,
+			NumMessages:   70,
 			NumExtensions: 0,
 			NumServices:   3,
 		},
