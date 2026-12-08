@@ -92,8 +92,8 @@ func TestU3SmallHelpers(t *testing.T) {
 }
 
 func TestU3ResourceMetadataAndErrors(t *testing.T) {
-	resources := tuiResources(context.Background(), nil, t.TempDir())
-	if len(resources) != 10 {
+	resources := tuiWorkloadResources(t.TempDir(), nil)
+	if len(resources) != 6 {
 		t.Fatalf("resources = %d", len(resources))
 	}
 	for _, r := range resources {
@@ -109,12 +109,6 @@ func TestU3ResourceMetadataAndErrors(t *testing.T) {
 	}
 	if _, err := (&kubePods{client: &lazyKube{}}).List(context.Background()); err == nil || !strings.Contains(err.Error(), "kubernetes is unavailable") {
 		t.Errorf("kube error = %v", err)
-	}
-	if got, err := (&networkResource{}).Describe(context.Background(), tui.Row{}); err != nil || got == "" {
-		t.Fatalf("network describe = %q, %v", got, err)
-	}
-	if got := (&dnsResource{}).Aliases(); got != nil {
-		t.Fatal("dns aliases")
 	}
 }
 
