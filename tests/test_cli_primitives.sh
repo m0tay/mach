@@ -64,6 +64,7 @@ json_field() { # json_field FILE PYTHON-EXPRESSION-OVER-d
 }
 
 export MACH_HOME="$scratch/state"
+export MACH_NETWORK_SOCKET="$scratch/no-network-helper.sock"
 # Task-owned listeners so a developer's real controller services are untouched.
 export MACH_DNS_ADDRESS=${MACH_DNS_ADDRESS:-127.0.0.1:38121}
 export MACH_PROXY_ADDRESS=${MACH_PROXY_ADDRESS:-127.0.0.1:38122}

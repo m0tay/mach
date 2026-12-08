@@ -12,6 +12,10 @@ func TestMain(m *testing.M) {
 	if current, err := user.Current(); err == nil && os.Getenv("HOME") == current.HomeDir {
 		panic("host side effect in test: real HOME")
 	}
+	// The root mach-networkd is a real host service; no unit test may reach it.
+	if err := os.Setenv("MACH_NETWORK_SOCKET", filepath.Join(os.TempDir(), "mach-no-network-helper.sock")); err != nil {
+		panic(err)
+	}
 	oldResolver := resolverRunner
 	oldDocker := dockerCommandRunner
 	oldKubectl := kubectlCommandRunner

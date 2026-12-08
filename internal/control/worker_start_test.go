@@ -20,6 +20,10 @@ func TestMain(m *testing.M) {
 	if current, err := user.Current(); err == nil && os.Getenv("HOME") == current.HomeDir {
 		panic("host side effect in test: real HOME")
 	}
+	// The root mach-networkd is a real host service; no unit test may reach it.
+	if err := os.Setenv("MACH_NETWORK_SOCKET", filepath.Join(os.TempDir(), "mach-no-network-helper.sock")); err != nil {
+		panic(err)
+	}
 	// Tests that exercise launchd install a fake; anything else reaching
 	// launchctl would act on the user's real controller.
 	launchctlCommand = func(context.Context, ...string) error { panic("host side effect in test: launchctl") }
