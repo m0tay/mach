@@ -956,6 +956,7 @@ type CreateMachineRequest struct {
 	EnsureDefault bool                   `protobuf:"varint,11,opt,name=ensure_default,json=ensureDefault,proto3" json:"ensure_default,omitempty"`
 	VmnetShared   bool                   `protobuf:"varint,12,opt,name=vmnet_shared,json=vmnetShared,proto3" json:"vmnet_shared,omitempty"`
 	VmnetForwards []string               `protobuf:"bytes,13,rep,name=vmnet_forwards,json=vmnetForwards,proto3" json:"vmnet_forwards,omitempty"`
+	ShareUsers    bool                   `protobuf:"varint,14,opt,name=share_users,json=shareUsers,proto3" json:"share_users,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1079,6 +1080,13 @@ func (x *CreateMachineRequest) GetVmnetForwards() []string {
 		return x.VmnetForwards
 	}
 	return nil
+}
+
+func (x *CreateMachineRequest) GetShareUsers() bool {
+	if x != nil {
+		return x.ShareUsers
+	}
+	return false
 }
 
 type CreateMachineResponse struct {
@@ -3779,7 +3787,7 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
 	"\x0finclude_network\x18\x02 \x01(\bR\x0eincludeNetwork\"N\n" +
 	"\x12GetMachineResponse\x128\n" +
-	"\amachine\x18\x01 \x01(\v2\x1e.mach.control.v1alpha1.MachineR\amachine\"\x9a\x03\n" +
+	"\amachine\x18\x01 \x01(\v2\x1e.mach.control.v1alpha1.MachineR\amachine\"\xbb\x03\n" +
 	"\x14CreateMachineRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x12\n" +
@@ -3795,7 +3803,9 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	" \x01(\tR\fvmnetGuestIp\x12%\n" +
 	"\x0eensure_default\x18\v \x01(\bR\rensureDefault\x12!\n" +
 	"\fvmnet_shared\x18\f \x01(\bR\vvmnetShared\x12%\n" +
-	"\x0evmnet_forwards\x18\r \x03(\tR\rvmnetForwards\"W\n" +
+	"\x0evmnet_forwards\x18\r \x03(\tR\rvmnetForwards\x12\x1f\n" +
+	"\vshare_users\x18\x0e \x01(\bR\n" +
+	"shareUsers\"W\n" +
 	"\x15CreateMachineResponse\x12>\n" +
 	"\toperation\x18\x01 \x01(\v2 .mach.control.v1alpha1.OperationR\toperation\"A\n" +
 	"\x13CloneMachineRequest\x12\x16\n" +

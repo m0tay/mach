@@ -111,7 +111,7 @@ machctl vm logs dev
 machctl system doctor
 ```
 
-Host `/Users` sharing uses VirtioFS. Guest access therefore includes host files; treat guest commands as having access to those shared files. APFS cloning can share disk blocks, but subsequent writes consume storage. Guest RAM allocations, VM processes, and background services all contribute to total host memory use.
+VMs can opt into host `/Users` sharing with `machctl vm create --share-users`; it uses VirtioFS, so guest access includes host files. Treat guest commands as having access to those shared files. APFS cloning can share disk blocks, but subsequent writes consume storage. Guest RAM allocations, VM processes, and background services all contribute to total host memory use.
 
 Run `mach --help`, `machctl help`, or `machctl help GROUP` for options. Unix documentation is installed as `man mach` and `man machctl`.
 

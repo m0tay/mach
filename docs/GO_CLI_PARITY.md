@@ -46,7 +46,7 @@ public command, **external** is delegated to a standard workload tool, and
 | `config get KEY` | `machctl config get KEY` — complete |  |
 | `config set KEY VALUE` | `machctl config set KEY VALUE` — complete |  |
 | `debug` | standard `docker`/Apple `container` tools — external | The plan forbids duplicating workload CLIs. |
-| `mount` | retired | Go shares host `/Users` into non-isolated guests with VirtioFS and provides upload/download; it has no guest-root NFS/Finder export contract. |
+| `mount` | retired | Go can share host `/Users` into explicitly opted-in, non-isolated guests with VirtioFS and provides upload/download; it has no guest-root NFS/Finder export contract. |
 | `code` | VS Code Remote development tooling — external | Editor integration is not a Mach administration boundary. |
 | `link` | retired | The Rust host-command bridge is outside the redesigned guest/control contracts. |
 | `completion [SHELL]` | `machctl completion bash\|fish\|zsh` — complete | Emits completion only; it does not mutate shell configuration. |

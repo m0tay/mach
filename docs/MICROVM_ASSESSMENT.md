@@ -28,7 +28,7 @@ Measured on this Mac: fresh Debian boot to a ready agent takes 3.0–3.7 s, and 
 
 ## Costs for Mach specifically
 
-- Mach's product is persistent, general-purpose distro VMs at OrbStack parity: `apt`, systemd services, users, `/Users` sharing, SSH. A microVM guest without systemd breaks that contract. A full distro booted directly keeps it.
+- Mach's product is persistent, general-purpose distro VMs at OrbStack parity: `apt`, systemd services, users, opt-in `/Users` sharing, and SSH. A microVM guest without systemd breaks that contract. A full distro booted directly keeps it.
 - Docker compatibility depends on one shared dockerd. That gives one image store, Compose networks, volumes, and published ports via the relay. One VM per container (Apple's model) would need a new engine and would lose `docker` CLI and API parity. Mach already integrates Apple `container` for users who want that model (`machctl container`).
 - K3s needs a long-lived node.
 - libkrun would drop Rosetta x86 support. It would also add a C dependency, against the purego, no-cgo build, and a second VMM to sign and debug.

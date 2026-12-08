@@ -212,6 +212,9 @@ func (e *Env) VM(distro string, opts ...VMOption) string {
 	if settings.image != "" {
 		args = append(args, "--image", settings.image)
 	}
+	if settings.shareUsers {
+		args = append(args, "--share-users")
+	}
 	if settings.isolated {
 		args = append(args, "--isolated")
 	}
@@ -239,6 +242,7 @@ type vmOptions struct {
 	memory, disk uint64
 	image        string
 	isolated     bool
+	shareUsers   bool
 }
 
 // VMOption changes the default VM fixture.
@@ -257,7 +261,7 @@ func DiskGiB(n uint64) VMOption { return func(o *vmOptions) { o.disk = n } }
 func Image(path string) VMOption { return func(o *vmOptions) { o.image = path } }
 
 // SharedUsers enables the host /Users share for a VM.
-func SharedUsers() VMOption { return func(o *vmOptions) { o.isolated = false } }
+func SharedUsers() VMOption { return func(o *vmOptions) { o.isolated, o.shareUsers = false, true } }
 
 // TUI starts bare machctl inside a private tmux server.
 func (e *Env) TUI(width, height int) *TUI {

@@ -234,6 +234,13 @@ func TestParseMachineMutationCommands(t *testing.T) {
 		created.image != "/tmp/base.raw" || created.cpus != 4 || created.memory != 4096 || created.disk != 30 || !created.isolated {
 		t.Fatalf("create parse: %+v, %v", created, ok)
 	}
+	shared, ok := parseAdminCommand(strings.Fields("vm create debian --share-users"))
+	if !ok || !shared.shareUsers || shared.isolated {
+		t.Fatalf("share-users create parse: %+v, %v", shared, ok)
+	}
+	if _, ok := parseAdminCommand(strings.Fields("vm create debian --isolated --share-users")); ok {
+		t.Fatal("isolated and share-users were accepted together")
+	}
 	removed, ok := parseAdminCommand(strings.Fields("vm rm dev --force"))
 	if !ok || removed.name != "dev" || !removed.force {
 		t.Fatalf("remove parse: %+v, %v", removed, ok)

@@ -54,9 +54,17 @@ commands do not represent VM lifecycle operations.
 Migrate supported legacy state, or request the supported rollback path.
 .SH VM COMMANDS
 .TP
-.BI vm " create " distro " [--name " name "] [--image " URL "] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated]"
+.BI vm " create " distro " [--name " name "] [--image " URL "] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated | --share-users]"
 Create a managed VM. VMs use NAT networking; vmnet needs Apple's restricted
-com.apple.vm.networking entitlement and is rejected before any work starts.
+com.apple.vm.networking entitlement and is rejected before any work starts. New
+VMs do not share host
+.B /Users
+by default; use
+.B --share-users
+to seed the host share. The
+.B --isolated
+option keeps network isolation and cannot be combined with
+.B --share-users.
 .TP
 .B vm ls [--system]
 List machines as a table with NAME, STATE, DISTRO, CPUS, MEMORY, DISK, IP, and

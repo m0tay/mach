@@ -30,7 +30,7 @@ Requirements:
   - names always `e2e-<run>-…`;
   - cleanup deletes only those names, stops the private controller by its pid (never `pkill`), and removes the root unless `MACH_E2E_KEEP=1` or the test failed;
   - on failure, copy `<root>/logs`, `run/*.log` and the controller output to `tests/e2e/artifacts/<run>/` (gitignored) and print the path.
-- **Gating:** `//go:build e2e`, skipped unless `MACH_E2E=1`. Some cases need an engine, network or `/Users` share; gate those with `harness.Require(t, harness.Docker|harness.K3s|harness.Network|harness.Share)`, so they skip with a clear reason when the capability isn't available.
+- **Gating:** `//go:build e2e`, skipped unless `MACH_E2E=1`. Some cases need an engine, network or explicit `/Users` sharing; gate those with `harness.Require(t, harness.Docker|harness.K3s|harness.Network|harness.Share)`, so they skip with a clear reason when the capability isn't available.
 - **Recipes:** `just test-e2e` runs `MACH_E2E=1 go test -tags e2e -timeout 90m -p 1 ./tests/e2e/...` and then prints where the coverage data is. `just test-e2e-one PATTERN` runs with `-run`.
 - **Self-tests (no VMs):** name uniqueness, refusing the real home, `Result` capture, artifact copying, and the `TUI` driver against a fake program in tmux (if tmux exists).
 

@@ -2,9 +2,9 @@ syntax = "proto3";
 
 package mach.control.v1alpha1;
 
-option go_package = "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1;controlv1alpha1";
-
 import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1;controlv1alpha1";
 
 service SystemService {
   rpc Status(StatusRequest) returns (StatusResponse);
@@ -140,6 +140,7 @@ message CreateMachineRequest {
   bool ensure_default = 11;
   bool vmnet_shared = 12;
   repeated string vmnet_forwards = 13;
+  bool share_users = 14;
 }
 
 message CreateMachineResponse {

@@ -14,4 +14,4 @@ Cover:
 - exit code and signal mapping;
 - auto-start of a stopped VM;
 - a nonexistent VM exiting 3;
-- `/Users` sharing visible in a non-isolated VM (gated with `harness.Share`) and absent in an isolated one.
+- `/Users` sharing visible in a `harness.SharedUsers()` VM (gated with `harness.Share`) and absent in the default isolated one.

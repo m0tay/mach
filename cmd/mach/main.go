@@ -522,7 +522,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case "vm create":
 		response, err = api.NewMachineServiceClient(conn).CreateMachine(request, &api.CreateMachineRequest{
 			Name: adminArgs.name, Distro: adminArgs.distro, Image: adminArgs.image, Cpus: adminArgs.cpus,
-			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated,
+			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated, ShareUsers: adminArgs.shareUsers,
 		})
 	case "vm clone":
 		response, err = api.NewMachineServiceClient(conn).CloneMachine(request,
@@ -764,6 +764,8 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.disk = value
 		case arg == "--isolated" && result.command == "vm create" && !result.isolated:
 			result.isolated = true
+		case arg == "--share-users" && result.command == "vm create" && !result.shareUsers:
+			result.shareUsers = true
 		case arg == "--force" && result.command == "vm rm" && !result.force:
 			result.force = true
 		case len(arg) > 0 && arg[0] != '-' && result.source == "" && (result.command == "vm clone" || result.command == "vm rename"):
@@ -794,6 +796,9 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		(result.command == "vm clone" || result.command == "vm rename") && (result.source == "" || result.name == "") || result.command == "vm rm" && result.name == "" ||
 		result.command == "docker import" && result.sourceDirectory == "" ||
 		(result.command == "vm export" || result.command == "vm import") && (result.name == "" || result.path == "") {
+		return adminCommand{}, false
+	}
+	if result.command == "vm create" && result.isolated && result.shareUsers {
 		return adminCommand{}, false
 	}
 	if (result.command == "config get" || result.command == "config set") && result.configKey == "" ||

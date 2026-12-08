@@ -38,9 +38,7 @@ func (s *server) provisionEngine(ctx context.Context) (resultErr error) {
 	}
 	machine, found := provisionEngineMachine(state.Machines)
 	if !found {
-		if _, err := s.createManagedMachine(ctx, &api.CreateMachineRequest{
-			Name: engineSystemMachine, Distro: "debian", Cpus: 4, MemoryMib: 4096, DiskGib: 64,
-		}, true); err != nil {
+		if _, err := s.createManagedMachine(ctx, engineMachineCreateRequest(), true); err != nil {
 			return err
 		}
 		state, err = s.load()
@@ -73,6 +71,12 @@ func (s *server) provisionEngine(ctx context.Context) (resultErr error) {
 		return status.Error(codes.Internal, err.Error())
 	}
 	return nil
+}
+
+func engineMachineCreateRequest() *api.CreateMachineRequest {
+	return &api.CreateMachineRequest{
+		Name: engineSystemMachine, Distro: "debian", Cpus: 4, MemoryMib: 4096, DiskGib: 64, ShareUsers: true,
+	}
 }
 
 // provisionEngineMachine deliberately considers only mach-system: an older

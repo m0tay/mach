@@ -217,7 +217,7 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 				return nil, status.Error(codes.Internal, err.Error())
 			}
 		}
-		if err := createMachineSeed(ctx, directory, id, name, agent, !req.GetIsolated(), mac); err != nil {
+		if err := createMachineSeed(ctx, directory, id, name, agent, req.GetShareUsers() && !req.GetIsolated(), mac); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 		lifecycleStep(ctx, "create", "seed build", stepStarted, "directory", directory)
