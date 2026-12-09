@@ -198,7 +198,7 @@ func (m dashboardModel) updateKey(key tea.Key) (tea.Model, tea.Cmd) {
 		table.page(max(1, m.listArea().Height/2))
 		return m, m.scheduleDetail()
 	case "ctrl+u":
-		table.page(-max(1, m.listArea().Height/2))
+		table.move(-max(1, m.listArea().Height/2))
 		return m, m.scheduleDetail()
 	}
 	for _, action := range m.currentActions() {
@@ -497,10 +497,12 @@ func (m dashboardModel) updateJobs(message tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if update.Finished {
 		switch {
+		case update.ExitCode > 0:
+			commands = append(commands, m.notify(fmt.Sprintf("job exited %d — ! shows output", update.ExitCode), "warning"))
+		case update.ExitCode < 0:
+			commands = append(commands, m.notify("job interrupted — ! shows output", "warning"))
 		case update.Err != nil && !errors.Is(update.Err, io.EOF):
 			commands = append(commands, m.notify(update.Err.Error(), "error"))
-		case update.ExitCode != 0:
-			commands = append(commands, m.notify(fmt.Sprintf("job exited %d — ! shows output", update.ExitCode), "warning"))
 		case !m.outputVisible && update.ID != 0:
 			commands = append(commands, m.notify("job finished — ! shows output", "success"))
 		}
@@ -778,9 +780,6 @@ func (m dashboardModel) renderBody(l layout) []string {
 		if m.detailOnly {
 			pane = m.inspector.render(rect{Width: area.Width, Height: area.Height}, m.theme, true)
 		} else {
-			if l.Navigation.Height == 0 && !l.Survival {
-				// compact: a one-line switcher above the list
-			}
 			pane = view.table.renderWithTheme(rect{Width: area.Width, Height: area.Height}, m.theme, title, true, m.now, empty)
 		}
 		copy(lines, pane)
@@ -800,7 +799,6 @@ func (m dashboardModel) renderBody(l layout) []string {
 		listArea.Height, inspectorArea.Height = area.Height, area.Height
 	}
 	list := view.table.renderWithTheme(rect{Width: listArea.Width, Height: listArea.Height}, m.theme, title, m.focus == dashboardList, m.now, empty)
-	list = m.decorateOperations(list)
 	inspector := m.inspector.render(rect{Width: inspectorArea.Width, Height: inspectorArea.Height}, m.theme, m.focus == dashboardInspector)
 	var nav []string
 	if l.Wide {
@@ -821,11 +819,6 @@ func (m dashboardModel) renderBody(l layout) []string {
 		b.WriteString(padTo(at(inspector, i), inspectorArea.Width))
 		lines[offset+i] = b.String()
 	}
-	return lines
-}
-
-// decorateOperations appends a live spinner to rows that have an operation.
-func (m dashboardModel) decorateOperations(lines []string) []string {
 	return lines
 }
 
@@ -927,9 +920,6 @@ func (m dashboardModel) renderStatus(width int) string {
 			text = m.theme.OK("✓ " + text)
 		}
 		return truncate(text, width)
-	}
-	for _, view := range m.views {
-		_ = view
 	}
 	if display, ok := m.activeOperation(); ok {
 		text := display.Spinner + " " + display.Label

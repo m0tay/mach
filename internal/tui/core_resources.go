@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,6 +25,7 @@ func CoreResources(b DashboardBackend) []Resource {
 }
 
 type dashboardNetworkResource struct {
+	mu      sync.Mutex // List and Describe run on command goroutines
 	b       DashboardBackend
 	helper  HelperStatus
 	network map[string]Network
@@ -40,6 +42,8 @@ func (*dashboardNetworkResource) Columns() []Column {
 }
 
 func (r *dashboardNetworkResource) List(ctx context.Context) ([]Row, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	list, err := r.b.ListNetworks(ctx)
 	if err != nil {
 		return nil, err
@@ -59,6 +63,8 @@ func (r *dashboardNetworkResource) List(ctx context.Context) ([]Row, error) {
 }
 
 func (r *dashboardNetworkResource) Describe(ctx context.Context, row Row) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	network, err := r.b.GetNetwork(ctx, row.ID)
 	if err != nil {
 		return "", err
@@ -117,6 +123,7 @@ func healthWord(healthy bool) string {
 }
 
 type dashboardEngineResource struct {
+	mu      sync.Mutex // List and Describe run on command goroutines
 	b       DashboardBackend
 	engines map[string]Engine
 }
@@ -132,6 +139,8 @@ func (*dashboardEngineResource) Columns() []Column {
 }
 
 func (r *dashboardEngineResource) List(ctx context.Context) ([]Row, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	engines, err := r.b.ListEngines(ctx)
 	if err != nil {
 		return nil, err
@@ -146,6 +155,8 @@ func (r *dashboardEngineResource) List(ctx context.Context) ([]Row, error) {
 }
 
 func (r *dashboardEngineResource) Describe(ctx context.Context, row Row) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	engine, err := r.b.GetEngine(ctx, row.ID)
 	if err != nil {
 		return "", err
@@ -226,6 +237,7 @@ func (*dashboardEngineResource) RefreshPolicy() RefreshPolicy {
 }
 
 type dashboardDNSResource struct {
+	mu     sync.Mutex // List and Describe run on command goroutines
 	b      DashboardBackend
 	status DNSStatus
 }
@@ -239,6 +251,8 @@ func (*dashboardDNSResource) Columns() []Column {
 }
 
 func (r *dashboardDNSResource) List(ctx context.Context) ([]Row, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	status, err := r.b.DNSStatus(ctx)
 	if err != nil {
 		return nil, err
@@ -264,6 +278,8 @@ func dnsRows(status DNSStatus) []Row {
 }
 
 func (r *dashboardDNSResource) Describe(ctx context.Context, _ Row) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	status, err := r.b.DNSStatus(ctx)
 	if err != nil {
 		return "", err
@@ -276,6 +292,8 @@ func (r *dashboardDNSResource) Actions() []Action {
 	return []Action{{
 		ID: "dns.toggle", Key: "t", Label: "enable/disable DNS", Danger: DangerConfirm,
 		Execute: func(ctx context.Context, _ Row, _ Values) (ActionResult, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
 			status, err := r.b.DNSStatus(ctx)
 			if err != nil {
 				return ActionResult{}, err
@@ -290,6 +308,7 @@ func (*dashboardDNSResource) RefreshPolicy() RefreshPolicy {
 }
 
 type dashboardSystemResource struct {
+	mu     sync.Mutex // List and Describe run on command goroutines
 	b      DashboardBackend
 	status SystemStatus
 }
@@ -305,6 +324,8 @@ func (*dashboardSystemResource) Columns() []Column {
 }
 
 func (r *dashboardSystemResource) List(ctx context.Context) ([]Row, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	status, err := r.b.SystemStatus(ctx)
 	if err != nil {
 		return nil, err
@@ -328,6 +349,8 @@ func systemRows(status SystemStatus) []Row {
 }
 
 func (r *dashboardSystemResource) Describe(ctx context.Context, _ Row) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	status, err := r.b.SystemStatus(ctx)
 	if err != nil {
 		return "", err
@@ -432,9 +455,11 @@ func (*dashboardDoctorResource) RefreshPolicy() RefreshPolicy {
 // dashboardEventResource is fed by the root event stream. It intentionally
 // has no backend call: WatchEvents is a long-lived application concern.
 type dashboardEventResource struct {
-	events map[uint64]Event
-	follow bool
-	filter string
+	mu      sync.Mutex // List and Describe run on command goroutines
+	events  map[uint64]Event
+	follow  bool
+	filter  string
+	cleared uint64 // events at or below this sequence were cleared locally
 }
 
 func newEventResource() *dashboardEventResource {
@@ -448,6 +473,8 @@ func (*dashboardEventResource) Columns() []Column {
 }
 
 func (r *dashboardEventResource) List(context.Context) ([]Row, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	events := r.orderedEvents()
 	rows := make([]Row, 0, len(events))
 	for _, event := range events {
@@ -460,6 +487,8 @@ func (r *dashboardEventResource) List(context.Context) ([]Row, error) {
 }
 
 func (r *dashboardEventResource) Describe(_ context.Context, row Row) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	for _, event := range r.events {
 		if fmt.Sprintf("%d", event.Sequence) == row.ID {
 			return fmt.Sprintf("sequence: %d\ntime: %s\nkind: %s\nresource: %s\nmessage: %s", event.Sequence, event.OccurredAt.UTC().Format(time.RFC3339), event.Kind, event.Resource, event.Message), nil
@@ -471,10 +500,17 @@ func (r *dashboardEventResource) Describe(_ context.Context, row Row) (string, e
 func (r *dashboardEventResource) Actions() []Action {
 	return []Action{
 		{ID: "events.follow", Key: "f", Label: "toggle follow", Execute: func(context.Context, Row, Values) (ActionResult, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
 			r.follow = !r.follow
 			return ActionResult{}, nil
 		}},
 		{ID: "events.clear", Key: "c", Label: "clear local events", Danger: DangerConfirm, Execute: func(context.Context, Row, Values) (ActionResult, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			for sequence := range r.events {
+				r.cleared = max(r.cleared, sequence)
+			}
 			r.events = make(map[uint64]Event)
 			return ActionResult{}, nil
 		}},
@@ -488,7 +524,13 @@ func (r *dashboardEventResource) EmptyState() EmptyState {
 // Append records an event exactly once, keyed by the controller's immutable
 // sequence. The root trims its session history before passing it here.
 func (r *dashboardEventResource) Append(event Event) {
-	if event.Sequence == 0 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.add(event)
+}
+
+func (r *dashboardEventResource) add(event Event) {
+	if event.Sequence == 0 || event.Sequence <= r.cleared {
 		return
 	}
 	if _, exists := r.events[event.Sequence]; !exists {
@@ -497,9 +539,11 @@ func (r *dashboardEventResource) Append(event Event) {
 }
 
 func (r *dashboardEventResource) SetEvents(events []Event) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.events = make(map[uint64]Event, len(events))
 	for _, event := range events {
-		r.Append(event)
+		r.add(event)
 	}
 }
 
@@ -512,11 +556,21 @@ func (r *dashboardEventResource) orderedEvents() []Event {
 	return events
 }
 
-func (r *dashboardEventResource) Follow() bool { return r.follow }
+func (r *dashboardEventResource) Follow() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.follow
+}
 func (r *dashboardEventResource) SetFilter(filter string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.filter = strings.TrimSpace(strings.ToLower(filter))
 }
-func (r *dashboardEventResource) Filter() string { return r.filter }
+func (r *dashboardEventResource) Filter() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.filter
+}
 
 func matchesEvent(event Event, filter string) bool {
 	haystack := strings.ToLower(strings.Join([]string{event.Kind, event.Resource, event.Message}, "\n"))

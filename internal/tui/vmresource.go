@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type vmResource struct {
@@ -66,6 +67,7 @@ func (r *vmResource) Describe(ctx context.Context, row Row) (string, error) {
 // dashboardVMResource is the controller-neutral VM view used by the pane
 // dashboard. vmResource above remains only for the old root-model seam.
 type dashboardVMResource struct {
+	mu       sync.Mutex // List and Describe run on command goroutines
 	b        DashboardBackend
 	machines map[string]Machine
 }
@@ -79,8 +81,8 @@ func (*dashboardVMResource) Aliases() []string { return []string{"vms", "machine
 func (*dashboardVMResource) Columns() []Column {
 	return []Column{
 		{Title: "NAME", Width: 18},
-		{Title: "STATE", Width: 10},
-		{Title: "DISTRO", Width: 12},
+		{Title: "STATE", Width: 13},
+		{Title: "DISTRO", Width: 10},
 		{Title: "CPUS", Width: 5, Priority: 1},
 		{Title: "MEMORY", Width: 10, Priority: 2},
 		{Title: "IP", Width: 16, Priority: 3},
@@ -88,6 +90,8 @@ func (*dashboardVMResource) Columns() []Column {
 }
 
 func (r *dashboardVMResource) List(ctx context.Context) ([]Row, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	machines, err := r.b.ListMachines(ctx, MachineListRequest{IncludeSystem: true})
 	if err != nil {
 		return nil, err
@@ -114,6 +118,8 @@ func machineRow(machine Machine) Row {
 }
 
 func (r *dashboardVMResource) Describe(ctx context.Context, row Row) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	machine, err := r.b.GetMachine(ctx, row.ID)
 	if err != nil {
 		return "", err
@@ -147,6 +153,8 @@ func describeMachine(machine Machine) string {
 }
 
 func (r *dashboardVMResource) machine(row Row) Machine {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if machine, ok := r.machines[row.ID]; ok {
 		return machine
 	}

@@ -1,0 +1,17 @@
+MACH 1.0.0  [ok] controller                                       10:00
+VM [focus]                                                             
+NAME               STATE         DISTRO     CPUS  MEMORY               
+debian (default)   [ok] running  debian     2     2048 MiB             
+nabo               [off] stopped ubuntu     4     4096 MiB             
+                                                                       
+                                                                       
+                                                                       
+                                                                       
+                                                                       
+                                                                       
+                                                                       
+                                                                       
+                                                                       
+                                                                       
+READY  updated just now · live                                         
+j/k move  enter open  a actions  / filter  : palette  ? help  q quit   

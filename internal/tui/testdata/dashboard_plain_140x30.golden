@@ -1,0 +1,30 @@
+MACH 1.0.0  [ok] controller                                                                                                            10:00
+ NAVIGATION         │VM [focus]                                                              │debian                                        
+ Compute            │NAME               STATE         DISTRO     CPUS  MEMORY                │name: debian                                  
+ › VMs              │debian (default)   [ok] running  debian     2     2048 MiB              │state: running                                
+ Network            │nabo               [off] stopped ubuntu     4     4096 MiB              │distro: debian                                
+   Networks         │                                                                        │architecture: aarch64                         
+   DNS              │                                                                        │ip: 192.168.64.2                              
+ Engines            │                                                                        │cpus: 2                                       
+   Engines          │                                                                        │memory: 2048 MiB                              
+ System             │                                                                        │disk: 20 GiB                                  
+   Status           │                                                                        │default: true                                 
+   Doctor           │                                                                        │system: false                                 
+   Events           │                                                                        │isolated: false                               
+ Workloads          │                                                                        │                                              
+   Pods             │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+                    │                                                                        │                                              
+READY  updated just now · live                                                                                                              
+j/k move  enter open  a actions  / filter  : palette  ? help  q quit                                                                        

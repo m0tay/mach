@@ -1,0 +1,24 @@
+MACH 1.0.0  [ok] controller                                                10:00
+[1 VMs]  2 Networks   3 Engines   4 Events                                : more
+VM [focus]                                       |debian                        
+NAME               STATE         DISTRO     CPUS |name: debian                  
+debian (default)   [ok] running  debian     2    |state: running                
+nabo               [off] stopped ubuntu     4    |distro: debian                
+                                                 |architecture: aarch64         
+                                                 |ip: 192.168.64.2              
+                                                 |cpus: 2                       
+                                                 |memory: 2048 MiB              
+                                                 |disk: 20 GiB                  
+                                                 |default: true                 
+                                                 |system: false                 
+                                                 |isolated: false               
+                                                 |                              
+                                                 |                              
+                                                 |                              
+                                                 |                              
+                                                 |                              
+                                                 |                              
+                                                 |                              
+                                                 |                              
+READY  updated just now · live                                                  
+j/k move  enter open  a actions  / filter  : palette  ? help  q quit            
