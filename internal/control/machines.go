@@ -755,7 +755,9 @@ var machineBundledGuestAgent = bundledGuestAgent
 
 func cloneOrCopy(source, target string) error {
 	if err := worker.CloneDisk(source, target); err == nil {
-		return nil
+		// A clone keeps the source mode, and images from the Nix store are
+		// read-only; the VM disk must be private and writable.
+		return os.Chmod(target, 0o600)
 	}
 	in, err := os.Open(source)
 	if err != nil {

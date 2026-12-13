@@ -240,7 +240,7 @@ func (a *Agent) command(ctx context.Context, start *api.ExecStart) (*exec.Cmd, e
 	case args[0] == "":
 		return nil, status.Error(codes.InvalidArgument, "guest executable must not be empty")
 	default:
-		cmd = exec.CommandContext(ctx, args[0], args[1:]...)
+		cmd = exec.CommandContext(ctx, lookGuestPath(args[0], guestPath(identity)), args[1:]...)
 	}
 	cmd.SysProcAttr = process
 	cmd.Dir = start.GetWorkingDirectory()
@@ -254,7 +254,7 @@ func (a *Agent) command(ctx context.Context, start *api.ExecStart) (*exec.Cmd, e
 	}
 	cmd.Env = []string{
 		"HOME=" + identity.HomeDir, "USER=" + identity.Username, "LOGNAME=" + identity.Username,
-		"SHELL=" + shell, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"SHELL=" + shell, "PATH=" + guestPath(identity),
 	}
 	for _, entry := range start.GetEnvironment() {
 		key, _, ok := strings.Cut(entry, "=")
@@ -272,6 +272,46 @@ func (a *Agent) command(ctx context.Context, start *api.ExecStart) (*exec.Cmd, e
 	}
 	cmd.WaitDelay = 2 * time.Second
 	return cmd, nil
+}
+
+const fhsPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+// nixosSystemPath marks a NixOS guest, whose programs live in profiles rather
+// than the FHS directories.
+var nixosSystemPath = "/run/current-system/sw/bin"
+
+// guestPath is the PATH for guest commands: NixOS's default user PATH on
+// NixOS guests, the FHS directories elsewhere.
+func guestPath(identity *user.User) string {
+	if info, err := os.Stat(nixosSystemPath); err != nil || !info.IsDir() {
+		return fhsPath
+	}
+	return strings.Join([]string{
+		"/run/wrappers/bin",
+		identity.HomeDir + "/.nix-profile/bin",
+		"/nix/profile/bin",
+		identity.HomeDir + "/.local/state/nix/profile/bin",
+		"/etc/profiles/per-user/" + identity.Username + "/bin",
+		"/nix/var/nix/profiles/default/bin",
+		nixosSystemPath,
+		fhsPath,
+	}, ":")
+}
+
+// lookGuestPath resolves a bare command name in the guest PATH (not the
+// agent's own) and leaves names with a slash, or unresolved names, unchanged
+// so exec reports the usual error.
+func lookGuestPath(name, path string) string {
+	if strings.Contains(name, "/") {
+		return name
+	}
+	for _, directory := range filepath.SplitList(path) {
+		candidate := filepath.Join(directory, name)
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0 {
+			return candidate
+		}
+	}
+	return name
 }
 
 func loginShell(username string) string {

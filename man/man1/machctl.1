@@ -149,6 +149,24 @@ Atomically copy standard input to a regular file in the guest.
 .TP
 .BI vm " download " machine " " absolute-guest-path
 Write a guest regular file to standard output.
+.SH NIXOS GUESTS
+.B vm create nixos
+requires
+.BR --image ;
+Mach does not download NixOS images. Build one from a NixOS configuration that imports the
+.B nixosModules.mach-guest
+module of the Mach flake (example:
+.BR "nix build github:m0tay/mach#nixos-guest-image" ).
+The module runs the guest agent from the VM seed, mounts the optional
+.B /Users
+and Rosetta shares, mirrors the journal to the console log, and uses DHCP on the NAT network.
+Set
+.B services.mach-guest.user
+to an existing user; Mach never creates NixOS users. An
+.B https://
+image URL requires
+.BR --image-sha256 .
+Named networks are not supported for NixOS guests.
 .SH CONTAINER AND ENGINE COMMANDS
 .TP
 .B container setup [--package PATH] [--verify-only]

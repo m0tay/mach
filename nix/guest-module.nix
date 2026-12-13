@@ -146,6 +146,10 @@ in
       };
     };
 
+    # The Virtio console carries the journal to the host's console log. A
+    # login getty on it would hang up the line and stop that mirror.
+    systemd.services."serial-getty@hvc0".enable = false;
+
     systemd.services.mach-console-log = {
       description = "Mirror the system journal to the host console log";
       after = [ "systemd-journald.service" ];

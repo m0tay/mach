@@ -68,3 +68,25 @@ func TestDownloadRawImage(t *testing.T) {
 		t.Fatalf("bad cache file exists: %v", err)
 	}
 }
+
+func TestCloneOrCopyMakesReadOnlyImageWritable(t *testing.T) {
+	directory := t.TempDir()
+	source := filepath.Join(directory, "image.raw")
+	if err := os.WriteFile(source, make([]byte, 4096), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(directory, "disk.raw")
+	if err := cloneOrCopy(source, target); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("disk mode = %v, want 0600", info.Mode().Perm())
+	}
+	if err := os.Truncate(target, 1<<20); err != nil {
+		t.Fatalf("disk is not writable: %v", err)
+	}
+}

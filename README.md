@@ -146,6 +146,30 @@ kubectl --context mach get nodes
 
 On a fresh install, the first `machctl docker enable` creates the protected `mach-system` infrastructure VM (4 CPUs, 4 GiB, 64 GiB) and installs Docker 26.1.4 (checksum-pinned static build) and K3s v1.36.5+k3s1 inside it; this needs network access and took about a minute on the test Mac. It also writes the `docker` context `mach` and, when `kubectl` is installed, the kube context `mach` (never changing the current context); `machctl k8s kubeconfig` prints a standalone kubeconfig instead. Docker and K3s use the protected `mach-system` infrastructure VM. Docker uses dockerd; K3s uses its own containerd. Images built in Docker are not automatically available in Kubernetes. Published Docker ports are forwarded by the controller on `127.0.0.1`; domain routing depends on the controller, the macOS resolver (`machctl dns enable`), and guest service health. Use `machctl system doctor`, `machctl system status`, and `machctl dns status` to diagnose integration failures.
 
+### NixOS guests
+
+NixOS VMs are created from an image you build. Mach ships no NixOS cloud image, and the guest runs no cloud-init. Import `nixosModules.mach-guest` from this flake into your NixOS configuration. It installs the guest agent service, the optional `/Users` and Rosetta shares, console logging, and DHCP networking. The agent binary comes from the VM's seed, so it always matches the installed `machd`; a Mach upgrade needs no guest rebuild.
+
+```nix
+# in your NixOS configuration (aarch64-linux)
+imports = [ mach.nixosModules.mach-guest ];
+services.mach-guest = {
+  enable = true;
+  user = "you";            # an existing user; Mach never creates NixOS users
+};
+```
+
+An example raw EFI image builds on any aarch64-linux builder (it uses systemd-repart, so no KVM is needed):
+
+```bash
+nix build github:m0tay/mach#nixos-guest-image
+machctl vm create nixos --name dev --image ./result/nixos-guest.raw --cpus 4 --memory 4096 --disk 20 --share-users
+machctl vm start dev
+mach -m dev uname -a
+```
+
+`--image` also accepts an `https://` URL, which then needs `--image-sha256 HEX`. NixOS guests use the default NAT network (DHCP) or `--isolated`; named networks are not supported for them yet, and each VM has one disk. To change the system later, run `nixos-rebuild switch` inside the guest or with `--target-host`.
+
 ### DNS
 
 With `machctl dns enable`, a running Docker container with a published port also resolves through `mach.local`: use its container name, `service.project`, `project-service`, or image repository. For example, `curl http://web.mach.local:8080` uses the published port; HTTP clients can use the controller proxy at `http://web.mach.local:28080`. These names resolve to `127.0.0.1`, and the Docker engine and controller route supervisor must be healthy.

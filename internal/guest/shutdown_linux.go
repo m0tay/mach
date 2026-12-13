@@ -45,7 +45,7 @@ func requestGuestShutdown(ctx context.Context, reboot bool) error {
 	path := filepath.Join("/sbin", command)
 	var args []string
 	if _, err := os.Stat("/run/systemd/system"); err == nil {
-		path, args = "/usr/bin/systemctl", []string{"--no-block", command}
+		path, args = systemctlPath(), []string{"--no-block", command}
 	}
 	// The init system schedules an orderly shutdown after the command returns.
 	// Never use the force flags, since the guest must be able to flush its disk.
@@ -53,4 +53,17 @@ func requestGuestShutdown(ctx context.Context, reboot bool) error {
 		return fmt.Errorf("schedule guest %s: %w: %s", command, err, output)
 	}
 	return nil
+}
+
+// systemctlCandidates lists systemctl locations: NixOS keeps it in the system
+// profile, other distributions in /usr/bin or /bin.
+var systemctlCandidates = []string{"/run/current-system/sw/bin/systemctl", "/usr/bin/systemctl", "/bin/systemctl"}
+
+func systemctlPath() string {
+	for _, candidate := range systemctlCandidates {
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+			return candidate
+		}
+	}
+	return "/usr/bin/systemctl"
 }
