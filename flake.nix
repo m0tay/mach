@@ -39,7 +39,7 @@
         inherit mach;
       };
 
-      packages.aarch64-linux.nixos-guest-image = nixosGuest.config.system.build.images.raw-efi;
+      packages.aarch64-linux.nixos-guest-image = nixosGuest.config.system.build.image;
 
       apps.${system}.default = {
         type = "app";
