@@ -145,6 +145,9 @@ for distro in $distros; do
     options=()
     if [[ $isolated_only == 1 || $distro == ubuntu ]]; then
         options+=(--isolated)
+    else
+        # /Users is opt-in since 41bb5c3; the NAT Debian case checks the share.
+        options+=(--share-users)
     fi
     # Bash 3.2 treats an empty array as unset with nounset.
     "$ctl" vm create "$distro" --name "$machine" ${options[@]+"${options[@]}"}
