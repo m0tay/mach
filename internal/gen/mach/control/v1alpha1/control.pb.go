@@ -870,6 +870,7 @@ type CreateMachineRequest struct {
 	EnsureDefault bool                   `protobuf:"varint,11,opt,name=ensure_default,json=ensureDefault,proto3" json:"ensure_default,omitempty"`
 	ShareUsers    bool                   `protobuf:"varint,14,opt,name=share_users,json=shareUsers,proto3" json:"share_users,omitempty"`
 	Network       string                 `protobuf:"bytes,15,opt,name=network,proto3" json:"network,omitempty"`
+	ImageSha256   string                 `protobuf:"bytes,16,opt,name=image_sha256,json=imageSha256,proto3" json:"image_sha256,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -977,6 +978,13 @@ func (x *CreateMachineRequest) GetShareUsers() bool {
 func (x *CreateMachineRequest) GetNetwork() string {
 	if x != nil {
 		return x.Network
+	}
+	return ""
+}
+
+func (x *CreateMachineRequest) GetImageSha256() string {
+	if x != nil {
+		return x.ImageSha256
 	}
 	return ""
 }
@@ -4243,7 +4251,7 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
 	"\x0finclude_network\x18\x02 \x01(\bR\x0eincludeNetwork\"N\n" +
 	"\x12GetMachineResponse\x128\n" +
-	"\amachine\x18\x01 \x01(\v2\x1e.mach.control.v1alpha1.MachineR\amachine\"\x96\x03\n" +
+	"\amachine\x18\x01 \x01(\v2\x1e.mach.control.v1alpha1.MachineR\amachine\"\xb9\x03\n" +
 	"\x14CreateMachineRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x12\n" +
@@ -4257,7 +4265,8 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\x0eensure_default\x18\v \x01(\bR\rensureDefault\x12\x1f\n" +
 	"\vshare_users\x18\x0e \x01(\bR\n" +
 	"shareUsers\x12\x18\n" +
-	"\anetwork\x18\x0f \x01(\tR\anetworkJ\x04\b\t\x10\n" +
+	"\anetwork\x18\x0f \x01(\tR\anetwork\x12!\n" +
+	"\fimage_sha256\x18\x10 \x01(\tR\vimageSha256J\x04\b\t\x10\n" +
 	"J\x04\b\n" +
 	"\x10\vJ\x04\b\f\x10\rJ\x04\b\r\x10\x0eR\fvmnet_subnetR\x0evmnet_guest_ipR\fvmnet_sharedR\x0evmnet_forwards\"\x94\x01\n" +
 	"\x11NetworkAttachment\x12\x12\n" +

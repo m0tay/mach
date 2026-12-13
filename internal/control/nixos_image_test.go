@@ -1,0 +1,70 @@
+package control
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func TestNixOSCreateImageRules(t *testing.T) {
+	root := t.TempDir()
+	s := &server{root: root, nativeWorkers: true}
+	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Distro: "nixos"}); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "nixos requires --image") {
+		t.Fatalf("missing image error = %v", err)
+	}
+	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Distro: "nixos", Image: "/tmp/image.raw", Network: "lan"}); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "named networks are not supported") {
+		t.Fatalf("named network error = %v", err)
+	}
+
+	image := filepath.Join(root, "nixos.raw")
+	if err := os.WriteFile(image, bytes.Repeat([]byte("x"), 512), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldAgent, oldSeed := machineBundledGuestAgent, seedImageBuilder
+	machineBundledGuestAgent = func() ([]byte, error) { return []byte("agent"), nil }
+	seedImageBuilder = func(_ context.Context, seed, _ string) error { return os.WriteFile(seed, make([]byte, 512), 0o600) }
+	t.Cleanup(func() { machineBundledGuestAgent, seedImageBuilder = oldAgent, oldSeed })
+	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Name: "nixos", Distro: "nixos", Image: image, Isolated: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "machines", "nixos", "cidata.iso")); err != nil {
+		t.Fatalf("managed seed missing: %v", err)
+	}
+}
+
+func TestDownloadRawImage(t *testing.T) {
+	data := bytes.Repeat([]byte("x"), 512)
+	sum := sha256.Sum256(data)
+	checksum := hex.EncodeToString(sum[:])
+	old := imageDownloader
+	calls := 0
+	imageDownloader = func(_ context.Context, _ string, out io.Writer, _ int64) error {
+		calls++
+		_, err := out.Write(data)
+		return err
+	}
+	t.Cleanup(func() { imageDownloader = old })
+	root := t.TempDir()
+	if _, err := downloadRawImage(t.Context(), root, "https://example.test/image.raw", checksum); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := downloadRawImage(t.Context(), root, "https://example.test/image.raw", checksum); err != nil || calls != 1 {
+		t.Fatalf("cache reuse calls=%d err=%v", calls, err)
+	}
+	if _, err := downloadRawImage(t.Context(), root, "https://example.test/image.raw", strings.Repeat("0", 64)); err == nil {
+		t.Fatal("checksum mismatch accepted")
+	}
+	if _, err := os.Stat(filepath.Join(root, "cache", "image-"+strings.Repeat("0", 64)+".raw")); !os.IsNotExist(err) {
+		t.Fatalf("bad cache file exists: %v", err)
+	}
+}

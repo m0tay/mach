@@ -234,6 +234,13 @@ func TestParseMachineMutationCommands(t *testing.T) {
 		created.image != "/tmp/base.raw" || created.cpus != 4 || created.memory != 4096 || created.disk != 30 || !created.isolated {
 		t.Fatalf("create parse: %+v, %v", created, ok)
 	}
+	urlCreate, ok := parseAdminCommand(strings.Fields("vm create nixos --image https://example.test/nixos.raw --image-sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"))
+	if !ok || urlCreate.imageSHA256 == "" {
+		t.Fatalf("URL create parse: %+v, %v", urlCreate, ok)
+	}
+	if _, ok := parseAdminCommand(strings.Fields("vm create nixos --image-sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")); ok {
+		t.Fatal("image checksum without URL was accepted")
+	}
 	shared, ok := parseAdminCommand(strings.Fields("vm create debian --share-users"))
 	if !ok || !shared.shareUsers || shared.isolated {
 		t.Fatalf("share-users create parse: %+v, %v", shared, ok)

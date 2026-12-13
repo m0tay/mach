@@ -54,7 +54,7 @@ commands do not represent VM lifecycle operations.
 Migrate supported legacy state, or request the supported rollback path.
 .SH VM COMMANDS
 .TP
-.BI vm " create " distro " [--name " name "] [--image " URL "] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated | --network " name "] [--share-users]"
+.BI vm " create " distro " [--name " name "] [--image PATH|URL [--image-sha256 HEX]] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated | --network " name "] [--share-users]"
 Create a managed VM. Omitting
 .B --network
 uses the default NAT attachment. Named networks are declared in nix-darwin;

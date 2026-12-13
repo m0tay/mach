@@ -47,6 +47,8 @@ var downloadImageBytes = func(ctx context.Context, url string, destination io.Wr
 	return nil
 }
 
+var imageDownloader = downloadImageBytes
+
 var cloudImages = map[string]cloudImage{
 	"debian": {
 		URL:         "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-arm64.tar.xz",
@@ -86,6 +88,62 @@ func ensurePreparedImage(ctx context.Context, root, distro string) (string, erro
 	}
 	logx.From(ctx).Info("image resolve", "file", target, "cache", "miss")
 	return target, nil
+}
+
+func downloadRawImage(ctx context.Context, root, url, checksum string) (string, error) {
+	if len(checksum) != sha256.Size*2 || checksum != strings.ToLower(checksum) {
+		return "", errors.New("--image-sha256 must be 64 lowercase hexadecimal characters")
+	}
+	if _, err := hex.DecodeString(checksum); err != nil {
+		return "", errors.New("--image-sha256 must be 64 lowercase hexadecimal characters")
+	}
+	cache := filepath.Join(root, "cache")
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		return "", err
+	}
+	target := filepath.Join(cache, "image-"+checksum+".raw")
+	if err := rawImageChecksum(target, checksum); err == nil {
+		return target, nil
+	}
+	temporary, err := os.CreateTemp(cache, ".image-*.raw")
+	if err != nil {
+		return "", err
+	}
+	temporaryPath := temporary.Name()
+	defer os.Remove(temporaryPath)
+	if err := imageDownloader(ctx, url, temporary, 0); err != nil {
+		temporary.Close()
+		return "", fmt.Errorf("download image: %w", err)
+	}
+	if err := errors.Join(temporary.Sync(), temporary.Close()); err != nil {
+		return "", err
+	}
+	if err := rawImageChecksum(temporaryPath, checksum); err != nil {
+		return "", err
+	}
+	if err := validateRawImage(temporaryPath); err != nil {
+		return "", fmt.Errorf("downloaded image is invalid: %w", err)
+	}
+	if err := os.Rename(temporaryPath, target); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func rawImageChecksum(path, expected string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	digest := sha256.New()
+	if _, err := io.Copy(digest, file); err != nil {
+		return err
+	}
+	if actual := hex.EncodeToString(digest.Sum(nil)); actual != expected {
+		return fmt.Errorf("image checksum mismatch: got %s, want %s", actual, expected)
+	}
+	return nil
 }
 
 func downloadCloudImage(ctx context.Context, target string, image cloudImage) (resultErr error) {

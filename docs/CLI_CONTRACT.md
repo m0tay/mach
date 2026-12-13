@@ -24,6 +24,10 @@ host administration commands; use `machctl` for those.
 With no command, `machctl` opens the interactive dashboard. Use `machctl help`
 for the command overview.
 
+`vm create DISTRO [--name NAME] [--image PATH|URL [--image-sha256 HEX]] ...`
+accepts `debian`, `ubuntu`, and `nixos`. NixOS requires an image; HTTPS images
+require a 64-character lowercase SHA-256 checksum.
+
 | Noun | Stable verbs |
 | --- | --- |
 | `vm` | `create`, `ls`, `inspect`, `start`, `stop`, `restart`, `rm`, `default`, `logs`, `run`, `clone`, `rename`, `upload`, `download`, `export`, `import` |

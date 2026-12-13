@@ -138,6 +138,7 @@ message CreateMachineRequest {
   reserved "vmnet_subnet", "vmnet_guest_ip", "vmnet_shared", "vmnet_forwards";
   bool share_users = 14;
   string network = 15;
+  string image_sha256 = 16;
 }
 
 message NetworkAttachment {

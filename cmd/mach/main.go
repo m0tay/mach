@@ -564,10 +564,17 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		response, err = api.NewMachineServiceClient(conn).GetMachine(request,
 			&api.GetMachineRequest{Name: adminArgs.name, IncludeNetwork: true})
 	case "vm create":
+		image := adminArgs.image
+		if image != "" && !strings.Contains(image, "://") {
+			// The controller resolves paths from its own directory; send ours.
+			if absolute, absErr := filepath.Abs(image); absErr == nil {
+				image = absolute
+			}
+		}
 		response, err = api.NewMachineServiceClient(conn).CreateMachine(request, &api.CreateMachineRequest{
-			Name: adminArgs.name, Distro: adminArgs.distro, Image: adminArgs.image, Cpus: adminArgs.cpus,
+			Name: adminArgs.name, Distro: adminArgs.distro, Image: image, Cpus: adminArgs.cpus,
 			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated, ShareUsers: adminArgs.shareUsers,
-			Network: adminArgs.network,
+			Network: adminArgs.network, ImageSha256: adminArgs.imageSHA256,
 		})
 	case "vm clone":
 		response, err = api.NewMachineServiceClient(conn).CloneMachine(request,
@@ -752,6 +759,7 @@ type adminCommand struct {
 	name            string
 	distro          string
 	image           string
+	imageSHA256     string
 	cpus            uint32
 	memory          uint64
 	disk            uint64
@@ -850,6 +858,9 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		case arg == "--image" && result.command == "vm create" && result.image == "" && index+1 < len(args):
 			index++
 			result.image = args[index]
+		case arg == "--image-sha256" && result.command == "vm create" && result.imageSHA256 == "" && index+1 < len(args):
+			index++
+			result.imageSHA256 = args[index]
 		case arg == "--cpus" && result.command == "vm create" && result.cpus == 0 && index+1 < len(args):
 			index++
 			value, err := strconv.ParseUint(args[index], 10, 32)
@@ -917,6 +928,9 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		return adminCommand{}, false
 	}
 	if result.command == "vm create" && result.isolated && result.network != "" {
+		return adminCommand{}, false
+	}
+	if result.command == "vm create" && result.imageSHA256 != "" && !strings.HasPrefix(result.image, "https://") {
 		return adminCommand{}, false
 	}
 	if (result.command == "config get" || result.command == "config set") && result.configKey == "" ||

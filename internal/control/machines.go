@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -70,9 +71,19 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	}
 	var selectedNetwork networkhelper.Network
 	namedNetwork := strings.TrimSpace(req.GetNetwork())
+	nixos := strings.EqualFold(req.GetDistro(), "nixos")
+	if nixos && req.GetImage() == "" {
+		return nil, status.Error(codes.FailedPrecondition, "nixos requires --image PATH|URL; build one with: nix build github:m0tay/mach#nixos-guest-image")
+	}
+	if nixos && !s.managedVMCreation() {
+		return nil, status.Error(codes.Unavailable, "NixOS creation requires a controller with managed cloud VM support")
+	}
 	if namedNetwork != "" {
 		if req.GetIsolated() {
 			return nil, status.Error(codes.FailedPrecondition, "--isolated and --network are mutually exclusive")
+		}
+		if nixos {
+			return nil, status.Error(codes.FailedPrecondition, "named networks are not supported for NixOS guests yet; use the default NAT network or --isolated")
 		}
 		if req.GetImage() != "" || !s.managedVMCreation() {
 			return nil, status.Error(codes.FailedPrecondition, "named networks require a managed image; create the VM without --image")
@@ -120,7 +131,7 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	}
 	source := req.GetImage()
 	var agent []byte
-	managedImage := source == "" && s.managedVMCreation()
+	managedImage := (source == "" || nixos) && s.managedVMCreation()
 	id, err := randomID()
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
@@ -175,6 +186,23 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
 		lifecycleStep(ctx, "create", "image resolve", stepStarted, "file", source)
+	} else if parsed, parseErr := url.Parse(source); parseErr == nil && parsed.Scheme != "" {
+		if parsed.Scheme != "https" || parsed.Host == "" {
+			return nil, status.Error(codes.InvalidArgument, "--image URL must use https")
+		}
+		if req.GetImageSha256() == "" {
+			return nil, status.Error(codes.InvalidArgument, "--image-sha256 is required with an image URL")
+		}
+		s.imageMu.Lock()
+		source, err = downloadRawImage(ctx, s.root, source, req.GetImageSha256())
+		s.imageMu.Unlock()
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+	} else if req.GetImageSha256() != "" {
+		return nil, status.Error(codes.InvalidArgument, "--image-sha256 requires an https image URL")
+	} else if !filepath.IsAbs(source) {
+		return nil, status.Error(codes.InvalidArgument, "image path must be absolute")
 	}
 	source, err = filepath.Abs(source)
 	if err != nil {
