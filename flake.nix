@@ -3,7 +3,8 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
-  outputs = { self, nixpkgs }:
+  outputs =
+    { self, nixpkgs }:
     let
       system = "aarch64-darwin";
       pkgs = import nixpkgs { inherit system; };
@@ -11,21 +12,34 @@
       version = builtins.replaceStrings [ "\n" ] [ "" ] (builtins.readFile ./VERSION);
       # Refresh when imports change: nix-check reports the expected hash.
       vendorHash = "sha256-Q3jm20jKBqZucalcWeY2lxuR8Sx8HUkbXE9xIk5kWDM=";
-      machFor = p: p.callPackage ./nix/package.nix {
-        src = self;
-        inherit version vendorHash;
-      };
+      machFor =
+        p:
+        p.callPackage ./nix/package.nix {
+          src = self;
+          inherit version vendorHash;
+        };
       mach = machFor pkgs;
-    in {
+      nixosGuest = import ./nix/nixos-guest-image.nix {
+        inherit nixpkgs;
+        mach-guest = import ./nix/guest-module.nix;
+      };
+    in
+    {
       overlays.default = final: prev: { mach = machFor final; };
 
       darwinModules.default = import ./nix/darwin-module.nix { inherit self; };
       darwinModules.mach = self.darwinModules.default;
 
+      nixosModules.mach-guest = import ./nix/guest-module.nix;
+      nixosModules.default = self.nixosModules.mach-guest;
+      nixosConfigurations.nixos-guest-example = nixosGuest;
+
       packages.${system} = {
         default = mach;
         inherit mach;
       };
+
+      packages.aarch64-linux.nixos-guest-image = nixosGuest.config.system.build.images.raw-efi;
 
       apps.${system}.default = {
         type = "app";
