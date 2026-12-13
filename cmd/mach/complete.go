@@ -296,7 +296,7 @@ func positionalPlaceholder(command adminCommandMetadata, index int) string {
 
 func valueCompletions(command adminCommandMetadata, flag, partial string) []tui.Completion {
 	for _, candidate := range usageFlags(command) {
-		if candidate.value == flag && (candidate.arg == "PATH" || candidate.arg == "DIR" || candidate.arg == "RAW_DISK") {
+		if candidate.value == flag && (candidate.arg == "PATH" || candidate.arg == "PATH|URL" || candidate.arg == "DIR" || candidate.arg == "RAW_DISK") {
 			return pathCompletions(partial)
 		}
 	}
