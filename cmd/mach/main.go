@@ -82,10 +82,16 @@ func init() {
 func main() {
 	name := filepath.Base(os.Args[0])
 	ctx, stop := context.Background(), func() {}
-	if name == "machd" || name == "machctl" {
+	workerProcess := name == "machd" && len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "worker-")
+	switch {
+	case workerProcess:
+		// A VM worker must never outlive termination: the first signal starts a
+		// graceful guest stop, and a deadline or second signal exits it hard.
+		ctx, stop = worker.WithTerminationSignals(ctx, worker.TerminationGrace)
+	case name == "machd" || name == "machctl":
 		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	}
-	if name == "machd" && len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "worker-") {
+	if workerProcess {
 		workerContext, stopWatchdog, err := worker.WithParentWatchdog(ctx)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -564,7 +570,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			response, err = waitMachineReady(request, api.NewMachineServiceClient(conn), response.(*api.StartMachineResponse))
 		}
 	case "vm stop":
-		response, err = api.NewMachineServiceClient(conn).StopMachine(request, &api.StopMachineRequest{Name: adminArgs.name})
+		response, err = api.NewMachineServiceClient(conn).StopMachine(request, &api.StopMachineRequest{Name: adminArgs.name, Force: adminArgs.force})
 	case "vm logs":
 		logContext := request
 		if adminArgs.follow {
@@ -707,7 +713,8 @@ func adminCommandTimeout(command string) time.Duration {
 	case "container start", "container stop":
 		return 90 * time.Second
 	case "vm stop":
-		// The worker allows 30 s for guest poweroff plus 15 s for a forced stop.
+		// The worker allows 30 s for guest poweroff plus 15 s for a forced stop;
+		// the controller kills a worker still running after 50 s.
 		return 75 * time.Second
 	case "container status", "container doctor":
 		return 20 * time.Second
@@ -918,7 +925,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		case arg == "--network" && result.command == "vm create" && result.network == "" && index+1 < len(args) && args[index+1] != "" && !strings.HasPrefix(args[index+1], "-"):
 			index++
 			result.network = args[index]
-		case arg == "--force" && result.command == "vm rm" && !result.force:
+		case arg == "--force" && (result.command == "vm rm" || result.command == "vm stop") && !result.force:
 			result.force = true
 		case len(arg) > 0 && arg[0] != '-' && result.source == "" && (result.command == "vm clone" || result.command == "vm rename"):
 			result.source = arg

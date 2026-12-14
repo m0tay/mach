@@ -107,6 +107,13 @@ does;
 .B --no-wait
 returns once the VM is starting.
 .TP
+.B vm stop [machine] [--force]
+Ask the guest to power off. A guest that has not stopped after about 45
+seconds is stopped hard, and the controller kills a VM worker still running
+after 50 seconds.
+.B --force
+stops the VM at once without a guest shutdown, like pulling the power cord.
+.TP
 .BI vm " rm " machine " [--force]"
 Delete a machine. Protected infrastructure cannot be removed through this VM
 API.

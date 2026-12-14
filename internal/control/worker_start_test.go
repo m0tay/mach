@@ -4,9 +4,11 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/signal"
 	"os/user"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -43,6 +45,10 @@ func TestMain(m *testing.M) {
 		return realDownload(ctx, url, destination, maxSize)
 	}
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "worker-agent-") {
+		if os.Getenv(wedgedWorkerEnv) == "1" {
+			// Model a worker wedged mid-boot that never acts on SIGTERM.
+			signal.Ignore(syscall.SIGTERM)
+		}
 		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	}
