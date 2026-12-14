@@ -33,6 +33,7 @@ func All() []Distro {
 		{Name: "ubuntu", Title: "Ubuntu 24.04 LTS", Description: "Popular, newer packages.", Status: Stable},
 		{Name: "fedora", Title: "Fedora", Description: "Current upstream packages, SELinux.", Status: Stable},
 		{Name: "nixos", Title: "NixOS", Description: "Declarative; your config lives in /etc/nixos.", Status: Stable},
+		{Name: "arch", Title: "Arch Linux ARM", Description: "Rolling release, minimal base.", Status: Experimental},
 	}
 }
 

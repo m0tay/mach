@@ -32,11 +32,13 @@ any view, prompt, or form; `q` closes views where it is not typed text; and
 `:q`, and `ctrl+c` quit (`ctrl+c` first interrupts a running job).
 
 `vm create [DISTRO] [--name NAME] [--image PATH|URL [--image-sha256 HEX]] ...`
-accepts `debian`, `ubuntu`, `fedora` and `nixos`; without DISTRO it uses the
-`default_distro` setting (Debian until changed), and `--share-users` defaults to
-the `share_users` setting unless `--isolated` is given. Without `--image`, each uses a
-checksum-verified prebuilt image (NixOS: Mach's pinned `nixos-image-*` GitHub
-release). HTTPS images require a 64-character lowercase SHA-256 checksum.
+accepts `debian`, `ubuntu`, `fedora`, `nixos` and `arch` (Arch Linux ARM,
+experimental); without DISTRO it uses the `default_distro` setting (Debian
+until changed), and `--share-users` defaults to the `share_users` setting
+unless `--isolated` is given. Without `--image`, each uses a checksum-verified
+prebuilt image (NixOS and Arch: Mach's pinned `nixos-image-*` and
+`arch-image-*` GitHub releases). HTTPS images require a 64-character lowercase
+SHA-256 checksum.
 
 ### First-run setup
 

@@ -1,0 +1,63 @@
+name: Arch Linux ARM guest image
+
+# Builds the prebuilt Arch Linux ARM guest that `machctl vm create arch`
+# downloads when no --image is given, and publishes it as its own GitHub
+# release. Arch has no official aarch64 image, so scripts/build_arch_image.sh
+# assembles one from the PGP-verified Arch Linux ARM generic rootfs. Run it
+# when scripts/build_arch_image.sh changes or to refresh the base packages,
+# then pin the release in Mach with `just arch-image-pin RELEASE`.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release tag to create (arch-image-YYYYMMDD)
+        required: true
+      bootloader:
+        description: UEFI bootloader
+        type: choice
+        options:
+          - grub
+          - systemd-boot
+        default: grub
+
+permissions:
+  contents: write
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Validate release name
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          [[ "$RELEASE" =~ ^arch-image-[0-9]{8}(-[0-9]+)?$ ]] || { echo "release must look like arch-image-YYYYMMDD" >&2; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            arch-install-scripts libarchive-tools gnupg dirmngr gdisk dosfstools e2fsprogs xz-utils curl
+      - name: Build image
+        env:
+          BOOTLOADER: ${{ inputs.bootloader }}
+        run: sudo --preserve-env=BOOTLOADER scripts/build_arch_image.sh out
+      - name: Package
+        run: |
+          tar -C out --format=ustar -cf - disk.raw | xz -T0 -6 > arch-aarch64.tar.xz
+          sha256sum arch-aarch64.tar.xz | tee SHA256SUMS
+          ls -l arch-aarch64.tar.xz
+          cat out/build-info.txt
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          sum=$(cut -d' ' -f1 SHA256SUMS)
+          rootfs=$(sed -n 's/^rootfs_sha256=//p' out/build-info.txt)
+          gh release create "$RELEASE" arch-aarch64.tar.xz SHA256SUMS \
+            --target "$GITHUB_SHA" --latest=false \
+            --title "Arch Linux ARM guest image ($RELEASE)" \
+            --notes "Prebuilt Arch Linux ARM guest for \`machctl vm create arch\`, built by \`scripts/build_arch_image.sh\` at $GITHUB_SHA from the Arch Linux ARM generic aarch64 rootfs (PGP-verified against key 68B3537F39A313B3E574D06777193F152BDBE6A6, rootfs SHA256 \`$rootfs\`). SHA256 \`$sum\`. Community-built, not an official Arch release. Mach pins this file by checksum."
+          echo "Pin with: just arch-image-pin $RELEASE ($sum)" >> "$GITHUB_STEP_SUMMARY"

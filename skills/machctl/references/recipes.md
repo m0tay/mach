@@ -20,7 +20,8 @@ machctl vm stop "$VM"
 machctl vm rm "$VM" --json          # a running VM is refused (exit 4): stop first
 ```
 
-- `vm create` accepts `debian`, `ubuntu`, `fedora` and `nixos`, or no distro (the
+- `vm create` accepts `debian`, `ubuntu`, `fedora`, `nixos` and `arch` (Arch
+  Linux ARM, experimental, a Mach-built image), or no distro (the
   `default_distro` setting, Debian by default). Each downloads a
   checksum-verified image on first use. A fresh prebuilt NixOS guest has its
   own editable `/etc/nixos/flake.nix`, `flake.lock`, `configuration.nix` and

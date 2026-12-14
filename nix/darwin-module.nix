@@ -224,7 +224,7 @@ in
       defaultDiskGiB = nullOr types.ints.positive ''
         Disk size in GiB for `machctl vm create` without --disk (`default_disk_gib`; default 20).
       '' 40;
-      defaultDistro = nullOr (types.enum [ "debian" "ubuntu" "fedora" "nixos" ]) ''
+      defaultDistro = nullOr (types.enum [ "debian" "ubuntu" "fedora" "nixos" "arch" ]) ''
         Distro for `machctl vm create` and the first-run setup without one (`default_distro`; default debian).
       '' "ubuntu";
       shareUsers = nullOr types.bool ''

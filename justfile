@@ -94,7 +94,7 @@ go-check:
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_go_release_archive.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_port_perf_extra.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_machine_guard.py
-    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_pin_nixos_image.py
+    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_pin_guest_image.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_coverage.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_validate_user_skill.py
     ./scripts/test_stage_go_install.sh
@@ -221,7 +221,15 @@ nixos-image release:
 
 # Pin a published NixOS guest image as the `vm create nixos` default.
 nixos-image-pin release:
-    python3 scripts/pin_nixos_image.py {{release}}
+    python3 scripts/pin_guest_image.py nixos {{release}}
+
+# Build and publish the prebuilt Arch Linux ARM guest image in CI (arch-image-YYYYMMDD).
+arch-image release:
+    gh workflow run arch-image.yml --ref main -f release={{release}}
+
+# Pin a published Arch Linux ARM guest image as the `vm create arch` default.
+arch-image-pin release:
+    python3 scripts/pin_guest_image.py arch {{release}}
 
 # Check canonical version metadata for drift.
 version-check:
