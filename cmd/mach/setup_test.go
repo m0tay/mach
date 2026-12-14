@@ -20,11 +20,11 @@ func TestSetupNeeded(t *testing.T) {
 	if !setupNeeded(root, noEnv) {
 		t.Fatal("empty root must need setup")
 	}
-	if setupNeeded(root, func(k string) string { return map[string]string{"MACH_NO_SETUP": "1"}[k] }) {
-		t.Fatal("MACH_NO_SETUP=1 must suppress setup")
+	if setupNeeded(root, func(k string) string { return map[string]string{"MACH_NO_ONBOARDING": "1"}[k] }) {
+		t.Fatal("MACH_NO_ONBOARDING=1 must suppress onboarding")
 	}
 	if setupNeeded(root, func(k string) string { return map[string]string{"CI": "true"}[k] }) {
-		t.Fatal("CI must suppress setup")
+		t.Fatal("CI must suppress onboarding")
 	}
 	if err := os.MkdirAll(filepath.Join(root, "machines", "mach-system"), 0o700); err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func stubSetup(t *testing.T, result tui.SetupResult) *[][]string {
 	t.Helper()
 	root := t.TempDir()
 	t.Setenv("MACH_HOME", root)
-	t.Setenv("MACH_NO_SETUP", "")
+	t.Setenv("MACH_NO_ONBOARDING", "")
 	t.Setenv("CI", "")
 	calls := new([][]string)
 	oldWizard, oldAdmin, oldStdin, oldLoad := runSetupWizard, setupAdmin, stdinIsTerminal, loadSetupDefaults
@@ -161,7 +161,7 @@ func TestFirstRunGateNeverPromptsWithoutTerminal(t *testing.T) {
 }
 
 func TestSetupExempt(t *testing.T) {
-	for _, args := range [][]string{{"help"}, {"version"}, {"completion", "zsh"}, {"__complete", "vm"}, {"setup"}, {"skill", "install", "claude"}, {"vm", "ls", "--json"}, {"vm", "--help"}, {"system", "install"}} {
+	for _, args := range [][]string{{"help"}, {"version"}, {"completion", "zsh"}, {"__complete", "vm"}, {"onboarding"}, {"skill", "install", "claude"}, {"vm", "ls", "--json"}, {"vm", "--help"}, {"system", "install"}} {
 		if !setupExempt(args) {
 			t.Errorf("%v must not trigger setup", args)
 		}
@@ -177,5 +177,16 @@ func TestSetupRequiresTerminal(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := runSetup(t.Context(), nil, &out, &errOut); code != exitUsage || !strings.Contains(errOut.String(), "terminal") {
 		t.Fatalf("exit=%d stderr=%q", code, errOut.String())
+	}
+}
+
+func TestOnboardingRunsInteractivelyFromDashboard(t *testing.T) {
+	if !interactiveMachctl([]string{"onboarding"}) {
+		t.Fatal(":onboarding must take over the terminal")
+	}
+	for _, args := range [][]string{{"vm", "ls"}, {"onboarding", "extra"}, {}} {
+		if interactiveMachctl(args) {
+			t.Fatalf("%v must stream into a pane", args)
+		}
 	}
 }

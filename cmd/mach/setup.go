@@ -23,7 +23,7 @@ import (
 // subject to the controller's "no running VMs" rule for config writes, and
 // cannot be clobbered by a nix-darwin settings activation.
 const (
-	setupMarkerFile    = "setup"
+	setupMarkerFile    = "onboarding"
 	setupManagedFile   = "nix-managed-settings"
 	setupMarkerDone    = "completed"
 	setupMarkerSkipped = "skipped"
@@ -74,7 +74,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 // root. It never talks to the controller. A root that already holds a user VM
 // belongs to someone who has been using Mach, so it is treated as set up.
 func setupNeeded(root string, lookup func(string) string) bool {
-	if lookup("MACH_NO_SETUP") != "" && lookup("MACH_NO_SETUP") != "0" || lookup("CI") != "" {
+	if lookup("MACH_NO_ONBOARDING") != "" && lookup("MACH_NO_ONBOARDING") != "0" || lookup("CI") != "" {
 		return false
 	}
 	if _, err := os.Stat(setupMarkerPath(root)); err == nil {
@@ -196,7 +196,7 @@ func applySetup(ctx context.Context, root string, current, chosen tui.SetupChoic
 	for _, args := range settings {
 		var quiet bytes.Buffer
 		if code := setupAdmin(ctx, args, &quiet, stderr); code != 0 {
-			printError(stderr, "setup stopped: "+strings.Join(append([]string{"machctl"}, args...), " ")+" failed; nothing recorded")
+			printError(stderr, "onboarding stopped: "+strings.Join(append([]string{"machctl"}, args...), " ")+" failed; nothing recorded")
 			return code
 		}
 	}
@@ -206,17 +206,17 @@ func applySetup(ctx context.Context, root string, current, chosen tui.SetupChoic
 	}
 	for _, args := range after {
 		if code := setupAdmin(ctx, args, stdout, stderr); code != 0 {
-			printError(stderr, "setup step failed: machctl "+strings.Join(args, " ")+"; setup is recorded, rerun that command when ready")
+			printError(stderr, "onboarding step failed: machctl "+strings.Join(args, " ")+"; onboarding is recorded, rerun that command when ready")
 			return code
 		}
 	}
-	fmt.Fprintln(stdout, "Setup complete. Change any of this later with 'machctl config set' or 'machctl setup'.")
+	fmt.Fprintln(stdout, "You're set. Change any of this later with 'machctl config set' or 'machctl onboarding'.")
 	return 0
 }
 
 // runSetupFlow runs the wizard and applies it. When automatic is set (first-run
 // offer) cancelling records "skipped" so the offer is not repeated; an explicit
-// `machctl setup` that is cancelled writes nothing.
+// `machctl onboarding` that is cancelled writes nothing.
 func runSetupFlow(ctx context.Context, root string, automatic bool, in *os.File, stdout io.Writer, stderr io.Writer) int {
 	managed := managedSettings(root)
 	current := loadSetupDefaults(ctx, root)
@@ -230,7 +230,7 @@ func runSetupFlow(ctx context.Context, root string, automatic bool, in *os.File,
 	if !result.Accepted {
 		if automatic {
 			_ = markSetup(root, setupMarkerSkipped)
-			fmt.Fprintln(stdout, "Setup skipped. Run 'machctl setup' any time.")
+			fmt.Fprintln(stdout, "Onboarding skipped. Run 'machctl onboarding' any time.")
 		} else {
 			fmt.Fprintln(stdout, "Setup cancelled; nothing was changed.")
 		}
@@ -239,14 +239,14 @@ func runSetupFlow(ctx context.Context, root string, automatic bool, in *os.File,
 	return applySetup(ctx, root, current, result.Choices, managed, stdout, stderr)
 }
 
-// runSetup implements `machctl setup`.
+// runSetup implements `machctl onboarding`.
 func runSetup(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
-		printError(stderr, "Usage: machctl setup")
+		printError(stderr, "Usage: machctl onboarding")
 		return exitUsage
 	}
 	if !stdinIsTerminal() || !tuiStdoutIsTerminal(stdout) {
-		printError(stderr, "machctl setup needs a terminal; use 'machctl config set KEY VALUE' in scripts")
+		printError(stderr, "machctl onboarding needs a terminal; use 'machctl config set KEY VALUE' in scripts")
 		return exitUsage
 	}
 	root, err := stateRoot()
@@ -262,7 +262,7 @@ func setupExempt(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	if slices.Contains([]string{"help", "version", "completion", "__complete", "skill", "setup", "--help", "-h", "--version"}, args[0]) || slices.Contains(args, "--json") || slices.Contains(args, "--help") {
+	if slices.Contains([]string{"help", "version", "completion", "__complete", "skill", "onboarding", "--help", "-h", "--version"}, args[0]) || slices.Contains(args, "--json") || slices.Contains(args, "--help") {
 		return true
 	}
 	// Launchd management and host-side container setup happen before a

@@ -72,7 +72,7 @@ const (
 	setupFinished
 )
 
-// SetupModel is the bubbletea model for `machctl setup`.
+// SetupModel is the bubbletea model for `machctl onboarding`.
 type SetupModel struct {
 	opts     SetupOptions
 	steps    []*setupStep
@@ -315,7 +315,7 @@ func SetupSummaryLines(c SetupChoices, managed map[string]bool) []string {
 func (m SetupModel) View() tea.View {
 	t := m.opts.Theme
 	var b strings.Builder
-	b.WriteString(t.Bold("Mach setup") + "\n\n")
+	b.WriteString(t.Bold("Welcome to Mach") + "\n\n")
 	switch m.phase {
 	case setupWelcome:
 		b.WriteString("Pick defaults for new VMs, or accept the recommended ones.\n\n")

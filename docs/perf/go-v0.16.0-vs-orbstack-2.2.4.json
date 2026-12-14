@@ -1,0 +1,343 @@
+{
+  "host": {
+    "platform": "macOS-27.2-arm64-64bit",
+    "model": "MacBookPro18,1",
+    "os_build": "26B123"
+  },
+  "mach": {
+    "version": "machctl 0.0.0-dev",
+    "machine": {
+      "distro": "ubuntu",
+      "cpus": 4,
+      "memory_mib": "4096",
+      "disk_gib": "20"
+    }
+  },
+  "orbstack": {
+    "version": "Version: 2.2.4 (2020400)",
+    "config": {
+      "cpu": "4",
+      "memory_mib": "4096",
+      "rosetta": "true"
+    }
+  },
+  "results": {
+    "mach": {
+      "boot_ready_ms": {
+        "samples": [
+          4350.452500000003,
+          4340.671291999996,
+          4354.130708999996
+        ],
+        "median": 4350.452500000003,
+        "p95": 4354.130708999996,
+        "min": 4340.671291999996
+      },
+      "boot_started_processes": {
+        "36648": "machd",
+        "36650": "/System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine",
+        "36651": "/System/Library/PrivateFrameworks/AppSSO.framework/Support/AppSSOAgent.app/Contents/MacOS/AppSSOAgent",
+        "36652": "/System/Library/Frameworks/GSS.framework/Helpers/GSSCred",
+        "36653": "/System/Library/PrivateFrameworks/AppSSO.framework/Support/AppSSODaemon",
+        "36654": "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/XPCServices/com.apple.hiservices-xpcservice.xpc/Contents/MacOS/com.apple.hiservices-xpcservice",
+        "36659": "rtadvd",
+        "36663": "sleep",
+        "36664": "/bin/ps"
+      },
+      "warm_exec_ms": {
+        "samples": [
+          52.91975,
+          54.8215,
+          54.491583,
+          56.282166,
+          51.09875,
+          53.773625,
+          54.3505,
+          54.625667,
+          54.095083,
+          54.427166,
+          54.177292,
+          53.255125,
+          55.159208,
+          53.617333,
+          54.5095,
+          53.427625,
+          54.500666,
+          53.478292,
+          57.32475,
+          55.376042,
+          56.275708,
+          52.55375,
+          57.2825,
+          53.447125,
+          55.142792,
+          63.108375,
+          45.607833,
+          54.212875,
+          54.549708,
+          55.082541
+        ],
+        "median": 54.459374499999996,
+        "p95": 57.32475,
+        "min": 45.607833
+      },
+      "share_io": {
+        "write_mib_per_s": 820.1369244224602,
+        "cold_read_mib_per_s": 1686.51839359123,
+        "small_create_ms": 705.914,
+        "small_stat_ms": 234.875,
+        "small_delete_ms": 303.372,
+        "files": 2000,
+        "mib": 256
+      },
+      "idle_host": {
+        "pids": [
+          33854,
+          36648,
+          36650,
+          36651,
+          36652,
+          36653,
+          36654,
+          36659
+        ],
+        "seconds": 60.915464459,
+        "cpu_percent": 101.48490297009687,
+        "median_rss_mib": 924.96875,
+        "max_rss_mib": 1043.0
+      },
+      "guest_memory": {
+        "used_mib": 502,
+        "total_mib": 3905
+      },
+      "docker": {
+        "api_ps_ms": {
+          "samples": [
+            133.449916,
+            125.978459,
+            129.858292,
+            130.093417,
+            120.719,
+            120.608042,
+            124.756083,
+            132.773958,
+            127.732834,
+            118.49875,
+            128.7705,
+            131.450834,
+            124.069875,
+            130.424791,
+            117.823708,
+            123.993334,
+            128.109125,
+            125.789958,
+            117.988083,
+            129.348875,
+            129.106958,
+            131.881708,
+            123.328917,
+            122.665208,
+            54.591291,
+            127.303667,
+            128.591542,
+            115.681625,
+            135.286208,
+            132.8515
+          ],
+          "median": 127.5182505,
+          "p95": 133.449916,
+          "min": 54.591291
+        },
+        "run_rm_true_ms": {
+          "samples": [
+            954.817208,
+            806.180708,
+            994.728291,
+            1025.235083,
+            951.451958,
+            1057.169417,
+            931.687416,
+            988.720208,
+            1006.895166,
+            1023.128875
+          ],
+          "median": 991.7242495,
+          "p95": 1057.169417,
+          "min": 806.180708
+        }
+      }
+    },
+    "orbstack": {
+      "boot_ready_ms": {
+        "samples": [
+          351.35950000000093,
+          255.68450000000098,
+          253.24774999999988
+        ],
+        "median": 255.68450000000098,
+        "p95": 351.35950000000093,
+        "min": 253.24774999999988
+      },
+      "boot_started_processes": {
+        "36966": "/bin/ps"
+      },
+      "warm_exec_ms": {
+        "samples": [
+          28.195458,
+          23.298292,
+          23.788208,
+          23.104958,
+          24.2325,
+          24.416125,
+          24.828,
+          22.800083,
+          23.924625,
+          25.879292,
+          24.046166,
+          24.363458,
+          23.366125,
+          24.855166,
+          24.088417,
+          27.894791,
+          34.073583,
+          25.049709,
+          29.242125,
+          24.177,
+          24.248417,
+          27.972125,
+          27.195833,
+          28.276291,
+          23.925875,
+          23.356167,
+          25.292125,
+          24.986208,
+          24.251125,
+          23.797708
+        ],
+        "median": 24.307291499999998,
+        "p95": 29.242125,
+        "min": 22.800083
+      },
+      "share_io": {
+        "write_mib_per_s": 1179.310471908456,
+        "cold_read_mib_per_s": 2218.0249181236895,
+        "small_create_ms": 237.367,
+        "small_stat_ms": 72.292,
+        "small_delete_ms": 109.582,
+        "files": 2000,
+        "mib": 256
+      },
+      "cold_start_ready_ms": {
+        "samples": [
+          1039.7233329999976,
+          1023.4200829999907,
+          865.8658330000151
+        ],
+        "median": 1023.4200829999907,
+        "p95": 1039.7233329999976,
+        "min": 865.8658330000151
+      },
+      "cold_start_processes": {
+        "37148": "/Applications/OrbStack.app/Contents/Frameworks/OrbStack Helper.app/Contents/MacOS/OrbStack Helper",
+        "37154": "rtadvd",
+        "37170": "/Applications/OrbStack.app/Contents/MacOS/sparkle-cli",
+        "37176": "/bin/ps"
+      },
+      "idle_host": {
+        "pids": [
+          33556,
+          37148,
+          37154,
+          37200
+        ],
+        "seconds": 60.419838083,
+        "cpu_percent": 1.0758055973388758,
+        "median_rss_mib": 586.984375,
+        "max_rss_mib": 1389.609375
+      },
+      "guest_memory": {
+        "used_mib": 348,
+        "total_mib": 3986
+      },
+      "docker": {
+        "api_ps_ms": {
+          "samples": [
+            28.303,
+            41.422417,
+            25.705459,
+            29.444292,
+            26.446708,
+            24.989542,
+            25.185792,
+            24.667416,
+            25.011875,
+            24.55825,
+            25.39925,
+            25.525417,
+            26.135959,
+            29.104125,
+            25.185125,
+            24.87875,
+            25.693666,
+            25.359042,
+            24.953042,
+            25.012042,
+            23.85,
+            24.163375,
+            25.508125,
+            27.07325,
+            25.923542,
+            27.832916,
+            27.203417,
+            24.851708,
+            25.745625,
+            24.258792
+          ],
+          "median": 25.4536875,
+          "p95": 29.444292,
+          "min": 23.85
+        },
+        "run_rm_true_ms": {
+          "samples": [
+            227.715667,
+            210.873709,
+            222.406334,
+            215.024833,
+            271.216417,
+            198.722125,
+            204.728167,
+            238.061708,
+            236.41,
+            247.737541
+          ],
+          "median": 225.06100049999998,
+          "p95": 271.216417,
+          "min": 198.722125
+        }
+      }
+    }
+  },
+  "idle_settled": {
+    "orb": {
+      "pids": [
+        33556,
+        37148
+      ],
+      "seconds": 60.115132083,
+      "cpu_percent": 0.6487551245192857,
+      "median_rss_mib": 424.5,
+      "max_rss_mib": 465.578125
+    },
+    "mach": {
+      "pids": [
+        33854,
+        36648,
+        36650
+      ],
+      "seconds": 60.115304208000005,
+      "cpu_percent": 1.1477942415671485,
+      "median_rss_mib": 85.6015625,
+      "max_rss_mib": 109.609375
+    }
+  }
+}

@@ -383,7 +383,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if args[0] == "skill" {
 		return runSkill(args, stdout, stderr)
 	}
-	if args[0] == "setup" {
+	if args[0] == "onboarding" {
 		return runSetup(ctx, args[1:], stdout, stderr)
 	}
 	if code := firstRunGate(ctx, args, stdout, stderr); code >= 0 {

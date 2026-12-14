@@ -122,7 +122,7 @@ let
     shareUsers = "share_users";
   };
   managedSettings = lib.filterAttrs (_: value: value != null) cfg.settings;
-  # `machctl setup` reads this list and neither asks about nor writes these
+  # `machctl onboarding` reads this list and neither asks about nor writes these
   # keys: what nix-darwin sets wins.
   managedSettingsFile = pkgs.writeText "mach-managed-settings" (
     lib.concatMapStrings (name: "${settingKeys.${name}}\n") (lib.attrNames managedSettings)

@@ -200,10 +200,18 @@ func tuiShell(conn *grpc.ClientConn) tui.Shell {
 			// machctl; NO_COLOR keeps the pane free of escape codes.
 			cmd := exec.Command(self, args...)
 			cmd.Args[0] = "machctl"
-			cmd.Env = append(os.Environ(), "NO_COLOR=1")
+			if !interactiveMachctl(args) {
+				cmd.Env = append(os.Environ(), "NO_COLOR=1")
+			}
 			return cmd
 		},
+		Interactive: interactiveMachctl,
 	}
+}
+
+// interactiveMachctl names dashboard ":" commands that need the terminal.
+func interactiveMachctl(args []string) bool {
+	return len(args) == 1 && args[0] == "onboarding"
 }
 
 func runTUI(ctx context.Context, stdout, stderr io.Writer) int {

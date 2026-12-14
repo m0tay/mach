@@ -72,7 +72,7 @@ var publicAdminCommands = []adminCommandMetadata{
 	{group: "completion", verb: "bash", usage: "completion bash|fish|zsh", desc: "Shell completion script"},
 	{group: "completion", verb: "fish"},
 	{group: "completion", verb: "zsh"},
-	{group: "setup", usage: "setup", desc: "Choose defaults for new VMs (interactive)"},
+	{group: "onboarding", usage: "onboarding", desc: "Pick your defaults (runs on first use)"},
 	{group: "version", usage: "version", desc: "Print the machctl version"},
 }
 

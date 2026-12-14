@@ -668,6 +668,9 @@ func (m dashboardModel) runRaw(args []string) (tea.Model, tea.Cmd) {
 	if m.shell.Command == nil {
 		return m, m.notify("machctl commands are unavailable here", "error")
 	}
+	if m.shell.Interactive != nil && m.shell.Interactive(args) {
+		return m, m.jobs.execProcess(m.shell.Command(args))
+	}
 	id, cmd, err := m.jobs.startCommand(args, m.shell.Command(args))
 	if err != nil {
 		return m, m.notify(err.Error(), "error")

@@ -202,6 +202,10 @@ type Shell struct {
 	// Command returns the unstarted process for args. The dashboard sets its
 	// stdout and stderr (stdin stays empty), starts it, and can interrupt it.
 	Command func(args []string) *exec.Cmd
+	// Interactive reports commands that need the terminal, such as
+	// "onboarding": the dashboard suspends and hands the terminal over
+	// instead of streaming piped output into a pane.
+	Interactive func(args []string) bool
 	// Risk reports whether a raw machctl command needs a default-No confirmation.
 	Risk func(args []string) Danger
 }

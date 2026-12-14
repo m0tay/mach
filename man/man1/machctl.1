@@ -1,4 +1,4 @@
-.TH MACHCTL 1 "December 14, 2026" "Mach 0.36.0" "Machctl Manual"
+.TH MACHCTL 1 "December 14, 2026" "Mach 0.37.0" "Machctl Manual"
 .SH NAME
 machctl \- administer Mach virtual machines and host services
 .SH SYNOPSIS
@@ -10,7 +10,7 @@ machctl \- administer Mach virtual machines and host services
 .B machctl completion
 .BR bash | fish | zsh
 .br
-.B machctl setup
+.B machctl onboarding
 .br
 .B machctl version
 .SH DESCRIPTION
@@ -323,8 +323,8 @@ Exits with the unavailable status when enabled but unreachable; the resolver
 state does not affect the exit status.
 .SH OTHER COMMANDS
 .TP
-.B setup
-Interactive first-run setup (needs a terminal). Asks for the default distro
+.B onboarding
+Interactive onboarding, also run on first use (needs a terminal). Asks for the default distro
 (Debian preselected), CPUs, memory, disk, host
 .B /Users
 sharing, Rosetta, DNS, the Docker and K3s engine, the Linux Nix builder, and
@@ -348,14 +348,14 @@ cancels without changing anything. Settings that nix-darwin manages
 (listed in
 .BR $MACH_HOME/nix-managed-settings )
 are not asked about and never written. Completion is recorded in the file
-.B setup
+.B onboarding
 in the state root. A terminal
 .B machctl
 or bare
 .B mach
-offers setup once on a state root with no VMs and no such file; no terminal,
+opens onboarding once on a state root with no VMs and no such file; no terminal,
 .BR --json ,
-.B MACH_NO_SETUP=1
+.B MACH_NO_ONBOARDING=1
 or
 .B CI
 never prompts.

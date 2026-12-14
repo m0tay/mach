@@ -40,9 +40,9 @@ prebuilt image (NixOS and Arch: Mach's pinned `nixos-image-*` and
 `arch-image-*` GitHub releases). HTTPS images require a 64-character lowercase
 SHA-256 checksum.
 
-### First-run setup
+### Onboarding
 
-`machctl setup` is an interactive wizard (bubbletea; needs a TTY on stdin and
+`machctl onboarding` is an interactive wizard that also runs on first use (bubbletea; needs a TTY on stdin and
 stdout, else exit 2). On the first screen `enter` accepts the recommended
 defaults (Debian, current CPU/memory/disk, no `/Users` share, current Rosetta
 and DNS, no Docker/K3s, create the first VM), `c` customizes one
@@ -51,17 +51,17 @@ question at a time (`up`/`down`, `y`/`n`, `enter`, `left` to go back), and
 existing paths: `config set default_distro|default_cpus|default_memory_mib|
 default_disk_gib|share_users|rosetta` (only values that changed), `dns
 enable|disable`, `docker enable`, and `vm create DISTRO`. The optional Linux
-Nix builder is not part of setup; enable it later with `machctl builder enable`.
+Nix builder is not part of onboarding; enable it later with `machctl builder enable`.
 
-Completion is a marker file `<state root>/setup` (`completed` or `skipped`), not
+Completion is a marker file `<state root>/onboarding` (`completed` or `skipped`), not
 a config key: it needs no controller, is not blocked by the "no running VMs"
 rule for config writes, and nix-darwin cannot overwrite it. First-run offer:
 `machctl` (any command except `help`, `version`, `completion`, `skill`,
 `setup`, `system start|stop|restart|install|uninstall`, `container setup|dns`)
-and a bare `mach` with no default VM offer setup once, only when stdin and
-stdout are terminals, `--json` is absent, `MACH_NO_SETUP` and `CI` are unset,
+and a bare `mach` with no default VM open onboarding once, only when stdin and
+stdout are terminals, `--json` is absent, `MACH_NO_ONBOARDING` and `CI` are unset,
 no marker exists and the state root has no user VM. Cancelling that automatic
-offer records `skipped`; cancelling an explicit `machctl setup` records nothing.
+offer records `skipped`; cancelling an explicit `machctl onboarding` records nothing.
 Everything else never prompts and uses the defaults (Debian).
 
 nix-darwin: `programs.mach.settings` keys (now including `defaultDistro` and
@@ -80,7 +80,7 @@ summary, and never writes them, so nix-darwin wins.
 | `config` | `list`, `get`, `set` |
 | `system` | `status`, `logs`, `doctor`, `start`, `stop`, `restart`, `install`, `uninstall`, `migrate` |
 | `container` | `setup`, `dns`, `start`, `stop`, `status`, `doctor` |
-| `setup` | (no verb) |
+| `onboarding` | (no verb) |
 | `skill` | `install` |
 | `completion` | `bash`, `fish`, `zsh` |
 | `version` | (no verb) |
