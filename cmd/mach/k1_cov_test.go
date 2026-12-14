@@ -212,7 +212,7 @@ func TestK1CompletionControllerAndFlags(t *testing.T) {
 	if got := completeMachctl(t.Context(), source, []string{"vm", "create", "--", ""}); len(got) == 0 {
 		t.Fatal("flag completions are empty")
 	}
-	if got := completeMachctl(t.Context(), source, []string{"vm", "create", "--name", "", ""}); len(got) != 3 || got[0].Value != "debian" {
+	if got := completeMachctl(t.Context(), source, []string{"vm", "create", "--name", "", ""}); len(got) != 4 || got[0].Value != "debian" {
 		t.Fatalf("distro completions=%v", got)
 	}
 	if got := completeMachctl(t.Context(), source, []string{"vm", "stop", ""}); len(got) != 1 || got[0].Value != "dev" {

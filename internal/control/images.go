@@ -68,13 +68,23 @@ var cloudImages = map[string]cloudImage{
 		Filename:    "ubuntu-24.04-server-cloudimg-arm64.raw",
 		Archive:     "qcow2",
 	},
+	// Fedora's release tree is immutable once published, so the pinned
+	// release URL stays valid; its CHECKSUM file is GPG-clearsigned BSD-style
+	// SHA256 lines.
+	"fedora": {
+		URL:         "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2",
+		ChecksumURL: "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/Fedora-Cloud-45-1.4-aarch64-CHECKSUM",
+		Checksum:    "sha256",
+		Filename:    "Fedora-Cloud-Base-Generic-45-1.4.aarch64.raw",
+		Archive:     "qcow2",
+	},
 	"nixos": nixosCloudImage(),
 }
 
 func ensurePreparedImage(ctx context.Context, root, distro string) (string, error) {
 	image, ok := cloudImages[strings.ToLower(distro)]
 	if !ok {
-		return "", fmt.Errorf("unsupported distribution %q; supported: debian, ubuntu, nixos", distro)
+		return "", fmt.Errorf("unsupported distribution %q; supported: debian, ubuntu, fedora, nixos", distro)
 	}
 	cache := filepath.Join(root, "cache")
 	if err := os.MkdirAll(cache, 0o700); err != nil {
@@ -289,6 +299,10 @@ func checksumForFile(manifest []byte, filename string, size int) (string, error)
 	scanner := bufio.NewScanner(bytes.NewReader(manifest))
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
+		// BSD style, as in Fedora's CHECKSUM: "SHA256 (file) = hex".
+		if len(fields) == 4 && fields[2] == "=" && strings.HasPrefix(fields[1], "(") && strings.HasSuffix(fields[1], ")") {
+			fields = []string{fields[3], strings.TrimSuffix(strings.TrimPrefix(fields[1], "("), ")")}
+		}
 		if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == filename {
 			checksum := strings.ToLower(fields[0])
 			decoded, err := hex.DecodeString(checksum)

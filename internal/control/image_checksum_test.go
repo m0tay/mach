@@ -1,6 +1,7 @@
 package control
 
 import (
+	"github.com/m0tay/mach/internal/distro"
 	"strings"
 	"testing"
 )
@@ -46,5 +47,23 @@ func TestChecksumForFileRejectsMissingAndMalformedEntries(t *testing.T) {
 	}
 	if _, err := checksumForFile([]byte(strings.Repeat("0", 64)+"  other.img\n"), "wanted.img", 32); err == nil {
 		t.Fatal("missing checksum was accepted")
+	}
+}
+
+func TestChecksumForFileBSDStyle(t *testing.T) {
+	const checksum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	manifest := []byte("-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n# other.qcow2: 1 bytes\nSHA256 (other.qcow2) = " +
+		strings.Repeat("1", 64) + "\nSHA256 (wanted.qcow2) = " + checksum + "\n")
+	got, err := checksumForFile(manifest, "wanted.qcow2", 32)
+	if err != nil || got != checksum {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestEveryDistroHasCloudImage(t *testing.T) {
+	for _, d := range distro.All() {
+		if _, ok := cloudImages[d.Name]; !ok {
+			t.Errorf("distro %q has no cloudImages entry", d.Name)
+		}
 	}
 }
