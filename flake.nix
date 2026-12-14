@@ -21,8 +21,14 @@
       mach = machFor pkgs;
       nixosGuest = import ./nix/nixos-guest-image.nix {
         inherit nixpkgs;
-        mach-guest = import ./nix/guest-module.nix;
+        mach-guest = self.nixosModules.mach-guest;
       };
+      nixosGuestCheck =
+        checkPkgs:
+        import ./nix/nixos-guest-test.nix {
+          inherit nixpkgs nixosGuest;
+          pkgs = checkPkgs;
+        };
     in
     {
       overlays.default = final: prev: { mach = machFor final; };
@@ -75,6 +81,7 @@
       checks.${system} = {
         build = mach;
         network-module = import ./nix/network-module-test.nix { inherit self pkgs; };
+        nixos-guest-config = nixosGuestCheck pkgs;
         go-version = pkgs.runCommand "mach-go-version" { nativeBuildInputs = [ go ]; } ''
           case "$(go env GOVERSION)" in
             go1.27.*) touch $out ;;
@@ -82,5 +89,6 @@
           esac
         '';
       };
+      checks.aarch64-linux.nixos-guest-config = nixosGuestCheck nixosGuest.pkgs;
     };
 }

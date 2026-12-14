@@ -5,7 +5,7 @@
 # also works on aarch64-linux builders without KVM.
 nixpkgs.lib.nixosSystem {
   modules = [
-    { nixpkgs.hostPlatform = "aarch64-linux"; }
+    ./nixos-guest/configuration.nix
     "${nixpkgs}/nixos/modules/image/repart.nix"
     mach-guest
     (
@@ -18,40 +18,14 @@ nixpkgs.lib.nixosSystem {
       let
         efiArch = config.nixpkgs.hostPlatform.efiArch;
         closure = pkgs.closureInfo { rootPaths = [ config.system.build.toplevel ]; };
+        guestConfigSources = {
+          "flake.nix" = "${./nixos-guest/flake.nix}";
+          "flake.lock" = "${../flake.lock}";
+          "configuration.nix" = "${./nixos-guest/configuration.nix}";
+          "guest-module.nix" = "${./nixos-guest/guest-module.nix}";
+        };
       in
       {
-        services.mach-guest = {
-          enable = true;
-          user = "mach";
-        };
-
-        users.users.mach = {
-          isNormalUser = true;
-          # No password: reach the guest through `mach -m NAME` (the agent runs
-          # commands as this user) or add SSH keys in your own configuration.
-          extraGroups = [ "wheel" ];
-        };
-        security.sudo.wheelNeedsPassword = false;
-        services.openssh = {
-          enable = true;
-          settings.PasswordAuthentication = false;
-        };
-        nix.settings.experimental-features = [
-          "nix-command"
-          "flakes"
-        ];
-
-        fileSystems."/" = {
-          device = "/dev/disk/by-partlabel/nixos";
-          fsType = "ext4";
-          autoResize = true;
-        };
-        fileSystems."/boot" = {
-          device = "/dev/disk/by-partlabel/ESP";
-          fsType = "vfat";
-          options = [ "umask=0077" ];
-        };
-
         # repart copies the store without a Nix database; register it once so
         # nix and nixos-rebuild work inside the guest.
         boot.postBootCommands = ''
@@ -61,6 +35,21 @@ nixpkgs.lib.nixosSystem {
           fi
         '';
 
+        # Store files are read-only; stage writable copies for repart before it
+        # populates the image, so guest edits need no boot-time setup.
+        system.build.image = config.image.repart.image.overrideAttrs (old: {
+          preBuild = (old.preBuild or "") + ''
+            mkdir -p guest-config
+            ${lib.concatStringsSep "\n" (
+              lib.mapAttrsToList (name: source: ''
+                install -m 0644 ${source} guest-config/${name}
+                substituteInPlace repart.d/20-root.conf \
+                  --replace-fail "CopyFiles=${source}:/etc/nixos/${name}" "CopyFiles=$PWD/guest-config/${name}:/etc/nixos/${name}"
+              '') guestConfigSources
+            )}
+          '';
+        });
+
         image.repart = {
           enable = true;
           name = "nixos-guest";
@@ -68,6 +57,9 @@ nixpkgs.lib.nixosSystem {
             "10-esp" = {
               contents = {
                 "/EFI/BOOT/BOOT${lib.toUpper efiArch}.EFI".source =
+                  "${config.systemd.package}/lib/systemd/boot/efi/systemd-boot${efiArch}.efi";
+                # bootctl update detects an installed loader at this path.
+                "/EFI/systemd/systemd-boot${efiArch}.efi".source =
                   "${config.systemd.package}/lib/systemd/boot/efi/systemd-boot${efiArch}.efi";
                 "/EFI/Linux/${config.system.boot.loader.ukiFile}".source =
                   "${config.system.build.uki}/${config.system.boot.loader.ukiFile}";
@@ -81,7 +73,12 @@ nixpkgs.lib.nixosSystem {
             };
             "20-root" = {
               storePaths = [ config.system.build.toplevel ];
-              contents."/nix-path-registration".source = "${closure}/registration";
+              contents = {
+                "/nix-path-registration".source = "${closure}/registration";
+              }
+              // lib.mapAttrs' (
+                name: source: lib.nameValuePair "/etc/nixos/${name}" { inherit source; }
+              ) guestConfigSources;
               repartConfig = {
                 Type = "root";
                 Format = "ext4";
@@ -91,8 +88,6 @@ nixpkgs.lib.nixosSystem {
             };
           };
         };
-
-        system.stateVersion = "26.11";
       }
     )
   ];

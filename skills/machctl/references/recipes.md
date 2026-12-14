@@ -21,10 +21,20 @@ machctl vm rm "$VM" --json          # a running VM is refused (exit 4): stop fir
 ```
 
 - `vm create` accepts `debian`, `ubuntu` and `nixos`. Each downloads a
-  checksum-verified image on first use. NixOS can also boot your own image
-  with `--image PATH|URL` (an HTTPS image also needs `--image-sha256 HEX`).
-  NixOS guests use NAT or `--isolated`, not `--network`; customize one with
-  `mach -m VM sudo nixos-rebuild switch --flake ...`.
+  checksum-verified image on first use. A fresh prebuilt NixOS guest has its
+  own editable `/etc/nixos/flake.nix`, `flake.lock`, `configuration.nix` and
+  local Mach guest module, plus Vim and Git. Edit and rebuild inside the guest:
+
+  ```sh
+  mach -m VM
+  sudoedit /etc/nixos/configuration.nix
+  sudo nixos-rebuild switch
+  ```
+
+  The lock pins the image's nixpkgs revision. The VM keeps its edits across
+  rebuilds and reboots, and each new VM starts with the original image files.
+  Use `--image PATH|URL` to boot a custom image (an HTTPS image also needs
+  `--image-sha256 HEX`). NixOS guests support NAT and `--isolated`.
   Size with `--cpus N --memory MIB --disk GIB`.
 - Without `--name`, the name is derived from the distro and auto-incremented;
   always pass `--name` so you know what you own.

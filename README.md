@@ -153,9 +153,18 @@ machctl vm create nixos --name dev --cpus 4 --memory 8192 --disk 40 --share-user
 mach -m dev
 ```
 
-With no `--image`, Mach downloads its prebuilt NixOS guest from a `nixos-image-*` GitHub release, checks it against the SHA256 pinned in Mach's source, and caches it under `~/.mach/cache`. That guest is `nixosConfigurations.nixos-guest-example` from this flake: user `mach` with passwordless sudo, SSH (no keys yet), flakes enabled, DHCP on the default NAT network, and the optional `/Users` and Rosetta shares. The guest runs no cloud-init. The agent binary comes from the VM's seed, so it always matches the installed `machd`, and a Mach upgrade needs no guest rebuild.
+With no `--image`, Mach downloads its prebuilt NixOS guest from a `nixos-image-*` GitHub release, checks it against the SHA256 pinned in Mach's source, and caches it under `~/.mach/cache`. The fresh guest includes its own editable `/etc/nixos/flake.nix`, `flake.lock`, `configuration.nix`, and local Mach guest module, with Vim and Git installed. It has user `mach` with passwordless sudo, SSH (no keys yet), flakes enabled, DHCP on the default NAT network, and optional `/Users` and Rosetta shares. The guest runs no cloud-init. The agent binary comes from the VM's seed, so it always matches the installed `machd`, and a Mach upgrade needs no guest rebuild.
 
-Make it yours with `nixos-rebuild`; packages come from cache.nixos.org. Keep the configuration on the Mac (visible in the guest under `/Users` with `--share-users`) and extend the example, or import the module into any NixOS configuration:
+Edit the guest's configuration and rebuild from inside the guest:
+
+```bash
+sudoedit /etc/nixos/configuration.nix
+sudo nixos-rebuild switch
+```
+
+The lock file pins the same nixpkgs revision used to build the image. If you change the guest hostname, select the local configuration explicitly with `sudo nixos-rebuild switch --flake /etc/nixos#default`. Edits persist on the VM's disk across rebuilds and reboots. Each new VM starts with the image's original configuration, and packages come from cache.nixos.org.
+
+You can also keep configuration on the Mac (visible in the guest under `/Users` with `--share-users`) and extend the example, or import the module into any NixOS configuration:
 
 ```nix
 # flake.nix on the Mac; inputs.mach.url = "github:m0tay/mach";
@@ -174,7 +183,7 @@ nixosConfigurations.dev = mach.nixosConfigurations.nixos-guest-example.extendMod
 mach -m dev sudo nixos-rebuild switch --flake /Users/you/config#dev
 ```
 
-To boot your own image instead, build a raw EFI disk on an aarch64-linux builder (the example uses systemd-repart, so no KVM is needed) and pass it with `--image`:
+To boot your own image, build a raw EFI disk on aarch64 Linux and pass it with `--image`. The example uses systemd-repart and needs no KVM:
 
 ```bash
 nix build .#nixosConfigurations.dev.config.system.build.image

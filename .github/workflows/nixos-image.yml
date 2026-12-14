@@ -2,7 +2,7 @@ name: NixOS guest image
 
 # Builds the prebuilt NixOS guest that `machctl vm create nixos` downloads
 # when no --image is given, and publishes it as its own GitHub release. Run it
-# when nix/guest-module.nix, nix/nixos-guest-image.nix or nixpkgs changes,
+# when nix/nixos-guest/, nix/nixos-guest-image.nix or flake.lock changes,
 # then pin the release in Mach with `just nixos-image-pin RELEASE`.
 on:
   workflow_dispatch:
@@ -29,6 +29,8 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
+      - name: Evaluate the bundled guest configuration
+        run: nix eval --raw .#checks.aarch64-linux.nixos-guest-config.drvPath
       # systemd-repart assembles the disk without a VM (no KVM), but inside the
       # Nix sandbox it needs unprivileged user namespaces, which Ubuntu 24.04
       # runners restrict through AppArmor by default.
@@ -53,5 +55,5 @@ jobs:
           gh release create "$RELEASE" nixos-guest-aarch64.tar.xz SHA256SUMS \
             --target "$GITHUB_SHA" --latest=false \
             --title "NixOS guest image ($RELEASE)" \
-            --notes "Prebuilt NixOS guest for \`machctl vm create nixos\`, built from \`nixosConfigurations.nixos-guest-example\` at $GITHUB_SHA. SHA256 \`$sum\`. Mach pins this file by checksum; customize the guest afterwards with \`nixos-rebuild switch\`."
+            --notes "Prebuilt NixOS guest for \`machctl vm create nixos\`, built from \`nixosConfigurations.nixos-guest-example\` at $GITHUB_SHA. SHA256 \`$sum\`. Mach pins this file by checksum. Edit \`/etc/nixos/configuration.nix\` in the guest and apply changes with \`sudo nixos-rebuild switch\`."
           echo "Pin with: just nixos-image-pin $RELEASE ($sum)" >> "$GITHUB_STEP_SUMMARY"
