@@ -96,7 +96,7 @@ func TestP7SeedBuildAndRefresh(t *testing.T) {
 }
 
 func TestP7ImageAndConfigErrors(t *testing.T) {
-	if _, err := ensurePreparedImage(t.Context(), t.TempDir(), "arch"); err == nil || !strings.Contains(err.Error(), "unsupported") {
+	if _, err := ensurePreparedImage(t.Context(), t.TempDir(), "plan9"); err == nil || !strings.Contains(err.Error(), "unsupported") {
 		t.Fatalf("unsupported image: %v", err)
 	}
 	for _, algorithm := range []string{"", "md5"} {
