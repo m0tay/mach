@@ -242,7 +242,7 @@ test -x /usr/local/bin/mach-agent
 # restorecon is absent (Debian, Ubuntu, NixOS).
 if command -v restorecon >/dev/null 2>&1; then
     restorecon -F /usr/local/bin/mach-agent /usr/local/libexec/mach-* \
-        /etc/systemd/system/mach-*.service /etc/systemd/system/Users.mount 2>/dev/null || true
+        /etc/systemd/system/mach-*.service 2>/dev/null || true
 fi
 # NetworkManager (Fedora) ignores netplan's dhcp-identifier; keep the MAC-based
 # client id the host's lease matching relies on.
