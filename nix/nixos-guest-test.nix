@@ -100,9 +100,7 @@ let
       guestSystem.systemd.network.networks."10-mach".dhcpV4Config.ClientIdentifier
       imageConfig.systemd.network.networks."10-mach".dhcpV4Config.ClientIdentifier
     )
-    (same "guest and image optional Users share" guestSystem.fileSystems."/Users"
-      imageConfig.fileSystems."/Users"
-    )
+    (same "Users share is not a boot mount" (guestSystem.fileSystems ? "/Users") false)
     (same "guest and image cidata agent command"
       guestSystem.systemd.services.mach-agent.serviceConfig.ExecStart
       imageConfig.systemd.services.mach-agent.serviceConfig.ExecStart

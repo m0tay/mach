@@ -52,6 +52,11 @@ let
     fi
     exec /run/mach/mach-agent --machine-id "$machine_id" --user "${cfg.user}"
   '';
+  mountUsers = pkgs.writeShellScript "mach-mount-users" ''
+    ${pkgs.util-linux}/bin/mountpoint -q /Users && exit 0
+    ${pkgs.coreutils}/bin/mkdir -p /Users
+    ${pkgs.coreutils}/bin/timeout --kill-after=1s 5s ${pkgs.util-linux}/bin/mount -t virtiofs mach_share /Users 2>/dev/null || ${pkgs.coreutils}/bin/rmdir /Users 2>/dev/null || true
+  '';
   enableRosetta = pkgs.writeShellScript "mach-enable-rosetta" ''
     set -eu
     ${pkgs.coreutils}/bin/mkdir -p /media/rosetta
@@ -149,28 +154,21 @@ in
       fsType = lib.mkDefault "vfat";
       options = lib.mkDefault [ "umask=0077" ];
     };
-    fileSystems."/Users" = lib.mkIf cfg.shareUsers {
-      device = "mach_share";
-      fsType = "virtiofs";
-      options = [
-        "nofail"
-        "x-systemd.mount-timeout=5s"
-      ];
-    };
-
     systemd.services.mach-agent = {
       description = "Mach guest agent";
       after = [
         "local-fs.target"
         "systemd-binfmt.service"
-      ]
-      ++ lib.optional cfg.shareUsers "Users.mount";
+      ];
       conflicts = [ "shutdown.target" ];
       before = [ "shutdown.target" ];
       wantedBy = [ "multi-user.target" ];
       unitConfig.DefaultDependencies = false;
       serviceConfig = {
-        ExecStartPre = lib.optional cfg.rosetta "-${enableRosetta}";
+        # Both shares are optional per VM; a VM created without one boots
+        # without a failed unit.
+        ExecStartPre =
+          lib.optional cfg.shareUsers "-${mountUsers}" ++ lib.optional cfg.rosetta "-${enableRosetta}";
         ExecStart = launcher;
         Restart = "on-failure";
       };
