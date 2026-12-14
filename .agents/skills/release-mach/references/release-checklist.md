@@ -35,5 +35,6 @@
 - Published URL downloads successfully and matches the reviewed SHA256
 - nix-darwin flake input updated (`nix flake update mach`), system built, owner runs `sudo darwin-rebuild switch`
 - Both installed CLI versions verified from the Nix store path
+- `machctl skill install claude --force` (and `codex` if used) so the local agent's skill matches the installed `machctl`
 
 Report local, remote, and installed verification separately. Do not change `VERSION`, tag, publish, or run launchctl while only staging.

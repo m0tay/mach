@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ship Mach Change"
+  short_description: "Sync docs and skills with user-facing changes"
+  default_prompt: "Use $ship-mach-change to update docs, completion, and the machctl skill for this change."

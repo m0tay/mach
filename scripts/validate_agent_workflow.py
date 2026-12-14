@@ -14,6 +14,7 @@ EXPECTED = {
     "coordinate-mach-go-port",
     "release-mach",
     "review-mach-architecture",
+    "ship-mach-change",
     "validate-mach-engine-import",
     "validate-mach-go-live",
 }
