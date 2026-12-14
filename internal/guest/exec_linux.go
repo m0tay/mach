@@ -257,9 +257,12 @@ func (a *Agent) command(ctx context.Context, start *api.ExecStart) (*exec.Cmd, e
 		"SHELL=" + shell, "PATH=" + guestPath(identity),
 	}
 	for _, entry := range start.GetEnvironment() {
-		key, _, ok := strings.Cut(entry, "=")
+		key, value, ok := strings.Cut(entry, "=")
 		if !ok || key == "" || strings.ContainsRune(entry, 0) {
 			return nil, status.Error(codes.InvalidArgument, "environment entries must use KEY=VALUE")
+		}
+		if key == "TERM" {
+			entry = "TERM=" + guestTerm(value, identity)
 		}
 		cmd.Env = append(cmd.Env, entry)
 	}
@@ -312,6 +315,54 @@ func lookGuestPath(name, path string) string {
 		}
 	}
 	return name
+}
+
+// fallbackTerm is used when the guest has no terminfo entry for the host's
+// TERM (for example a terminal-specific name such as xterm-rex); without it,
+// clear, less and editors fail with "unknown terminal type".
+const fallbackTerm = "xterm-256color"
+
+// terminfoDirectories lists where ncurses looks for entries on Debian,
+// Ubuntu and NixOS guests; the per-user directories are added at lookup.
+var terminfoDirectories = []string{
+	"/etc/terminfo",
+	"/lib/terminfo",
+	"/usr/share/terminfo",
+	"/usr/lib/terminfo",
+	"/run/current-system/sw/share/terminfo",
+	"/nix/var/nix/profiles/default/share/terminfo",
+}
+
+// guestTerm keeps term when the guest can describe it and otherwise falls
+// back to xterm-256color.
+func guestTerm(term string, identity *user.User) string {
+	if term == "" || strings.ContainsAny(term, "/\\") || term == "." || term == ".." {
+		return term
+	}
+	directories := append([]string{
+		filepath.Join(identity.HomeDir, ".terminfo"),
+		filepath.Join(identity.HomeDir, ".nix-profile/share/terminfo"),
+		filepath.Join("/etc/profiles/per-user", identity.Username, "share/terminfo"),
+	}, terminfoDirectories...)
+	if hasTerminfo(term, directories) || !hasTerminfo(fallbackTerm, directories) {
+		return term
+	}
+	return fallbackTerm
+}
+
+// hasTerminfo reports whether name has an entry, using both the letter and
+// the hexadecimal subdirectory layouts.
+func hasTerminfo(name string, directories []string) bool {
+	first := name[:1]
+	hex := fmt.Sprintf("%02x", name[0])
+	for _, directory := range directories {
+		for _, sub := range []string{first, hex} {
+			if info, err := os.Stat(filepath.Join(directory, sub, name)); err == nil && !info.IsDir() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func loginShell(username string) string {

@@ -67,3 +67,43 @@ func TestSystemctlPathPrefersExisting(t *testing.T) {
 		t.Fatalf("fallback = %q", got)
 	}
 }
+
+func TestGuestTermFallsBackWhenGuestLacksEntry(t *testing.T) {
+	home := t.TempDir()
+	identity := &user.User{Username: "dev", HomeDir: home}
+	system := t.TempDir()
+	old := terminfoDirectories
+	t.Cleanup(func() { terminfoDirectories = old })
+	terminfoDirectories = []string{system}
+	write := func(path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Without a fallback entry, the host value is kept.
+	if got := guestTerm("xterm-rex", identity); got != "xterm-rex" {
+		t.Fatalf("no fallback available: got %q", got)
+	}
+	write(filepath.Join(system, "x", "xterm-256color"))
+	if got := guestTerm("xterm-rex", identity); got != fallbackTerm {
+		t.Fatalf("unknown TERM: got %q", got)
+	}
+	if got := guestTerm("xterm-256color", identity); got != "xterm-256color" {
+		t.Fatalf("known TERM changed to %q", got)
+	}
+	// Hexadecimal layout (macOS-style) in the user's own ~/.terminfo.
+	write(filepath.Join(home, ".terminfo", "78", "xterm-rex"))
+	if got := guestTerm("xterm-rex", identity); got != "xterm-rex" {
+		t.Fatalf("user terminfo ignored: got %q", got)
+	}
+	for _, odd := range []string{"", "../x", "a/b"} {
+		if got := guestTerm(odd, identity); got != odd {
+			t.Fatalf("guestTerm(%q) = %q", odd, got)
+		}
+	}
+}
