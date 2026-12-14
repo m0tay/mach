@@ -169,7 +169,7 @@ func TestDashboardFormAction(t *testing.T) {
 	if _, ok := d.m.overlays.top().(*formModel); !ok {
 		t.Fatal("clone opens a form")
 	}
-	d.wantScreen("tab next field", "enter submit")
+	d.wantScreen("enter clone", "esc cancel")
 	d.press("enter") // required field empty: stays open
 	if d.m.overlays.len() != 1 {
 		t.Fatal("invalid form must stay open")
@@ -438,7 +438,7 @@ func TestDashboardEmptyState(t *testing.T) {
 	b := defaultDashFake()
 	b.machines = nil
 	d := readyDash(t, b, Options{})
-	d.wantScreen("No VMs yet", "n creates one")
+	d.wantScreen("No VMs yet", "Press n to create your first VM")
 	d.press("enter", "a", "esc", "x")
 }
 

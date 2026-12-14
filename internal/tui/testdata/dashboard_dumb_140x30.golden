@@ -1,8 +1,8 @@
 MACH 1.0.0  [ok] controller                                                                                                            10:00
  NAVIGATION         |VM [focus]                                                              |debian                                        
- Compute            |NAME               STATE         DISTRO     CPUS  MEMORY                |name: debian                                  
- › VMs              |debian (default)   [ok] running  debian     2     2048 MiB              |state: running                                
- Network            |nabo               [off] stopped ubuntu     4     4096 MiB              |distro: debian                                
+ Compute            |NAME                 STATE         DISTRO     CPUS  MEMORY              |name: debian                                  
+ › VMs              |debian (default)     [ok] running  debian     2     2048 MiB            |state: running                                
+ Network            |nabo                 [off] stopped ubuntu     4     4096 MiB            |distro: debian                                
    Networks         |                                                                        |architecture: aarch64                         
    DNS              |                                                                        |ip: 192.168.64.2                              
  Engines            |                                                                        |cpus: 2                                       
@@ -27,4 +27,4 @@ MACH 1.0.0  [ok] controller                                                     
                     |                                                                        |                                              
                     |                                                                        |                                              
 READY  updated just now · live                                                                                                              
-j/k move  enter open  a actions  / filter  : palette  ? help  q quit                                                                        
+j/k move  n create  enter open  a actions  / filter  : palette  ? help  q quit                                                              

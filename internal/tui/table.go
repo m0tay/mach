@@ -287,8 +287,11 @@ func (t *tableModel) renderWithTheme(area rect, theme Theme, title string, focus
 			if j < len(row.Cells) {
 				values[j] = row.Cells[j]
 			}
-			if strings.EqualFold(column.Title, "STATE") {
+			switch {
+			case strings.EqualFold(column.Title, "STATE"):
 				values[j] = theme.State(values[j])
+			case row.Muted && t.offset+i != t.selected:
+				values[j] = theme.Dim(values[j])
 			}
 		}
 		line := renderColumns(layout, values...)

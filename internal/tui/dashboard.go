@@ -360,6 +360,7 @@ func (m dashboardModel) updateOverlayKey(k, text string) (tea.Model, tea.Cmd) {
 			}
 		}
 	case *formModel:
+		field := top.fields[top.focused]
 		switch k {
 		case "esc", "ctrl+c":
 			m.overlays.pop()
@@ -369,8 +370,9 @@ func (m dashboardModel) updateOverlayKey(k, text string) (tea.Model, tea.Cmd) {
 		case "shift+tab", "up":
 			top.focusPrevious()
 		case "backspace":
-			name := top.fields[top.focused].Name
-			top.set(name, dropLastRune(top.value(name)))
+			if field.Kind == FieldText || field.Kind == "" {
+				top.set(field.Name, dropLastRune(top.value(field.Name)))
+			}
 		case "enter":
 			values, err := top.submit()
 			if err != nil {
@@ -381,9 +383,16 @@ func (m dashboardModel) updateOverlayKey(k, text string) (tea.Model, tea.Cmd) {
 			m.pending = dashboardPendingAction{}
 			return m.startAction(pending.action, pending.row, values, false)
 		default:
-			if text != "" && len(top.fields) > 0 {
-				name := top.fields[top.focused].Name
-				top.set(name, top.value(name)+text)
+			switch {
+			case field.Kind == FieldSelect || field.Kind == FieldBoolean:
+				switch k {
+				case "left", "h":
+					top.cycle(-1)
+				case "right", "l", "space":
+					top.cycle(1)
+				}
+			case text != "":
+				top.set(field.Name, top.value(field.Name)+text)
 			}
 		}
 	case *confirmModel:
@@ -437,7 +446,9 @@ func (m dashboardModel) startAction(action Action, row Row, values Values, confi
 	}
 	if len(action.Fields) > 0 && values == nil {
 		m.pending = dashboardPendingAction{action: action, row: row}
-		m.overlays.push(newForm(action.Fields))
+		form := newForm(action.Fields)
+		form.title, form.submitText = action.Title, action.Label
+		m.overlays.push(form)
 		return m, nil
 	}
 	danger := action.Danger
@@ -458,8 +469,14 @@ func (m dashboardModel) startAction(action Action, row Row, values Values, confi
 	if target == "" {
 		target = m.currentView().resource.Name()
 	}
-	id := m.operations.start(Operation{Resource: target}, action.Label+" "+target, true)
-	index, ctx, clock := m.current, m.ctx, m.clock
+	label := action.Label + " " + target
+	if action.OperationLabel != nil {
+		label = action.OperationLabel(row, values)
+	}
+	id := m.operations.start(Operation{Resource: target}, label, true)
+	sink := &progressSink{}
+	m.operations.progress[id] = sink
+	index, ctx, clock := m.current, withProgress(m.ctx, sink), m.clock
 	run := func() tea.Msg {
 		var result ActionResult
 		var err error
@@ -501,6 +518,7 @@ func (m dashboardModel) updateAction(msg dashboardActionMsg) (tea.Model, tea.Cmd
 		m.output.setText(result.Text)
 		m.output.top()
 		m.outputVisible = true
+	case result.Quiet:
 	default:
 		commands = append(commands, m.notify(msg.action.Label+" done", "success"))
 	}
@@ -968,6 +986,9 @@ func (m dashboardModel) renderStatus(width int) string {
 		if display.Bar != "" {
 			text = display.Bar + " " + display.Label
 		}
+		if display.Detail != "" && !display.Done {
+			text += "  " + m.theme.Dim(display.Detail)
+		}
 		text += "  " + m.theme.Dim(formatElapsed(display.Elapsed))
 		if display.Done {
 			text = m.theme.OK("✓ " + display.Label)
@@ -1033,7 +1054,7 @@ func (m dashboardModel) renderHints(width int) string {
 		case *actionPalette:
 			hints = []string{"type search", "↑↓ choose", "enter run", "esc close"}
 		case *formModel:
-			hints = []string{"tab next field", "enter submit", "esc cancel"}
+			hints = top.hints()
 		case *confirmModel:
 			hints = []string{"y confirm", "esc cancel"}
 			if top.danger == DangerTypedTarget {
@@ -1046,6 +1067,9 @@ func (m dashboardModel) renderHints(width int) string {
 		hints = []string{"j/k scroll", "f follow", "ctrl+c interrupt", "q close"}
 	default:
 		hints = []string{"j/k move", "enter open", "a actions", "/ filter", ": palette", "? help", "q quit"}
+		if key, label := m.createHint(); key != "" {
+			hints = append([]string{"j/k move", key + " " + label}, hints[1:]...)
+		}
 		if m.focus == dashboardInspector {
 			hints = []string{"j/k scroll", "tab focus", "a actions", "? help", "q quit"}
 		}
@@ -1161,4 +1185,17 @@ func overlayBox(body []string, content string, width int, theme Theme) []string 
 		body[top+i] = padTo(strings.Repeat(" ", left)+line, width)
 	}
 	return body
+}
+
+// createHint is the first row-less action of the current view, such as
+// "n create", so the way to add something is always on screen.
+func (m dashboardModel) createHint() (key, label string) {
+	if global, ok := m.currentView().resource.(GlobalActionResource); ok {
+		for _, action := range global.GlobalActions() {
+			if action.Key != "" {
+				return action.Key, action.Label
+			}
+		}
+	}
+	return "", ""
 }

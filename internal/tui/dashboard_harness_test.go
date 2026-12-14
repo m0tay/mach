@@ -31,6 +31,8 @@ type dashFake struct {
 	logs      TextStream
 	// defaultProblem is returned by DefaultMachineProblem.
 	defaultProblem string
+	// create scripts CreateDefaults and CreateMachineWithProgress.
+	create createScript
 }
 
 func (f *dashFake) SetDefaultMachine(_ context.Context, name string) (Machine, error) {

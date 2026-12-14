@@ -243,3 +243,31 @@ type Backend interface {
 	Logs(context.Context, string) (string, error)
 	ShellCommand(string) *exec.Cmd
 }
+
+// CreateDefaults are the controller's values for a new VM. Zero fields are
+// unknown and leave the form field empty.
+type CreateDefaults struct {
+	Distro             string
+	CPUs               uint32
+	MemoryMiB, DiskGiB uint64
+}
+
+// CreateDefaultsProvider is implemented by backends that expose configured
+// create defaults. The create form falls back to built-in values without it.
+type CreateDefaultsProvider interface {
+	CreateDefaults(context.Context) (CreateDefaults, error)
+}
+
+// CreateProgress is one phase update while a VM is created. Phase is a
+// human label such as "Downloading image"; the byte fields are zero outside
+// the download phase.
+type CreateProgress struct {
+	Phase                     string
+	BytesDone, BytesPerSecond uint64
+}
+
+// ProgressCreator is implemented by backends whose create call reports
+// progress. The callback may be called from any goroutine.
+type ProgressCreator interface {
+	CreateMachineWithProgress(context.Context, CreateMachineRequest, func(CreateProgress)) (Operation, error)
+}

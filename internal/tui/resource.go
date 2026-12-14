@@ -41,6 +41,8 @@ type Row struct {
 	ID    string
 	Cells []string
 	State string
+	// Muted rows belong to Mach rather than the user and render dimmed.
+	Muted bool
 }
 
 // Values contains normalized values submitted by a dashboard form.
@@ -61,8 +63,10 @@ const (
 	FieldSelect FieldKind = "select"
 )
 
-// FieldOption is one stable select value and its human label.
-type FieldOption struct{ Value, Label string }
+// FieldOption is one stable select value and its human label. Description is
+// an optional one-line explanation and Badge a short qualifier such as
+// "experimental".
+type FieldOption struct{ Value, Label, Description, Badge string }
 
 // Field describes one input in a reusable action form. Validate receives all
 // current values, so cross-field validation stays with the resource.
@@ -101,6 +105,8 @@ type ActionResult struct {
 	Stream  TextStream
 	Exec    *exec.Cmd
 	Refresh bool
+	// Quiet suppresses the "done" notice for actions whose effect is visible.
+	Quiet bool
 }
 
 // Action is a key bound to the selected row. Run and Interactive are retained
@@ -113,6 +119,10 @@ type Action struct {
 	Fields         []Field
 	Availability   func(Row) Availability
 	Primary        bool
+	// Title heads the action's form; it defaults to the capitalised label.
+	Title string
+	// OperationLabel, when set, names the running operation in the status line.
+	OperationLabel func(Row, Values) string
 	Run            func(ctx context.Context, row Row) (string, error)
 	Interactive    func(row Row) *exec.Cmd
 	Execute        func(ctx context.Context, row Row, values Values) (ActionResult, error)
