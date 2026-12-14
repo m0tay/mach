@@ -8,8 +8,8 @@ package control
 // from each VM's seed), so it only needs rebuilding when the guest module or
 // nixpkgs changes, not on every Mach release.
 const (
-	nixosImageRelease = "nixos-image-20261214-2"
-	nixosImageSHA256  = "a2cc0d1addd10075bcc331bf4066e1af68fc92740b673c42643b81f1e7c5eaae"
+	nixosImageRelease = "nixos-image-20261214-4"
+	nixosImageSHA256  = "00539d66b51a6cd9386adf694374d57baeb2a6d2a2555fc4ad78ea3eea0b49bf"
 )
 
 func nixosCloudImage() cloudImage {
