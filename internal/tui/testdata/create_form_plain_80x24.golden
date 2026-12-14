@@ -1,0 +1,24 @@
+MACH 1.0.0  [ok] controller                                                10:00
+[1 VMs]  2 Networks   3 Engines   4 Events                                : more
+VM [focus]                                       │debian                        
+NAME                 STATE         DISTRO        │name: debian                  
+   ╭───────────────────────────────────────────────────────────────────────╮    
+   │ New VM                                                                │    
+   │                                                                       │    
+   │ › Distro                                                              │    
+   │     ○ Debian 12         Stable and conservative. Recommended.         │    
+   │     ● Ubuntu 24.04 LTS  Popular, newer packages.                      │    
+   │     ○ Fedora            Current upstream packages, SELinux.           │    
+   │     ○ NixOS             Declarative; your config lives in /etc/nixos. │    
+   │   Name          chosen for you                                        │    
+   │   CPUs          4                                                     │    
+   │   Memory (MiB)  4096                                                  │    
+   │   Disk (GiB)    40                                                    │    
+   │   Share /Users  [ ]                                                   │    
+   ╰───────────────────────────────────────────────────────────────────────╯    
+                                                 │                              
+                                                 │                              
+                                                 │                              
+                                                 │                              
+READY  updated just now · live                                                  
+tab next  ←→ choose  enter create  esc cancel                                   

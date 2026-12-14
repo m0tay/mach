@@ -142,6 +142,7 @@ func findAction(t *testing.T, actions []Action, id string) Action {
 func TestVMActionAvailabilityAndRequests(t *testing.T) {
 	backend := &resourceBackend{machines: []Machine{{Name: "off", State: "stopped"}, {Name: "run", State: "running", Default: true}, {Name: "system", State: "running", System: true}}, machine: map[string]Machine{"run": {Name: "run", State: "running", Distro: "ubuntu"}}}
 	resource := newDashboardVMResource(backend)
+	resource.showSystem = true
 	rows, err := resource.List(context.Background())
 	if err != nil {
 		t.Fatal(err)

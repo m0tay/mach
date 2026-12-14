@@ -17,6 +17,7 @@ type operationModel struct {
 	theme      Theme
 	nextID     int
 	operations map[string]*activeOperation
+	progress   map[string]*progressSink
 }
 
 type activeOperation struct {
@@ -31,17 +32,17 @@ type operationTickMsg struct{ at time.Time }
 
 // operationDisplay is the root-facing state for a status line or a row.
 type operationDisplay struct {
-	ID, Resource, Label, Phase, Spinner, Bar string
-	Elapsed                                  time.Duration
-	Done                                     bool
-	Err                                      error
+	ID, Resource, Label, Phase, Spinner, Bar, Detail string
+	Elapsed                                          time.Duration
+	Done                                             bool
+	Err                                              error
 }
 
 func newOperationModel(clock Clock, theme Theme) operationModel {
 	if clock == nil {
 		clock = RealClock{}
 	}
-	return operationModel{clock: clock, theme: theme, operations: make(map[string]*activeOperation)}
+	return operationModel{clock: clock, theme: theme, operations: make(map[string]*activeOperation), progress: make(map[string]*progressSink)}
 }
 
 // start records an optimistic queued operation. A controller Operation ID is
@@ -131,6 +132,7 @@ func (m *operationModel) update(msg tea.Msg) bool {
 		if !op.completed.IsZero() {
 			if !tick.at.Before(op.completed.Add(operationHold)) {
 				delete(m.operations, id)
+				delete(m.progress, id)
 				changed = true
 			}
 			continue
@@ -147,7 +149,8 @@ func (m operationModel) display(id string) (operationDisplay, bool) {
 		return operationDisplay{}, false
 	}
 	display := operationDisplay{
-		ID: id, Resource: op.resource, Label: op.label, Phase: op.phase,
+		Detail: m.progress[id].get(),
+		ID:     id, Resource: op.resource, Label: op.label, Phase: op.phase,
 		Elapsed: m.clock.Now().Sub(op.started), Done: !op.completed.IsZero(), Err: op.err,
 	}
 	if display.Done {
