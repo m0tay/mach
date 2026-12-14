@@ -20,12 +20,13 @@ let
     "flake.nix" = "${./nixos-guest/flake.nix}";
     "flake.lock" = "${../flake.lock}";
     "configuration.nix" = "${./nixos-guest/configuration.nix}";
-    "mach-guest.nix" = "${./nixos-guest/mach-guest.nix}";
+    "hardware-configuration.nix" = "${./nixos-guest/hardware-configuration.nix}";
+    "toolset.nix" = "${./nixos-guest/toolset.nix}";
   };
 
   moduleOnly = nixpkgs.lib.nixosSystem {
     modules = [
-      ./nixos-guest/mach-guest.nix
+      ./guest-module.nix
       {
         services.mach-guest.enable = true;
         system.stateVersion = "26.11";
@@ -33,9 +34,19 @@ let
     ];
   };
   moduleOnlyConfig = moduleOnly.config;
+  moduleOff = nixpkgs.lib.nixosSystem {
+    modules = [
+      ./guest-module.nix
+      {
+        nixpkgs.hostPlatform = "aarch64-linux";
+        system.stateVersion = "26.11";
+      }
+    ];
+  };
+  guestPackageNames = map (p: p.pname or p.name) guestSystem.environment.systemPackages;
   existingUser = nixpkgs.lib.nixosSystem {
     modules = [
-      ./nixos-guest/mach-guest.nix
+      ./guest-module.nix
       {
         services.mach-guest = {
           enable = true;
@@ -112,10 +123,16 @@ let
       map (p: p.name) imageConfig.environment.systemPackages
     ))
     (same "module-only default user" moduleOnlyConfig.services.mach-guest.user "mach")
-    (same "module-only user is a wheel user" [
-      moduleOnlyConfig.users.users.mach.isNormalUser
-      moduleOnlyConfig.users.users.mach.extraGroups
-    ] [ true [ "wheel" ] ])
+    (same "module-only user is a wheel user"
+      [
+        moduleOnlyConfig.users.users.mach.isNormalUser
+        moduleOnlyConfig.users.users.mach.extraGroups
+      ]
+      [
+        true
+        [ "wheel" ]
+      ]
+    )
     (same "module-only passwordless sudo" moduleOnlyConfig.security.sudo.wheelNeedsPassword false)
     (same "module-only flakes" moduleOnlyConfig.nix.settings.experimental-features [
       "nix-command"
@@ -133,6 +150,16 @@ let
       pkgs.lib.filterAttrs (_: u: u.isNormalUser) existingUser.config.users.users
     )) [ "you" ])
     (same "existing user keeps its groups" existingUser.config.users.users.you.extraGroups [ "docker" ])
+    (same "module import stays off until enabled" moduleOff.config.services.mach-guest.enable false)
+    (same "module off creates no mach user" (moduleOff.config.users.users ? mach) false)
+    (same "guest default editor is Neovim" guestSystem.programs.neovim.defaultEditor true)
+    (same "guest toolset" (builtins.all (n: builtins.elem n guestPackageNames) [
+      "curl"
+      "git"
+      "ripgrep"
+      "fd"
+      "jq"
+    ]) true)
     (same "guest flake excludes image-only repart module" (guestNixos.options.image ? repart) false)
   ]
   ++ pkgs.lib.mapAttrsToList (

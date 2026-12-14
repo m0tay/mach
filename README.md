@@ -215,25 +215,25 @@ machctl vm create nixos --name dev --cpus 4 --memory 8192 --disk 40 --share-user
 mach -m dev
 ```
 
-With no `--image`, Mach downloads its prebuilt NixOS guest from a `nixos-image-*` GitHub release, checks it against the SHA256 pinned in Mach's source, and caches it under `~/.mach/cache`. The fresh guest includes its own editable `/etc/nixos` flake: `flake.nix`, `flake.lock`, `configuration.nix` and `mach-guest.nix`. It has user `mach` with passwordless sudo, flakes enabled, no SSH server, DHCP on the default NAT network, and optional `/Users` and Rosetta shares. The guest runs no cloud-init. The agent binary comes from the VM's seed, so it always matches the installed `machd`, and a Mach upgrade needs no guest rebuild.
+With no `--image`, Mach downloads its prebuilt NixOS guest from a `nixos-image-*` GitHub release, checks it against the SHA256 pinned in Mach's source, and caches it under `~/.mach/cache`. The fresh guest includes its own editable `/etc/nixos` flake, laid out like a stock NixOS install: `flake.nix`, `flake.lock`, `configuration.nix`, `hardware-configuration.nix` (disk, boot, network, user `mach` with passwordless sudo, flakes and the Mach agent) and `toolset.nix` (Neovim as the default editor, curl, wget, git, ripgrep, fd, jq, htop, unzip, make and gcc). There is no SSH server, the guest runs no cloud-init, and the agent binary comes from the VM's seed, so it always matches the installed `machd` and a Mach upgrade needs no guest rebuild.
 
 Edit the guest's configuration and rebuild from inside the guest:
 
 ```bash
-sudoedit /etc/nixos/configuration.nix
+sudoedit /etc/nixos/toolset.nix
 sudo nixos-rebuild switch
 ```
 
-The starting `configuration.nix` is small. `mach-guest.nix` carries the disk, boot, network, user, sudo, flakes and agent defaults, all `mkDefault`:
-
 ```nix
-{ lib, pkgs, ... }:
+# /etc/nixos/configuration.nix
+{ lib, ... }:
 {
-  imports = [ ./mach-guest.nix ];
-  services.mach-guest.enable = true; # disk, boot, network, the Mach agent
+  imports = [
+    ./hardware-configuration.nix
+    ./toolset.nix
+  ];
 
   networking.hostName = lib.mkDefault "nixos";
-  environment.systemPackages = with pkgs; [ vim git ];
 
   system.stateVersion = "26.11";
 }

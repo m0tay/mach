@@ -1,13 +1,11 @@
-{ lib, pkgs, ... }:
+{ lib, ... }:
 {
-  imports = [ ./mach-guest.nix ];
-  services.mach-guest.enable = true; # disk, boot, network, the Mach agent
+  imports = [
+    ./hardware-configuration.nix
+    ./toolset.nix
+  ];
 
   networking.hostName = lib.mkDefault "nixos";
-  environment.systemPackages = with pkgs; [
-    vim
-    git
-  ];
 
   system.stateVersion = "26.11";
 }

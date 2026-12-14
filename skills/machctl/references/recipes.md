@@ -24,16 +24,17 @@ machctl vm rm "$VM" --json          # a running VM is refused (exit 4): stop fir
   Linux ARM, experimental, a Mach-built image), or no distro (the
   `default_distro` setting, Debian by default). Each downloads a
   checksum-verified image on first use. A fresh prebuilt NixOS guest has its
-  own editable `/etc/nixos` flake (`flake.nix`, `flake.lock`,
-  `configuration.nix`, `mach-guest.nix`). `configuration.nix` is minimal: it
-  imports `./mach-guest.nix`, sets `services.mach-guest.enable = true`, a
-  hostname, Vim and Git, and `system.stateVersion`; the module supplies the
-  `mach` user, sudo, flakes, disk, boot and network (no SSH server). Edit and
+  own editable `/etc/nixos` flake laid out like stock NixOS: `flake.nix`,
+  `flake.lock`, `configuration.nix` (imports, hostname, `stateVersion`),
+  `hardware-configuration.nix` (disk, boot, network, the `mach` user with
+  passwordless sudo, flakes, the agent; no SSH server) and `toolset.nix`
+  (Neovim as editor, curl, wget, git, ripgrep, fd, jq, htop, unzip, make, gcc).
+  Add packages in `toolset.nix`, then
   rebuild inside the guest:
 
   ```sh
   mach -m VM
-  sudoedit /etc/nixos/configuration.nix
+  sudoedit /etc/nixos/toolset.nix
   sudo nixos-rebuild switch
   ```
 

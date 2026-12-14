@@ -21,7 +21,8 @@ nixpkgs.lib.nixosSystem {
           "flake.nix" = "${./nixos-guest/flake.nix}";
           "flake.lock" = "${../flake.lock}";
           "configuration.nix" = "${./nixos-guest/configuration.nix}";
-          "mach-guest.nix" = "${./nixos-guest/mach-guest.nix}";
+          "hardware-configuration.nix" = "${./nixos-guest/hardware-configuration.nix}";
+          "toolset.nix" = "${./nixos-guest/toolset.nix}";
         };
       in
       {

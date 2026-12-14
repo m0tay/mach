@@ -1,3 +1,7 @@
+# Hardware of this Mach VM: disk, boot, network, the default user and the
+# Mach agent. Like any NixOS hardware-configuration.nix, leave it alone and put
+# your own settings in configuration.nix; every value here is a default you
+# can override there.
 {
   config,
   lib,
@@ -69,7 +73,11 @@ let
 in
 {
   options.services.mach-guest = {
-    enable = lib.mkEnableOption "the Mach guest agent";
+    enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Configure this system as a Mach guest. On by default in a Mach VM's hardware-configuration.nix; off when imported as nixosModules.mach-guest until enabled.";
+    };
 
     user = lib.mkOption {
       type = lib.types.str;
