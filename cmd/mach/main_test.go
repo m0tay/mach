@@ -256,6 +256,16 @@ func TestParseMachineMutationCommands(t *testing.T) {
 	if !ok || removed.name != "dev" || !removed.force {
 		t.Fatalf("remove parse: %+v, %v", removed, ok)
 	}
+	stopped, ok := parseAdminCommand(strings.Fields("vm stop dev --force"))
+	if !ok || stopped.name != "dev" || !stopped.force {
+		t.Fatalf("forced stop parse: %+v, %v", stopped, ok)
+	}
+	if plain, ok := parseAdminCommand(strings.Fields("vm stop dev")); !ok || plain.force {
+		t.Fatalf("plain stop parse: %+v, %v", plain, ok)
+	}
+	if _, ok := parseAdminCommand(strings.Fields("vm stop dev --force --force")); ok {
+		t.Fatal("repeated --force was accepted")
+	}
 	if current, ok := parseAdminCommand(strings.Fields("vm default")); !ok || current.name != "" {
 		t.Fatalf("default query parse: %+v, %v", current, ok)
 	}

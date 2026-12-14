@@ -16,9 +16,14 @@ machctl vm start "$VM"               # returns once the guest agent is ready
 mach -m "$VM" -C /tmp -- sh -c 'uname -m; cat /etc/os-release'
 status=$?                            # the guest command's own exit status
 
-machctl vm stop "$VM"
+machctl vm stop "$VM"                # guest poweroff; hard stop after ~50 s
 machctl vm rm "$VM" --json          # a running VM is refused (exit 4): stop first
 ```
+
+- `vm stop` is bounded: a guest that does not power off (even one still
+  booting) is stopped hard within about 50 s. `vm stop --force` stops it at
+  once without a guest shutdown; use it only for a VM that is stuck, since
+  unsynced guest writes are lost.
 
 - `vm create` accepts `debian`, `ubuntu`, `fedora`, `nixos` and `arch` (Arch
   Linux ARM, experimental, a Mach-built image), or no distro (the

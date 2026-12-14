@@ -25,7 +25,7 @@ public command, **external** is delegated to a standard workload tool, and
 | `export` | `machctl vm export MACHINE ABSOLUTE_RAW_DISK` — complete | Offline copy with digest verification and a schema-1 `.mach-meta` sidecar; existing destinations are preserved. |
 | `import` | `machctl vm import ABSOLUTE_RAW_DISK NAME` — complete | Copy-only import with a new identity and agent seed; optional export metadata restores resources. This is distinct from `docker import`. |
 | `start` | `machctl vm start [MACHINE]` — complete | The transparent `mach` portal also starts its selected VM as an implementation detail. |
-| `stop` | `machctl vm stop [MACHINE]` — redesigned | One VM/default at a time; protected infrastructure is engine-owned. |
+| `stop` | `machctl vm stop [MACHINE] [--force]` — redesigned | One VM/default at a time; protected infrastructure is engine-owned. |
 | `restart` | `machctl vm restart [MACHINE]` — complete | Controller serializes stop and start. |
 | `default` | `machctl vm default [MACHINE]` — complete | Reads or sets the default; deleting the default clears it. |
 | `delete` | `machctl vm rm MACHINE [--force]` — redesigned | Protected infrastructure cannot be deleted through the VM API. |

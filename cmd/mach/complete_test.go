@@ -49,6 +49,7 @@ func TestCompleteMachctl(t *testing.T) {
 		{[]string{"vm", "create", ""}, []string{"debian", "ubuntu", "fedora", "nixos", "arch"}},
 		{[]string{"vm", "stop", ""}, []string{"dev"}},
 		{[]string{"vm", "rm", "dev", "--"}, []string{"--force", "--json", "--help"}},
+		{[]string{"vm", "stop", "dev", "--"}, []string{"--force", "--help"}},
 		{[]string{"vm", "logs", "--follow", "--"}, []string{"--console", "--json", "--help"}},
 		{[]string{"config", "get", ""}, []string{"dns.enabled"}},
 		{[]string{"builder", "status", "--"}, []string{"--json", "--help"}},

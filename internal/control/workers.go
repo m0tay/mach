@@ -47,7 +47,13 @@ type managedWorker struct {
 	guestConn            *grpc.ClientConn // verified, shared guest connection; guarded by workerRegistry.mu
 	networkClient        *networkhelper.Client
 	networkDegraded      bool
+	escalation           *time.Timer // hard-kill fallback armed by the first graceful stop
 }
+
+// workerStopGrace bounds a graceful worker stop. The worker gives the guest
+// 30 s to power off and then up to 15 s for Virtualization.framework's forced
+// stop; past this the controller kills the worker, which ends its VM.
+var workerStopGrace = 50 * time.Second
 
 const agentStartupTimeoutExitCode = worker.AgentStartupTimeoutExitCode
 
@@ -470,6 +476,9 @@ func (s *server) finishWorker(ctx context.Context, worker *managedWorker, machin
 		_ = worker.networkClient.Close()
 		worker.networkClient = nil
 	}
+	if worker.escalation != nil {
+		worker.escalation.Stop()
+	}
 	close(worker.done)
 	kind, message := "worker.exited", ""
 	if err != nil {
@@ -544,7 +553,7 @@ func (s *server) failLegacyBootstrap(worker *managedWorker, machine *api.Machine
 		return
 	}
 	worker.stopping = true
-	_ = worker.process.Signal(syscall.SIGTERM)
+	_ = worker.stop(false)
 	s.events.publish("worker.bootstrap_failed", machine.GetName(), message, timestamppb.Now())
 }
 
@@ -583,17 +592,42 @@ func (s *server) StopMachine(ctx context.Context, req *api.StopMachineRequest) (
 	}
 }
 
+// stop signals the worker: SIGTERM for a graceful guest shutdown, or SIGKILL
+// when forced. A graceful stop also arms a one-shot escalation that kills the
+// worker if it has not exited after workerStopGrace, so a worker that is wedged
+// (for example while its guest is still booting) cannot stay "stopping"
+// forever. The caller holds the registry lock.
 func (w *managedWorker) stop(force bool) error {
-	sig := syscall.SIGTERM
 	if force {
-		sig = syscall.SIGKILL
+		return w.kill()
 	}
-	err := w.process.Signal(sig)
-	if err == nil || errors.Is(err, os.ErrProcessDone) {
-		w.stopping = true
-		return nil
+	err := w.process.Signal(syscall.SIGTERM)
+	if err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return err
 	}
-	return err
+	w.stopping = true
+	if w.escalation == nil && w.done != nil {
+		process, done := w.process, w.done
+		w.escalation = time.AfterFunc(workerStopGrace, func() {
+			select {
+			case <-done:
+			default:
+				logx.From(context.Background()).Warn("worker did not stop in time; killing it", "pid", process.Pid, "grace_ms", logx.Ms(workerStopGrace))
+				_ = process.Kill()
+			}
+		})
+	}
+	return nil
+}
+
+// kill ends the worker at once; its Virtualization.framework VM stops with it.
+func (w *managedWorker) kill() error {
+	err := w.process.Signal(syscall.SIGKILL)
+	if err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return err
+	}
+	w.stopping = true
+	return nil
 }
 
 func (r *workerRegistry) close() {
@@ -701,7 +735,7 @@ func (s *server) workerReady(id, name string, worker *managedWorker, ipAddress s
 				s.events.publish("worker.bootstrap_failed", name, err.Error(), timestamppb.Now())
 				worker.stopping = true
 				if worker.process != nil {
-					_ = worker.process.Signal(syscall.SIGTERM)
+					_ = worker.stop(false)
 				} else {
 					worker.releaseBootSlot()
 				}
@@ -713,7 +747,7 @@ func (s *server) workerReady(id, name string, worker *managedWorker, ipAddress s
 					s.events.publish("worker.bootstrap_failed", name, markerErr.Error(), timestamppb.Now())
 					worker.stopping = true
 					if worker.process != nil {
-						_ = worker.process.Signal(syscall.SIGTERM)
+						_ = worker.stop(false)
 					} else {
 						worker.releaseBootSlot()
 					}

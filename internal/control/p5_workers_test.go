@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"google.golang.org/grpc/codes"
@@ -177,5 +178,45 @@ func TestP5StartWorkerMetadataErrors(t *testing.T) {
 	}
 	if _, err := s.startWorker(t.Context(), &api.Machine{Id: "missing", Name: "missing"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("unreadable root error = %v", err)
+	}
+}
+
+// wedgedWorkerEnv makes the TestMain fake worker ignore SIGTERM.
+const wedgedWorkerEnv = "MACH_TEST_WEDGED_WORKER"
+
+// A stop sent while the guest is still booting must finish even when the
+// worker never acts on SIGTERM: the controller escalates to a hard kill.
+func TestStopDuringBootEscalatesWedgedWorker(t *testing.T) {
+	p5Hermetic(t)
+	t.Setenv(wedgedWorkerEnv, "1")
+	previous := workerStopGrace
+	workerStopGrace = 300 * time.Millisecond
+	t.Cleanup(func() { workerStopGrace = previous })
+	s := &server{root: t.TempDir(), nativeWorkers: true, fixtureWorkers: true}
+	machine := p5Machine(t, s, "p5-wedged")
+	directory := filepath.Join(s.root, "machines", machine.GetName())
+	if err := os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(machine.GetId()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartMachine(t.Context(), &api.StartMachineRequest{Name: machine.GetName()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.workers.state(machine.GetId()); got != "starting" {
+		t.Fatalf("state before stop = %q, want starting", got)
+	}
+	// Let the fake worker install its SIGTERM disposition first.
+	time.Sleep(200 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	started := time.Now()
+	response, err := s.StopMachine(ctx, &api.StopMachineRequest{Name: machine.GetName()})
+	if err != nil || response.GetOperation().GetState() != "stopped" {
+		t.Fatalf("stop response = %+v, error = %v", response, err)
+	}
+	if elapsed := time.Since(started); elapsed < workerStopGrace {
+		t.Fatalf("worker stopped after %v, before the graceful window; it should have ignored SIGTERM", elapsed)
+	}
+	if got := s.workers.state(machine.GetId()); got != "unknown" {
+		t.Fatalf("stopped state = %q", got)
 	}
 }

@@ -17,7 +17,7 @@ var publicAdminCommands = []adminCommandMetadata{
 	{group: "vm", verb: "ls", usage: "vm ls [--system]", controller: true, desc: "List VMs"},
 	{group: "vm", verb: "inspect", usage: "vm inspect [MACHINE]", controller: true, desc: "Show one VM"},
 	{group: "vm", verb: "start", usage: "vm start [MACHINE] [--no-wait]", short: "vm start [MACHINE] [flags]", controller: true, desc: "Start a VM; waits until ready"},
-	{group: "vm", verb: "stop", usage: "vm stop [MACHINE]", controller: true, desc: "Stop a VM"},
+	{group: "vm", verb: "stop", usage: "vm stop [MACHINE] [--force]", controller: true, desc: "Stop a VM"},
 	{group: "vm", verb: "restart", usage: "vm restart [MACHINE] [--no-wait]", short: "vm restart [MACHINE] [flags]", controller: true, desc: "Restart a VM; waits until ready"},
 	{group: "vm", verb: "rm", usage: "vm rm MACHINE [--force]", controller: true, desc: "Delete a VM"},
 	{group: "vm", verb: "default", usage: "vm default [MACHINE]", controller: true, desc: "Show or set the default VM"},

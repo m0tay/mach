@@ -40,6 +40,12 @@ prebuilt image (NixOS and Arch: Mach's pinned `nixos-image-*` and
 `arch-image-*` GitHub releases). HTTPS images require a 64-character lowercase
 SHA-256 checksum.
 
+`vm stop [MACHINE] [--force]` asks the guest to power off and is bounded: the
+worker gives the guest 30 seconds, then up to 15 seconds for a hard VM stop,
+and the controller kills a worker still running 50 seconds after the stop, so
+a VM stopped while still booting cannot stay `stopping`. `--force` stops the
+VM at once without a guest shutdown.
+
 ### Onboarding
 
 `machctl onboarding` is an interactive wizard that also runs on first use (bubbletea; needs a TTY on stdin and
