@@ -69,12 +69,13 @@ var cloudImages = map[string]cloudImage{
 		Archive:     "qcow2",
 	},
 	"nixos": nixosCloudImage(),
+	"arch":  archCloudImage(),
 }
 
 func ensurePreparedImage(ctx context.Context, root, distro string) (string, error) {
 	image, ok := cloudImages[strings.ToLower(distro)]
 	if !ok {
-		return "", fmt.Errorf("unsupported distribution %q; supported: debian, ubuntu, nixos", distro)
+		return "", fmt.Errorf("unsupported distribution %q; supported: debian, ubuntu, nixos, arch", distro)
 	}
 	cache := filepath.Join(root, "cache")
 	if err := os.MkdirAll(cache, 0o700); err != nil {

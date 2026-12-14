@@ -306,7 +306,7 @@ func valueCompletions(command adminCommandMetadata, flag, partial string) []tui.
 func positionalCompletions(ctx context.Context, src completionSource, placeholder, partial string) []tui.Completion {
 	switch placeholder {
 	case "DISTRO":
-		return filterCompletions(partial, []tui.Completion{{Value: "debian"}, {Value: "ubuntu"}, {Value: "nixos"}})
+		return filterCompletions(partial, []tui.Completion{{Value: "debian"}, {Value: "ubuntu"}, {Value: "nixos"}, {Value: "arch"}})
 	case "MACHINE", "OLD", "SOURCE":
 		if src == nil {
 			return nil
