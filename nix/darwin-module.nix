@@ -118,8 +118,15 @@ let
     defaultCpus = "default_cpus";
     defaultMemoryMiB = "default_memory_mib";
     defaultDiskGiB = "default_disk_gib";
+    defaultDistro = "default_distro";
+    shareUsers = "share_users";
   };
   managedSettings = lib.filterAttrs (_: value: value != null) cfg.settings;
+  # `machctl setup` reads this list and neither asks about nor writes these
+  # keys: what nix-darwin sets wins.
+  managedSettingsFile = pkgs.writeText "mach-managed-settings" (
+    lib.concatMapStrings (name: "${settingKeys.${name}}\n") (lib.attrNames managedSettings)
+  );
   renderSetting = value: if lib.isBool value then lib.boolToString value else toString value;
 
   nullOr =
@@ -217,6 +224,12 @@ in
       defaultDiskGiB = nullOr types.ints.positive ''
         Disk size in GiB for `machctl vm create` without --disk (`default_disk_gib`; default 20).
       '' 40;
+      defaultDistro = nullOr (types.enum [ "debian" "ubuntu" "fedora" "nixos" ]) ''
+        Distro for `machctl vm create` and the first-run setup without one (`default_distro`; default debian).
+      '' "ubuntu";
+      shareUsers = nullOr types.bool ''
+        Share host /Users with new VMs by default (`share_users`; default false).
+      '' false;
     };
 
     environment = mkOption {
@@ -448,6 +461,7 @@ in
         system.activationScripts.postActivation.text = ''
           install -d -m 0700 -o ${lib.escapeShellArg cfg.user} -g staff \
             ${lib.escapeShellArg cfg.stateDir} ${lib.escapeShellArg "${cfg.stateDir}/run"} ${lib.escapeShellArg "${cfg.stateDir}/logs"}
+          install -m 0644 -o ${lib.escapeShellArg cfg.user} -g staff ${managedSettingsFile} ${lib.escapeShellArg "${cfg.stateDir}/nix-managed-settings"}
         ''
         + lib.concatStrings (
           lib.mapAttrsToList (name: value: ''

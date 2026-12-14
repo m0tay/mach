@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/m0tay/mach/internal/distro"
 	"os"
 	"path/filepath"
 	"strings"
@@ -306,7 +307,11 @@ func valueCompletions(command adminCommandMetadata, flag, partial string) []tui.
 func positionalCompletions(ctx context.Context, src completionSource, placeholder, partial string) []tui.Completion {
 	switch placeholder {
 	case "DISTRO":
-		return filterCompletions(partial, []tui.Completion{{Value: "debian"}, {Value: "ubuntu"}, {Value: "nixos"}})
+		var distros []tui.Completion
+		for _, entry := range distro.All() {
+			distros = append(distros, tui.Completion{Value: entry.Name})
+		}
+		return filterCompletions(partial, distros)
 	case "MACHINE", "OLD", "SOURCE":
 		if src == nil {
 			return nil

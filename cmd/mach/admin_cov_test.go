@@ -54,10 +54,9 @@ func TestU2RunAdminUsageAndHelp(t *testing.T) {
 		{[]string{"help"}, 0, "Usage:", ""},
 		{[]string{"help", "vm"}, 0, "vm create", ""},
 		{[]string{"vm", "--help"}, 0, "vm create", ""},
-		{[]string{"vm", "create", "--help"}, 0, "vm create DISTRO", ""},
+		{[]string{"vm", "create", "--help"}, 0, "vm create [DISTRO]", ""},
 		{[]string{"bogus"}, exitUsage, "", `unknown command "bogus"`},
 		{[]string{"vm", "bogus"}, exitUsage, "", `unknown command "bogus"`},
-		{[]string{"vm", "create"}, exitUsage, "", "expected DISTRO"},
 		{[]string{"config", "get"}, exitUsage, "", "expected KEY"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
