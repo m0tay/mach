@@ -72,9 +72,6 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	var selectedNetwork networkhelper.Network
 	namedNetwork := strings.TrimSpace(req.GetNetwork())
 	nixos := strings.EqualFold(req.GetDistro(), "nixos")
-	if nixos && req.GetImage() == "" {
-		return nil, status.Error(codes.FailedPrecondition, "nixos requires --image PATH|URL; build one with: nix build github:m0tay/mach#nixos-guest-image")
-	}
 	if nixos && !s.managedVMCreation() {
 		return nil, status.Error(codes.Unavailable, "NixOS creation requires a controller with managed cloud VM support")
 	}

@@ -148,27 +148,40 @@ On a fresh install, the first `machctl docker enable` creates the protected `mac
 
 ### NixOS guests
 
-NixOS VMs are created from an image you build. Mach ships no NixOS cloud image, and the guest runs no cloud-init. Import `nixosModules.mach-guest` from this flake into your NixOS configuration. It installs the guest agent service, the optional `/Users` and Rosetta shares, console logging, and DHCP networking. The agent binary comes from the VM's seed, so it always matches the installed `machd`; a Mach upgrade needs no guest rebuild.
+```bash
+machctl vm create nixos --name dev --cpus 4 --memory 8192 --disk 40 --share-users
+mach -m dev
+```
+
+With no `--image`, Mach downloads its prebuilt NixOS guest from a `nixos-image-*` GitHub release, checks it against the SHA256 pinned in Mach's source, and caches it under `~/.mach/cache`. That guest is `nixosConfigurations.nixos-guest-example` from this flake: user `mach` with passwordless sudo, SSH (no keys yet), flakes enabled, DHCP on the default NAT network, and the optional `/Users` and Rosetta shares. The guest runs no cloud-init. The agent binary comes from the VM's seed, so it always matches the installed `machd`, and a Mach upgrade needs no guest rebuild.
+
+Make it yours with `nixos-rebuild`; packages come from cache.nixos.org. Keep the configuration on the Mac (visible in the guest under `/Users` with `--share-users`) and extend the example, or import the module into any NixOS configuration:
 
 ```nix
-# in your NixOS configuration (aarch64-linux)
-imports = [ mach.nixosModules.mach-guest ];
-services.mach-guest = {
-  enable = true;
-  user = "you";            # an existing user; Mach never creates NixOS users
+# flake.nix on the Mac; inputs.mach.url = "github:m0tay/mach";
+nixosConfigurations.dev = mach.nixosConfigurations.nixos-guest-example.extendModules {
+  modules = [ ({ pkgs, ... }: {
+    networking.hostName = "dev";
+    environment.systemPackages = with pkgs; [ git neovim ];
+  }) ];
 };
+# or, in your own configuration:
+#   imports = [ mach.nixosModules.mach-guest ];
+#   services.mach-guest = { enable = true; user = "you"; };   # an existing user
 ```
-
-An example raw EFI image builds on any aarch64-linux builder (it uses systemd-repart, so no KVM is needed):
 
 ```bash
-nix build github:m0tay/mach#nixos-guest-image
-machctl vm create nixos --name dev --image ./result/nixos-guest.raw --cpus 4 --memory 4096 --disk 20 --share-users
-machctl vm start dev
-mach -m dev uname -a
+mach -m dev sudo nixos-rebuild switch --flake /Users/you/config#dev
 ```
 
-`--image` also accepts an `https://` URL, which then needs `--image-sha256 HEX`. NixOS guests use the default NAT network (DHCP) or `--isolated`; named networks are not supported for them yet, and each VM has one disk. To change the system later, run `nixos-rebuild switch` inside the guest or with `--target-host`.
+To boot your own image instead, build a raw EFI disk on an aarch64-linux builder (the example uses systemd-repart, so no KVM is needed) and pass it with `--image`:
+
+```bash
+nix build .#nixosConfigurations.dev.config.system.build.image
+machctl vm create nixos --name dev --image ./result/nixos-guest.raw
+```
+
+`--image` also accepts an `https://` URL, which then needs `--image-sha256 HEX`. NixOS guests use the default NAT network (DHCP) or `--isolated`; named networks are not supported for them yet, and each VM has one disk.
 
 ### DNS
 

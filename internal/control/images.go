@@ -27,9 +27,11 @@ type cloudImage struct {
 	URL         string
 	ChecksumURL string
 	Checksum    string
-	Member      string
-	Filename    string
-	Archive     string
+	// SHA256 pins the downloaded file itself, for images Mach publishes.
+	SHA256   string
+	Member   string
+	Filename string
+	Archive  string
 }
 
 var downloadImageBytes = func(ctx context.Context, url string, destination io.Writer, maxSize int64) error {
@@ -65,12 +67,13 @@ var cloudImages = map[string]cloudImage{
 		Filename:    "ubuntu-24.04-server-cloudimg-arm64.raw",
 		Archive:     "qcow2",
 	},
+	"nixos": nixosCloudImage(),
 }
 
 func ensurePreparedImage(ctx context.Context, root, distro string) (string, error) {
 	image, ok := cloudImages[strings.ToLower(distro)]
 	if !ok {
-		return "", fmt.Errorf("unsupported distribution %q; supported: debian, ubuntu", distro)
+		return "", fmt.Errorf("unsupported distribution %q; supported: debian, ubuntu, nixos", distro)
 	}
 	cache := filepath.Join(root, "cache")
 	if err := os.MkdirAll(cache, 0o700); err != nil {
@@ -209,6 +212,13 @@ func downloadImageSource(ctx context.Context, target string, image cloudImage) (
 	}
 	if image.ChecksumURL != "" {
 		if err := verifyImageChecksum(ctx, source, image); err != nil {
+			source.Close()
+			os.Remove(source.Name())
+			return nil, err
+		}
+	}
+	if image.SHA256 != "" {
+		if err := rawImageChecksum(source.Name(), image.SHA256); err != nil {
 			source.Close()
 			os.Remove(source.Name())
 			return nil, err

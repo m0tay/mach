@@ -32,8 +32,9 @@ any view, prompt, or form; `q` closes views where it is not typed text; and
 `:q`, and `ctrl+c` quit (`ctrl+c` first interrupts a running job).
 
 `vm create DISTRO [--name NAME] [--image PATH|URL [--image-sha256 HEX]] ...`
-accepts `debian`, `ubuntu`, and `nixos`. NixOS requires an image; HTTPS images
-require a 64-character lowercase SHA-256 checksum.
+accepts `debian`, `ubuntu`, and `nixos`. Without `--image`, each uses a
+checksum-verified prebuilt image (NixOS: Mach's pinned `nixos-image-*` GitHub
+release). HTTPS images require a 64-character lowercase SHA-256 checksum.
 
 | Noun | Stable verbs |
 | --- | --- |

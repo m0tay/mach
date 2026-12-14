@@ -74,7 +74,7 @@ func (s *server) ephemeralClient(ctx context.Context, distro string) (guest.Gues
 
 func (s *server) ephemeralClientOnce(ctx context.Context, distro string) (guest.GuestServiceClient, func() error, error) {
 	if strings.EqualFold(distro, "nixos") {
-		return nil, nil, status.Error(codes.FailedPrecondition, "nixos guests need vm create nixos --image ...")
+		return nil, nil, status.Error(codes.FailedPrecondition, "nixos is not available for one-off guests; create one with: machctl vm create nixos")
 	}
 	if !s.nativeWorkers {
 		return nil, nil, status.Error(codes.Unavailable, "ephemeral VMs require Apple Silicon macOS")

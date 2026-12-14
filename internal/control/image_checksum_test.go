@@ -5,8 +5,16 @@ import (
 	"testing"
 )
 
+// Every catalog image is verified: by the vendor manifest or a pinned SHA256.
 func TestOfficialCloudImagesHaveChecksumManifests(t *testing.T) {
 	for distro, image := range cloudImages {
+		if image.SHA256 != "" {
+			// Mach-published images are pinned in source instead of a manifest.
+			if image.ChecksumURL != "" || !strings.HasPrefix(image.URL, "https://") || len(image.SHA256) != 64 {
+				t.Errorf("%s pinned image must be HTTPS with only a 64-hex SHA256: %+v", distro, image)
+			}
+			continue
+		}
 		if image.ChecksumURL == "" {
 			t.Errorf("%s image has no checksum manifest", distro)
 		}

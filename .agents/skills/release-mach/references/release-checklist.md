@@ -22,6 +22,11 @@
 - Archive contains `machd`, `mach-agent`, assets, entitlements, manpages, and non-empty completions
 - Archive SHA256 recorded in the release commit
 
+## NixOS guest image
+
+- Only when `nix/guest-module.nix`, `nix/nixos-guest-image.nix` or the flake's nixpkgs changed since the pinned `nixos-image-*` release: push those changes, run `just nixos-image nixos-image-YYYYMMDD` (CI builds and publishes it), then `just nixos-image-pin nixos-image-YYYYMMDD` and commit the pin before the release commit.
+- The image is versioned apart from Mach; the guest agent comes from each VM's seed.
+
 ## Publish and refresh
 
 - Conventional release commit and annotated `vX.Y.Z` tag

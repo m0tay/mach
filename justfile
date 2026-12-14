@@ -94,6 +94,7 @@ go-check:
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_go_release_archive.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_port_perf_extra.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_machine_guard.py
+    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_pin_nixos_image.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_coverage.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_validate_user_skill.py
     ./scripts/test_stage_go_install.sh
@@ -213,6 +214,14 @@ verify-go-package archive:
 # Materialize a verified Go archive beneath an absolute temporary DESTDIR.
 install-go-staged archive destination:
     ./scripts/stage_go_install.sh "$1" "$2"
+
+# Build and publish the prebuilt NixOS guest image in CI (nixos-image-YYYYMMDD).
+nixos-image release:
+    gh workflow run nixos-image.yml --ref main -f release={{release}}
+
+# Pin a published NixOS guest image as the `vm create nixos` default.
+nixos-image-pin release:
+    python3 scripts/pin_nixos_image.py {{release}}
 
 # Check canonical version metadata for drift.
 version-check:
