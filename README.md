@@ -95,8 +95,10 @@ Then create VMs on a network with `machctl vm create debian --network dev`;
 
 #### Optional Linux Nix builder
 
-The opt-in builder runs a Nix daemon inside the existing protected
-`mach-system` VM and advertises `aarch64-linux`. On a fresh Mach installation,
+The opt-in builder installs a pinned official upstream `aarch64-linux` Nix
+tarball and runs a Mach-managed systemd Nix daemon inside the existing protected
+`mach-system` VM. It advertises `aarch64-linux` with `big-parallel` and sizes
+its job limit to the VM's vCPU count, up to 32. On a fresh Mach installation,
 `machctl docker enable` initializes that infrastructure. Set
 `programs.mach.linuxBuilder.enable = true;` to start the builder with the
 controller. For nix-darwin-managed Nix, the module enables distributed builds

@@ -126,8 +126,9 @@ If Docker isn't enabled, ask the user before running `machctl docker enable`
 
 ## Linux Nix builder
 
-The optional remote builder runs Nix inside the existing protected
-`mach-system` VM. It does not create another VM. An owner opts in explicitly:
+The optional remote builder installs a pinned upstream Nix release and runs a
+Mach-managed daemon inside the existing protected `mach-system` VM. An owner
+opts in explicitly:
 
 ```sh
 machctl builder enable
@@ -161,7 +162,7 @@ If the daemon has not noticed the change, the documented reload for the
 Mach does not edit Nix host configuration. The daemon must be able to read the
 private builder key and machines record. `disable` closes the builder and
 removes the record while retaining the store; `gc` collects unused store
-paths while enabled. The record advertises only `aarch64-linux`.
+paths while enabled. The record advertises `aarch64-linux` and `big-parallel`.
 Update any user-owned dotfile that generates the old builder setting so it
 does not restore that value.
 

@@ -3,7 +3,9 @@ package control
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,6 +48,9 @@ func TestLinuxBuilderKeysArePrivateAndScriptPinsLoopbackSSH(t *testing.T) {
 		"ForceCommand /var/lib/mach-linux-builder/serve",
 		"DisableForwarding yes",
 		"[ \"$SSH_ORIGINAL_COMMAND\" = 'nix-daemon --stdio' ]",
+		"exec " + linuxBuilderNixBin + "/nix-daemon --stdio",
+		"ExecStart=" + linuxBuilderNixBin + "/nix-daemon",
+		"| sha256sum --check",
 		"sandbox = true",
 		"InaccessiblePaths=-/Users",
 	} {
@@ -61,21 +66,33 @@ func TestLinuxBuilderKeysArePrivateAndScriptPinsLoopbackSSH(t *testing.T) {
 func TestLinuxBuilderRecordPinsHostAndRejectsUnsafeKeyPath(t *testing.T) {
 	hostKey := []byte("ssh-ed25519 AAAATEST builder-host")
 	dir := filepath.Join(t.TempDir(), "linux-builder")
-	record, err := linuxBuilderRecord(dir, 23456, hostKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, value := range []string{
-		"ssh-ng://mach-nix@127.0.0.1:23456",
-		"aarch64-linux",
-		filepath.Join(dir, "client"),
-		base64.StdEncoding.EncodeToString(hostKey),
-	} {
-		if !strings.Contains(record, value) {
-			t.Errorf("builder machines record lacks %q", value)
+	for _, tc := range []struct{ cpus, jobs uint32 }{{0, 1}, {1, 1}, {4, 4}, {64, 32}} {
+		record, err := linuxBuilderRecord(dir, 23456, hostKey, tc.cpus)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf("ssh-ng://mach-nix@127.0.0.1:23456 aarch64-linux %s %d 1 big-parallel - %s\n", filepath.Join(dir, "client"), tc.jobs, base64.StdEncoding.EncodeToString(hostKey))
+		if record != want {
+			t.Errorf("record with %d CPUs = %q, want %q", tc.cpus, record, want)
 		}
 	}
-	if _, err := linuxBuilderRecord(filepath.Join(t.TempDir(), "unsafe dir"), 23456, hostKey); err == nil {
+	if _, err := linuxBuilderRecord(filepath.Join(t.TempDir(), "unsafe dir"), 23456, hostKey, 1); err == nil {
 		t.Fatal("builder machines record accepted a key path with whitespace")
+	}
+}
+
+func TestLinuxBuilderScriptsAreValidShell(t *testing.T) {
+	for name, script := range map[string]string{
+		"setup":   linuxBuilderSetupScript,
+		"gc":      linuxBuilderGCScript,
+		"disable": linuxBuilderDisableScript,
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd := exec.Command("/bin/sh", "-n")
+			cmd.Stdin = strings.NewReader(script)
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("invalid shell script: %v\n%s", err, output)
+			}
+		})
 	}
 }

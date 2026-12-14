@@ -21,7 +21,16 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-const defaultLinuxBuilderPort = 22422
+const (
+	defaultLinuxBuilderPort = 22422
+	linuxBuilderUsers       = 32
+	linuxBuilderNixVersion  = "2.36.1"
+	linuxBuilderNixSHA256   = "ca50328973f037ebb2be99c06929b460c225360d400a41c7d31ea005138333ec"
+	linuxBuilderNixArchive  = "nix-" + linuxBuilderNixVersion + "-aarch64-linux"
+	linuxBuilderNixURL      = "https://releases.nixos.org/nix/nix-" + linuxBuilderNixVersion + "/" + linuxBuilderNixArchive + ".tar.xz"
+	linuxBuilderNixProfile  = "/nix/var/nix/profiles/mach-linux-builder"
+	linuxBuilderNixBin      = linuxBuilderNixProfile + "/bin"
+)
 
 type linuxBuilderRelay struct {
 	managedTCPRelay
@@ -240,7 +249,7 @@ func (s *server) startLinuxBuilder(ctx context.Context, gc bool) error {
 		if err != nil {
 			return status.Error(codes.FailedPrecondition, err.Error())
 		}
-		record, err = linuxBuilderRecord(s.builderDir(), port, hostPub)
+		record, err = linuxBuilderRecord(s.builderDir(), port, hostPub, machine.Config.CPUs)
 		if err != nil {
 			return status.Error(codes.FailedPrecondition, err.Error())
 		}
@@ -254,7 +263,7 @@ func (s *server) startLinuxBuilder(ctx context.Context, gc bool) error {
 			}
 		}()
 		script = linuxBuilderSetupScript
-		input = fmt.Appendf(nil, "%s\n%s\n", base64.StdEncoding.EncodeToString(clientKey), base64.StdEncoding.EncodeToString(hostKey))
+		input = fmt.Appendf(nil, "%s\n%s\n%d\n", base64.StdEncoding.EncodeToString(clientKey), base64.StdEncoding.EncodeToString(hostKey), linuxBuilderUsers)
 	}
 	client, cleanup, err := (controllerDockerBackend{server: s}).startGuest(ctx, s.snapshot(state.Config, machine))
 	if err != nil {
@@ -302,12 +311,14 @@ func (s *server) startLinuxBuilder(ctx context.Context, gc bool) error {
 	}
 	return nil
 }
-func linuxBuilderRecord(dir string, port int, hostPub []byte) (string, error) {
+func linuxBuilderRecord(dir string, port int, hostPub []byte, cpus uint32) (string, error) {
 	key := filepath.Join(dir, "client")
 	if !filepath.IsAbs(key) || strings.ContainsAny(key, " \t\r\n\v\f#;") {
 		return "", errors.New("builder key path contains unsupported characters")
 	}
-	return fmt.Sprintf("ssh-ng://mach-nix@127.0.0.1:%d aarch64-linux %s 1 1 - - %s\n", port, key, base64.StdEncoding.EncodeToString(hostPub)), nil
+	// Mach does not enable nested virtualization for mach-system.
+	jobs := min(linuxBuilderUsers, max(1, cpus))
+	return fmt.Sprintf("ssh-ng://mach-nix@127.0.0.1:%d aarch64-linux %s %d 1 big-parallel - %s\n", port, key, jobs, base64.StdEncoding.EncodeToString(hostPub)), nil
 }
 func (s *server) removeBuilderMachines() {
 	info, err := os.Lstat(s.builderDir())
@@ -365,18 +376,18 @@ func runLinuxBuilderGuest(ctx context.Context, client guest.GuestServiceClient, 
 
 const linuxBuilderDisableScript = `set -eu
 if [ -f /etc/systemd/system/mach-linux-builder-sshd.service ]; then
-  systemctl stop mach-linux-builder-sshd.service nix-daemon.socket nix-daemon.service
+  systemctl stop mach-linux-builder-sshd.service nix-daemon.service
 fi
 `
 
 const linuxBuilderGCScript = `set -eu
-if [ ! -f /var/lib/mach-linux-builder/owned ] || [ ! -x /usr/bin/nix-store ]; then
+if [ ! -f /var/lib/mach-linux-builder/owned ] || [ ! -x ` + linuxBuilderNixBin + `/nix-store ]; then
   echo 'builder is not provisioned' >&2
   exit 1
 fi
-systemctl start nix-daemon.socket
+systemctl start nix-daemon.service
 export NIX_REMOTE=daemon
-exec /usr/bin/nix-store --gc
+exec ` + linuxBuilderNixBin + `/nix-store --gc
 `
 
 const linuxBuilderSetupScript = `set -eu
@@ -385,35 +396,93 @@ export DEBIAN_FRONTEND=noninteractive
 [ -f /etc/debian_version ] || { echo 'builder requires Debian' >&2; exit 1; }
 IFS= read -r client_key
 IFS= read -r host_key
+IFS= read -r build_users
+package_installed() {
+  [ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true)" = 'install ok installed' ]
+}
 if [ ! -f /var/lib/mach-linux-builder/owned ]; then
-  if [ -e /nix ] || [ -e /etc/nix ] || getent passwd mach-nix >/dev/null ||
-     dpkg-query -W -f='${Status}' nix-bin 2>/dev/null | grep -q 'install ok installed'; then
+  if [ -e /nix ] || [ -L /nix ] || [ -e /etc/nix ] || [ -L /etc/nix ] ||
+     command -v nix >/dev/null || command -v nix-daemon >/dev/null ||
+     getent passwd mach-nix >/dev/null || getent group nixbld >/dev/null || package_installed nix-bin; then
     echo 'existing Nix installation conflicts with Mach builder' >&2; exit 1
   fi
   mkdir -p /var/lib/mach-linux-builder
   chmod 700 /var/lib/mach-linux-builder
   touch /var/lib/mach-linux-builder/owned
 fi
-need_packages=false
-for package in nix-bin nix-setup-systemd openssh-server; do
-  [ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true)" = 'install ok installed' ] || need_packages=true
+set --
+for package in ca-certificates curl openssh-server xz-utils; do
+  package_installed "$package" || set -- "$@" "$package"
 done
-if [ "$need_packages" = true ]; then
+if [ "$#" -gt 0 ]; then
   apt-get update -qq
-  apt-get install -y nix-bin nix-setup-systemd openssh-server
+  apt-get install -y "$@"
 fi
+
+getent group nixbld >/dev/null || groupadd --system nixbld
+for i in $(seq 1 "$build_users"); do
+  if ! getent passwd "nixbld$i" >/dev/null; then
+    useradd --system --no-create-home --home-dir /var/empty --shell /usr/sbin/nologin \
+      --gid nixbld --groups nixbld "nixbld$i"
+  fi
+done
 getent passwd mach-nix >/dev/null || useradd --system --create-home --shell /bin/sh mach-nix
-usermod -a -G nix-users mach-nix
-mkdir -p /etc/nix /etc/systemd/system/nix-daemon.service.d /run/sshd
+
+if [ "$(` + linuxBuilderNixBin + `/nix-daemon --version 2>/dev/null || true)" != 'nix-daemon (Nix) ` + linuxBuilderNixVersion + `' ]; then
+  tmp=$(mktemp -d /var/tmp/mach-linux-builder.XXXXXX)
+  trap 'rm -rf -- "$tmp"' EXIT
+  curl --fail --silent --show-error --location --retry 3 '` + linuxBuilderNixURL + `' -o "$tmp/nix.tar.xz"
+  printf '%s  %s\n' '` + linuxBuilderNixSHA256 + `' "$tmp/nix.tar.xz" | sha256sum --check
+  tar -xJf "$tmp/nix.tar.xz" -C "$tmp"
+  unpacked="$tmp/` + linuxBuilderNixArchive + `"
+  set -- "$unpacked"/store/*-nix-` + linuxBuilderNixVersion + `
+  if [ "$#" -ne 1 ] || [ ! -x "$1/bin/nix-daemon" ]; then
+    echo 'Nix release archive is missing the expected daemon' >&2; exit 1
+  fi
+  nix_path="/nix/store/${1##*/}"
+  chmod -R a-w "$unpacked/store"
+
+  if [ -f /etc/systemd/system/mach-linux-builder-sshd.service ]; then
+    systemctl stop mach-linux-builder-sshd.service
+  fi
+  systemctl disable --now nix-daemon.socket 2>/dev/null || true
+  if systemctl is-active --quiet nix-daemon.service; then
+    systemctl stop nix-daemon.service
+  fi
+  if dpkg-query -W nix-setup-systemd >/dev/null 2>&1 || dpkg-query -W nix-bin >/dev/null 2>&1; then
+    apt-get purge -y nix-setup-systemd nix-bin
+  fi
+
+  install -d -m 1775 -g nixbld /nix/store
+  install -d -m 0755 /nix/var/nix/profiles
+  for path in "$unpacked"/store/*; do
+    # Replace collisions from the verified closure, including partial copies from a failed setup.
+    rm -rf -- "/nix/store/${path##*/}"
+    cp -RP --preserve=mode,timestamps "$path" /nix/store/
+  done
+  NIX_REMOTE=local "$nix_path/bin/nix-store" --load-db < "$unpacked/.reginfo"
+  # Profiles are GC roots. Keep the Nix closure live across builder gc and upgrades.
+  ln -sfnT "$nix_path" ` + linuxBuilderNixProfile + `
+fi
+
+mkdir -p /etc/nix /run/sshd
 cat > /etc/nix/nix.conf <<'NIXCONF'
 sandbox = true
 sandbox-fallback = false
 build-users-group = nixbld
 trusted-users = root mach-nix
+ssl-cert-file = /etc/ssl/certs/ca-certificates.crt
 NIXCONF
-cat > /etc/systemd/system/nix-daemon.service.d/mach-builder.conf <<'UNIT'
+rm -f /etc/systemd/system/nix-daemon.service.d/mach-builder.conf
+cat > /etc/systemd/system/nix-daemon.service <<'UNIT'
+[Unit]
+Description=Mach Linux builder Nix daemon
+RequiresMountsFor=/nix
 [Service]
+Environment=NIX_REMOTE=local
+ExecStart=` + linuxBuilderNixBin + `/nix-daemon
 InaccessiblePaths=-/Users
+Restart=on-failure
 UNIT
 printf '%s' "$client_key" | base64 -d > /etc/ssh/mach-builder-authorized_keys
 printf '%s' "$host_key" | base64 -d > /var/lib/mach-linux-builder/host_key
@@ -423,7 +492,7 @@ cat > /var/lib/mach-linux-builder/serve <<'SERVE'
 #!/bin/sh
 [ "$SSH_ORIGINAL_COMMAND" = 'nix-daemon --stdio' ] || exit 1
 export NIX_REMOTE=daemon
-exec /usr/bin/nix-daemon --stdio
+exec ` + linuxBuilderNixBin + `/nix-daemon --stdio
 SERVE
 chmod 755 /var/lib/mach-linux-builder /var/lib/mach-linux-builder/serve
 cat > /var/lib/mach-linux-builder/sshd_config <<'SSHCONF'
@@ -448,8 +517,8 @@ SSHCONF
 cat > /etc/systemd/system/mach-linux-builder-sshd.service <<'UNIT'
 [Unit]
 Description=Mach Linux builder SSH endpoint
-After=nix-daemon.socket
-Requires=nix-daemon.socket
+After=nix-daemon.service
+Requires=nix-daemon.service
 [Service]
 ExecStart=/usr/sbin/sshd -D -e -f /var/lib/mach-linux-builder/sshd_config
 InaccessiblePaths=-/Users
@@ -457,8 +526,6 @@ Restart=on-failure
 UNIT
 /usr/sbin/sshd -t -f /var/lib/mach-linux-builder/sshd_config
 systemctl daemon-reload
-systemctl disable nix-daemon.socket
-systemctl start nix-daemon.socket
 systemctl restart nix-daemon.service
 systemctl restart mach-linux-builder-sshd.service
 systemctl is-active --quiet nix-daemon.service
