@@ -574,11 +574,17 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 				image = absolute
 			}
 		}
-		response, err = api.NewMachineServiceClient(conn).CreateMachine(request, &api.CreateMachineRequest{
+		createRequest := &api.CreateMachineRequest{
 			Name: adminArgs.name, Distro: adminArgs.distro, Image: image, Cpus: adminArgs.cpus,
 			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated, ShareUsers: adminArgs.shareUsers,
 			Network: adminArgs.network, ImageSha256: adminArgs.imageSHA256,
-		})
+		}
+		client := api.NewMachineServiceClient(conn)
+		if adminArgs.json {
+			response, err = client.CreateMachine(request, createRequest)
+		} else {
+			response, err = createMachineWithProgress(request, client, createRequest, stderr)
+		}
 	case "vm clone":
 		response, err = api.NewMachineServiceClient(conn).CloneMachine(request,
 			&api.CloneMachineRequest{Source: adminArgs.source, Name: adminArgs.name})

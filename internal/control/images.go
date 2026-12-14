@@ -20,6 +20,7 @@ import (
 	qcow2reader "github.com/lima-vm/go-qcow2reader"
 	"github.com/lima-vm/go-qcow2reader/convert"
 	"github.com/lima-vm/go-qcow2reader/image/qcow2"
+	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/logx"
 )
 
@@ -105,6 +106,9 @@ func downloadRawImage(ctx context.Context, root, url, checksum string) (string, 
 		return "", err
 	}
 	target := filepath.Join(cache, "image-"+checksum+".raw")
+	if _, err := os.Stat(target); err == nil {
+		reportCreatePhase(ctx, api.CreateMachinePhase_CREATE_MACHINE_PHASE_VERIFYING)
+	}
 	if err := rawImageChecksum(target, checksum); err == nil {
 		return target, nil
 	}
@@ -114,13 +118,17 @@ func downloadRawImage(ctx context.Context, root, url, checksum string) (string, 
 	}
 	temporaryPath := temporary.Name()
 	defer os.Remove(temporaryPath)
-	if err := imageDownloader(ctx, url, temporary, 0); err != nil {
+	reportCreatePhase(ctx, api.CreateMachinePhase_CREATE_MACHINE_PHASE_DOWNLOADING)
+	download := createDownloadWriter(ctx, temporary)
+	if err := imageDownloader(ctx, url, download, 0); err != nil {
 		temporary.Close()
 		return "", fmt.Errorf("download image: %w", err)
 	}
+	finishCreateDownload(download)
 	if err := errors.Join(temporary.Sync(), temporary.Close()); err != nil {
 		return "", err
 	}
+	reportCreatePhase(ctx, api.CreateMachinePhase_CREATE_MACHINE_PHASE_VERIFYING)
 	if err := rawImageChecksum(temporaryPath, checksum); err != nil {
 		return "", err
 	}
@@ -168,8 +176,10 @@ func downloadCloudImage(ctx context.Context, target string, image cloudImage) (r
 	defer os.Remove(source.Name())
 	defer source.Close()
 	if image.Archive == "qcow2" {
+		reportCreatePhase(ctx, api.CreateMachinePhase_CREATE_MACHINE_PHASE_CONVERTING)
 		return convertQCOW2Image(target, source, temporary, temporaryPath)
 	}
+	reportCreatePhase(ctx, api.CreateMachinePhase_CREATE_MACHINE_PHASE_EXTRACTING)
 	flag := "-xJOf"
 	if image.Archive == "gz" {
 		flag = "-xzOf"
@@ -205,10 +215,16 @@ func downloadImageSource(ctx context.Context, target string, image cloudImage) (
 	if err != nil {
 		return nil, err
 	}
-	if err := downloadImageBytes(ctx, image.URL, source, 0); err != nil {
+	reportCreatePhase(ctx, api.CreateMachinePhase_CREATE_MACHINE_PHASE_DOWNLOADING)
+	download := createDownloadWriter(ctx, source)
+	if err := downloadImageBytes(ctx, image.URL, download, 0); err != nil {
 		source.Close()
 		os.Remove(source.Name())
 		return nil, fmt.Errorf("download cloud image: %w", err)
+	}
+	finishCreateDownload(download)
+	if image.ChecksumURL != "" || image.SHA256 != "" {
+		reportCreatePhase(ctx, api.CreateMachinePhase_CREATE_MACHINE_PHASE_VERIFYING)
 	}
 	if image.ChecksumURL != "" {
 		if err := verifyImageChecksum(ctx, source, image); err != nil {

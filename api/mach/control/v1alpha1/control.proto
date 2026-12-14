@@ -19,6 +19,7 @@ service MachineService {
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
   rpc CreateMachine(CreateMachineRequest) returns (CreateMachineResponse);
+  rpc CreateMachineWithProgress(CreateMachineWithProgressRequest) returns (stream CreateMachineWithProgressResponse);
   rpc ListNetworks(ListNetworksRequest) returns (ListNetworksResponse);
   rpc GetNetwork(GetNetworkRequest) returns (GetNetworkResponse);
   rpc CloneMachine(CloneMachineRequest) returns (CloneMachineResponse);
@@ -193,6 +194,33 @@ message GetNetworkResponse {
 
 message CreateMachineResponse {
   Operation operation = 1;
+}
+
+message CreateMachineWithProgressRequest {
+  CreateMachineRequest request = 1;
+}
+
+message CreateMachineWithProgressResponse {
+  oneof update {
+    CreateMachineProgress progress = 1;
+    // The final message on success.
+    CreateMachineResponse result = 2;
+  }
+}
+
+enum CreateMachinePhase {
+  CREATE_MACHINE_PHASE_UNSPECIFIED = 0;
+  CREATE_MACHINE_PHASE_DOWNLOADING = 1;
+  CREATE_MACHINE_PHASE_VERIFYING = 2;
+  CREATE_MACHINE_PHASE_EXTRACTING = 3;
+  CREATE_MACHINE_PHASE_CONVERTING = 4;
+  CREATE_MACHINE_PHASE_PREPARING_DISK = 5;
+}
+
+message CreateMachineProgress {
+  CreateMachinePhase phase = 1;
+  uint64 bytes_downloaded = 2;
+  uint64 bytes_per_second = 3;
 }
 
 message CloneMachineRequest {

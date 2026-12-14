@@ -220,6 +220,7 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	// A configured default may be smaller than a newer image. Keep the full image.
 	expandDisk := diskGiB >= minimumGiB
 	diskGiB = max(diskGiB, minimumGiB)
+	reportCreatePhase(ctx, api.CreateMachinePhase_CREATE_MACHINE_PHASE_PREPARING_DISK)
 	if agent != nil {
 		stepStarted := time.Now()
 		mac := ""

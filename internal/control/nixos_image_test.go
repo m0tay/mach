@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,11 +137,30 @@ func TestPinnedImageChecksum(t *testing.T) {
 		t.Fatalf("mismatched pin left files: %v", entries)
 	}
 	image.SHA256 = hex.EncodeToString(sum[:])
-	if err := downloadCloudImage(t.Context(), target, image); err != nil {
+	progress := &createProgress{updates: make(chan *api.CreateMachineProgress, 16)}
+	ctx := context.WithValue(t.Context(), createProgressKey{}, progress)
+	if err := downloadCloudImage(ctx, target, image); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(target); err != nil || !bytes.Equal(got, payload) {
 		t.Fatalf("pinned image differs: %v", err)
+	}
+	close(progress.updates)
+	var phases []api.CreateMachinePhase
+	var downloaded uint64
+	for update := range progress.updates {
+		if len(phases) == 0 || phases[len(phases)-1] != update.GetPhase() {
+			phases = append(phases, update.GetPhase())
+		}
+		downloaded = max(downloaded, update.GetBytesDownloaded())
+	}
+	want := []api.CreateMachinePhase{
+		api.CreateMachinePhase_CREATE_MACHINE_PHASE_DOWNLOADING,
+		api.CreateMachinePhase_CREATE_MACHINE_PHASE_VERIFYING,
+		api.CreateMachinePhase_CREATE_MACHINE_PHASE_EXTRACTING,
+	}
+	if !slices.Equal(phases, want) || downloaded != uint64(archive.Len()) {
+		t.Fatalf("archive progress = %v, %d bytes; want %v, %d bytes", phases, downloaded, want, archive.Len())
 	}
 }
 

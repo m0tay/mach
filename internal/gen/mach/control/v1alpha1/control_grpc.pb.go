@@ -315,23 +315,24 @@ var SystemService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	MachineService_ListMachines_FullMethodName      = "/mach.control.v1alpha1.MachineService/ListMachines"
-	MachineService_GetMachine_FullMethodName        = "/mach.control.v1alpha1.MachineService/GetMachine"
-	MachineService_CreateMachine_FullMethodName     = "/mach.control.v1alpha1.MachineService/CreateMachine"
-	MachineService_ListNetworks_FullMethodName      = "/mach.control.v1alpha1.MachineService/ListNetworks"
-	MachineService_GetNetwork_FullMethodName        = "/mach.control.v1alpha1.MachineService/GetNetwork"
-	MachineService_CloneMachine_FullMethodName      = "/mach.control.v1alpha1.MachineService/CloneMachine"
-	MachineService_RenameMachine_FullMethodName     = "/mach.control.v1alpha1.MachineService/RenameMachine"
-	MachineService_ExportMachine_FullMethodName     = "/mach.control.v1alpha1.MachineService/ExportMachine"
-	MachineService_ImportMachine_FullMethodName     = "/mach.control.v1alpha1.MachineService/ImportMachine"
-	MachineService_StartMachine_FullMethodName      = "/mach.control.v1alpha1.MachineService/StartMachine"
-	MachineService_StopMachine_FullMethodName       = "/mach.control.v1alpha1.MachineService/StopMachine"
-	MachineService_DeleteMachine_FullMethodName     = "/mach.control.v1alpha1.MachineService/DeleteMachine"
-	MachineService_SetDefaultMachine_FullMethodName = "/mach.control.v1alpha1.MachineService/SetDefaultMachine"
-	MachineService_StreamMachineLogs_FullMethodName = "/mach.control.v1alpha1.MachineService/StreamMachineLogs"
-	MachineService_Exec_FullMethodName              = "/mach.control.v1alpha1.MachineService/Exec"
-	MachineService_Transfer_FullMethodName          = "/mach.control.v1alpha1.MachineService/Transfer"
-	MachineService_Proxy_FullMethodName             = "/mach.control.v1alpha1.MachineService/Proxy"
+	MachineService_ListMachines_FullMethodName              = "/mach.control.v1alpha1.MachineService/ListMachines"
+	MachineService_GetMachine_FullMethodName                = "/mach.control.v1alpha1.MachineService/GetMachine"
+	MachineService_CreateMachine_FullMethodName             = "/mach.control.v1alpha1.MachineService/CreateMachine"
+	MachineService_CreateMachineWithProgress_FullMethodName = "/mach.control.v1alpha1.MachineService/CreateMachineWithProgress"
+	MachineService_ListNetworks_FullMethodName              = "/mach.control.v1alpha1.MachineService/ListNetworks"
+	MachineService_GetNetwork_FullMethodName                = "/mach.control.v1alpha1.MachineService/GetNetwork"
+	MachineService_CloneMachine_FullMethodName              = "/mach.control.v1alpha1.MachineService/CloneMachine"
+	MachineService_RenameMachine_FullMethodName             = "/mach.control.v1alpha1.MachineService/RenameMachine"
+	MachineService_ExportMachine_FullMethodName             = "/mach.control.v1alpha1.MachineService/ExportMachine"
+	MachineService_ImportMachine_FullMethodName             = "/mach.control.v1alpha1.MachineService/ImportMachine"
+	MachineService_StartMachine_FullMethodName              = "/mach.control.v1alpha1.MachineService/StartMachine"
+	MachineService_StopMachine_FullMethodName               = "/mach.control.v1alpha1.MachineService/StopMachine"
+	MachineService_DeleteMachine_FullMethodName             = "/mach.control.v1alpha1.MachineService/DeleteMachine"
+	MachineService_SetDefaultMachine_FullMethodName         = "/mach.control.v1alpha1.MachineService/SetDefaultMachine"
+	MachineService_StreamMachineLogs_FullMethodName         = "/mach.control.v1alpha1.MachineService/StreamMachineLogs"
+	MachineService_Exec_FullMethodName                      = "/mach.control.v1alpha1.MachineService/Exec"
+	MachineService_Transfer_FullMethodName                  = "/mach.control.v1alpha1.MachineService/Transfer"
+	MachineService_Proxy_FullMethodName                     = "/mach.control.v1alpha1.MachineService/Proxy"
 )
 
 // MachineServiceClient is the client API for MachineService service.
@@ -341,6 +342,7 @@ type MachineServiceClient interface {
 	ListMachines(ctx context.Context, in *ListMachinesRequest, opts ...grpc.CallOption) (*ListMachinesResponse, error)
 	GetMachine(ctx context.Context, in *GetMachineRequest, opts ...grpc.CallOption) (*GetMachineResponse, error)
 	CreateMachine(ctx context.Context, in *CreateMachineRequest, opts ...grpc.CallOption) (*CreateMachineResponse, error)
+	CreateMachineWithProgress(ctx context.Context, in *CreateMachineWithProgressRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[CreateMachineWithProgressResponse], error)
 	ListNetworks(ctx context.Context, in *ListNetworksRequest, opts ...grpc.CallOption) (*ListNetworksResponse, error)
 	GetNetwork(ctx context.Context, in *GetNetworkRequest, opts ...grpc.CallOption) (*GetNetworkResponse, error)
 	CloneMachine(ctx context.Context, in *CloneMachineRequest, opts ...grpc.CallOption) (*CloneMachineResponse, error)
@@ -394,6 +396,25 @@ func (c *machineServiceClient) CreateMachine(ctx context.Context, in *CreateMach
 	}
 	return out, nil
 }
+
+func (c *machineServiceClient) CreateMachineWithProgress(ctx context.Context, in *CreateMachineWithProgressRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[CreateMachineWithProgressResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[0], MachineService_CreateMachineWithProgress_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[CreateMachineWithProgressRequest, CreateMachineWithProgressResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type MachineService_CreateMachineWithProgressClient = grpc.ServerStreamingClient[CreateMachineWithProgressResponse]
 
 func (c *machineServiceClient) ListNetworks(ctx context.Context, in *ListNetworksRequest, opts ...grpc.CallOption) (*ListNetworksResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -497,7 +518,7 @@ func (c *machineServiceClient) SetDefaultMachine(ctx context.Context, in *SetDef
 
 func (c *machineServiceClient) StreamMachineLogs(ctx context.Context, in *StreamMachineLogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamMachineLogsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[0], MachineService_StreamMachineLogs_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[1], MachineService_StreamMachineLogs_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -516,7 +537,7 @@ type MachineService_StreamMachineLogsClient = grpc.ServerStreamingClient[StreamM
 
 func (c *machineServiceClient) Exec(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ExecRequest, ExecResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[1], MachineService_Exec_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[2], MachineService_Exec_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -529,7 +550,7 @@ type MachineService_ExecClient = grpc.BidiStreamingClient[ExecRequest, ExecRespo
 
 func (c *machineServiceClient) Transfer(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[TransferRequest, TransferResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[2], MachineService_Transfer_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[3], MachineService_Transfer_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -542,7 +563,7 @@ type MachineService_TransferClient = grpc.BidiStreamingClient[TransferRequest, T
 
 func (c *machineServiceClient) Proxy(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ProxyRequest, ProxyResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[3], MachineService_Proxy_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &MachineService_ServiceDesc.Streams[4], MachineService_Proxy_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -560,6 +581,7 @@ type MachineServiceServer interface {
 	ListMachines(context.Context, *ListMachinesRequest) (*ListMachinesResponse, error)
 	GetMachine(context.Context, *GetMachineRequest) (*GetMachineResponse, error)
 	CreateMachine(context.Context, *CreateMachineRequest) (*CreateMachineResponse, error)
+	CreateMachineWithProgress(*CreateMachineWithProgressRequest, grpc.ServerStreamingServer[CreateMachineWithProgressResponse]) error
 	ListNetworks(context.Context, *ListNetworksRequest) (*ListNetworksResponse, error)
 	GetNetwork(context.Context, *GetNetworkRequest) (*GetNetworkResponse, error)
 	CloneMachine(context.Context, *CloneMachineRequest) (*CloneMachineResponse, error)
@@ -592,6 +614,9 @@ func (UnimplementedMachineServiceServer) GetMachine(context.Context, *GetMachine
 }
 func (UnimplementedMachineServiceServer) CreateMachine(context.Context, *CreateMachineRequest) (*CreateMachineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateMachine not implemented")
+}
+func (UnimplementedMachineServiceServer) CreateMachineWithProgress(*CreateMachineWithProgressRequest, grpc.ServerStreamingServer[CreateMachineWithProgressResponse]) error {
+	return status.Error(codes.Unimplemented, "method CreateMachineWithProgress not implemented")
 }
 func (UnimplementedMachineServiceServer) ListNetworks(context.Context, *ListNetworksRequest) (*ListNetworksResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListNetworks not implemented")
@@ -709,6 +734,17 @@ func _MachineService_CreateMachine_Handler(srv interface{}, ctx context.Context,
 	}
 	return interceptor(ctx, in, info, handler)
 }
+
+func _MachineService_CreateMachineWithProgress_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(CreateMachineWithProgressRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(MachineServiceServer).CreateMachineWithProgress(m, &grpc.GenericServerStream[CreateMachineWithProgressRequest, CreateMachineWithProgressResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type MachineService_CreateMachineWithProgressServer = grpc.ServerStreamingServer[CreateMachineWithProgressResponse]
 
 func _MachineService_ListNetworks_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListNetworksRequest)
@@ -983,6 +1019,11 @@ var MachineService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "CreateMachineWithProgress",
+			Handler:       _MachineService_CreateMachineWithProgress_Handler,
+			ServerStreams: true,
+		},
 		{
 			StreamName:    "StreamMachineLogs",
 			Handler:       _MachineService_StreamMachineLogs_Handler,
