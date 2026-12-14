@@ -9,8 +9,8 @@ package control
 // it only needs rebuilding to refresh the base packages, not on every Mach
 // release.
 const (
-	archImageRelease = "arch-image-PENDING"
-	archImageSHA256  = "0000000000000000000000000000000000000000000000000000000000000000"
+	archImageRelease = "arch-image-20261214"
+	archImageSHA256  = "794118b5a7c289c82531315c440050d09cba12a340b7fe2716724f23d4d5cc53"
 )
 
 func archCloudImage() cloudImage {
