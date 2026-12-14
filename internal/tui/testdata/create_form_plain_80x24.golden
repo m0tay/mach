@@ -9,6 +9,7 @@ VM [focus]                                       │debian
    │     ● Ubuntu 24.04 LTS  Popular, newer packages.                      │    
    │     ○ Fedora            Current upstream packages, SELinux.           │    
    │     ○ NixOS             Declarative; your config lives in /etc/nixos. │    
+   │     ○ Arch Linux ARM    Rolling release, minimal base. experimental   │    
    │   Name          chosen for you                                        │    
    │   CPUs          4                                                     │    
    │   Memory (MiB)  4096                                                  │    
@@ -17,7 +18,6 @@ VM [focus]                                       │debian
    │   Network       NAT (default)                                         │    
    │   Isolated      [ ]                                                   │    
    ╰───────────────────────────────────────────────────────────────────────╯    
-                                                 │                              
                                                  │                              
                                                  │                              
 READY  updated just now · live                                                  
