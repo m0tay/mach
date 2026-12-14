@@ -64,6 +64,7 @@ var publicAdminCommands = []adminCommandMetadata{
 	{group: "container", verb: "stop", usage: "container stop", controller: true, desc: "Stop the service"},
 	{group: "container", verb: "status", usage: "container status", controller: true, desc: "Service state"},
 	{group: "container", verb: "doctor", usage: "container doctor", controller: true, desc: "Diagnostics and clusters"},
+	{group: "skill", verb: "install", usage: "skill install claude|codex|DIR [--force]", short: "skill install TARGET [flags]", desc: "Install the agent skill for using Mach"},
 	{group: "completion", verb: "bash", usage: "completion bash|fish|zsh", desc: "Shell completion script"},
 	{group: "completion", verb: "fish"},
 	{group: "completion", verb: "zsh"},

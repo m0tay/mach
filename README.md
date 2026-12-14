@@ -194,12 +194,14 @@ Run `mach --help`, `machctl help`, or `machctl help GROUP` for options. Unix doc
 
 ### Agent skill
 
-Mach ships a `machctl` skill that teaches coding agents (Claude Code, Codex) to use Mach from scripts: portal versus administration, `--json`, exit codes, disposable VMs, file transfer, Docker, K3s, ports, logs, and what not to touch. It is installed at `share/mach/skills/machctl` (with nix-darwin, `/run/current-system/sw/share/mach/skills/machctl`). Link it into an agent's skill directory:
+Mach ships a `machctl` skill that teaches coding agents (Claude Code, Codex) to use Mach from scripts: portal versus administration, `--json`, exit codes, disposable VMs, file transfer, Docker, K3s, ports, logs, and what not to touch. Install the copy embedded in your `machctl` into an agent's skill directory; rerun after upgrading Mach:
 
 ```bash
-ln -s /run/current-system/sw/share/mach/skills/machctl ~/.claude/skills/machctl
-ln -s /run/current-system/sw/share/mach/skills/machctl ~/.codex/skills/machctl
+machctl skill install claude    # ~/.claude/skills/machctl (or $CLAUDE_CONFIG_DIR)
+machctl skill install codex     # ~/.codex/skills/machctl (or $CODEX_HOME)
 ```
+
+`machctl skill install /abs/dir` installs into another skills directory, for example a project's `.claude/skills`. An edited copy or a symlink is left alone (exit 4) unless you pass `--force`. The same files are also installed at `share/mach/skills/machctl` (with nix-darwin, `/run/current-system/sw/share/mach/skills/machctl`) if you prefer a symlink that follows upgrades.
 
 The source is `skills/machctl/`; `just agent-check` fails if it names a `machctl` group, verb, or flag that `machctl help` does not list.
 

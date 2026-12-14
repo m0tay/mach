@@ -14,13 +14,13 @@ Docker and K3s share the protected `mach-system` infrastructure VM but use separ
 
 - `mach` is a transparent Linux portal. With no command it opens a shell; otherwise every argument after Mach's own portal flags (`-m`, `-u`, `-C`, `-e`, `--`) is passed unchanged to the guest. Words such as `start`, `stop`, `docker`, and `list` are guest commands, not host administration.
 - `mach` owns only portal flags, help, and version handling. It starts the selected VM as an implementation detail of entering the guest.
-- Administration belongs exclusively to `machctl` (`vm`, `system`, `container`, `docker`, `k8s`, `network`, `dns`, `config`, `completion`, `version`). Run `machctl help` for the current verbs.
+- Administration belongs exclusively to `machctl` (`vm`, `system`, `container`, `docker`, `k8s`, `network`, `dns`, `config`, `skill`, `completion`, `version`). Run `machctl help` for the current verbs.
 - Never add host-administration command routing to `mach`; the corresponding operation belongs under `machctl`.
 - `mach` and `machctl` are the same signed `machd` binary dispatching on its name.
 - Infrastructure Docker clients use `docker --context mach` with `~/.mach/run/docker.sock`.
 - Domain and published-port availability depends on controller, resolver, relay, and guest service health; configuration alone is not proof of reachability.
 
-`skills/machctl/` is the shipped skill for agents that *use* Mach (installed to `share/mach/skills/machctl`); `.agents/skills/` holds the skills for developing it. When a `machctl` verb or flag changes, update the user skill; `just agent-check` validates it against `machctl help`.
+`skills/machctl/` is the shipped skill for agents that *use* Mach (installed to `share/mach/skills/machctl` and embedded in the binary for `machctl skill install`); `.agents/skills/` holds the skills for developing it. When a `machctl` verb or flag changes, update the user skill; `just agent-check` validates it against `machctl help`.
 
 Use `$review-mach-architecture` before changing these boundaries, VM ownership, host sharing, Docker/K3s storage, networking, or public claims.
 

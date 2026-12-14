@@ -377,6 +377,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if args[0] == "completion" {
 		return runCompletion(args[1:], stdout, stderr)
 	}
+	if args[0] == "skill" {
+		return runSkill(args, stdout, stderr)
+	}
 	if len(args) >= 2 && args[0] == "docker" && args[1] == "relay" {
 		if len(args) != 3 || args[2] == "" || os.Getenv("MACH_HOME") == "" {
 			printError(stderr, "Usage: MACH_HOME=FIXTURE_DIRECTORY machctl docker relay MACHINE")

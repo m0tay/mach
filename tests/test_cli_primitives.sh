@@ -111,6 +111,17 @@ expect 2 status "$portal" --bogus
 expect 2 status "$portal" -m
 pass "unknown machctl subcommands and bad mach options exit 2 with usage"
 
+skills_dir="$scratch/agent-skills"
+out=$("$ctl" skill install "$skills_dir") || fail "machctl skill install exited non-zero"
+[[ $out == "$skills_dir/machctl" && -s "$skills_dir/machctl/SKILL.md" ]] || fail "skill install output: $out"
+err=$("$ctl" skill install "$skills_dir" 2>&1 >/dev/null) || fail "skill reinstall exited non-zero"
+[[ $err == *"already up to date"* ]] || fail "skill reinstall diagnostic: $err"
+printf 'edited\n' >"$skills_dir/machctl/SKILL.md"
+expect 4 status "$ctl" skill install "$skills_dir"
+"$ctl" skill install --force "$skills_dir" >/dev/null || fail "skill install --force"
+expect 2 status "$ctl" skill install relative
+pass "machctl skill install writes, keeps, and protects the agent skill"
+
 # --- Controller ------------------------------------------------------------
 "$scratch/machd" >>"$scratch/controller.log" 2>&1 &
 controller_pid=$!

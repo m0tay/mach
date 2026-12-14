@@ -12,7 +12,10 @@ Mach runs Linux VMs on Apple Silicon. One binary answers to two names:
   unchanged, so `mach ls`, `mach stop` or `mach docker ps` run *in the VM*.
   It starts the VM if needed and exits with the guest command's status (0-255).
 - `machctl` does all host administration: `vm`, `docker`, `k8s`, `network`,
-  `dns`, `config`, `system`, `container`, `completion`, `version`.
+  `dns`, `config`, `system`, `container`, `skill`, `completion`, `version`.
+
+Install or refresh this skill with `machctl skill install claude` (or
+`codex`, or an absolute skills directory).
 
 Run a guest command like this; always pass `-m` and `--` in scripts:
 

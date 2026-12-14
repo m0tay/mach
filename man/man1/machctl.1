@@ -309,6 +309,24 @@ and \fBctrl+c\fR close it, \fBq\fR closes it where q is not typed text,
 and \fB:q\fR closes it from the command line. On the main view, \fBq\fR,
 \fB:q\fR, and \fBctrl+c\fR quit; \fBctrl+c\fR first interrupts a running job.
 .TP
+.BR "skill install" " " claude | codex | \fIDIR\fR " [" \-\-force ]
+Install the agent skill for using Mach, embedded in this binary, as
+.I machctl
+under
+.B ~/.claude/skills
+(or
+.BR $CLAUDE_CONFIG_DIR/skills ),
+.B ~/.codex/skills
+(or
+.BR $CODEX_HOME/skills ),
+or the absolute directory
+.IR DIR ,
+and print its path. A current copy is left alone. A changed copy or a symlink
+is a conflict (exit 4) unless
+.B \-\-force
+is given, which rewrites the shipped files and replaces a symlink; other files
+are kept. The controller is not contacted.
+.TP
 .BR completion " " bash | fish | zsh
 Emit shell completion code for the current public
 .B machctl

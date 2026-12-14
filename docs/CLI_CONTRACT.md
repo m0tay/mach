@@ -45,6 +45,7 @@ require a 64-character lowercase SHA-256 checksum.
 | `config` | `list`, `get`, `set` |
 | `system` | `status`, `logs`, `doctor`, `start`, `stop`, `restart`, `install`, `uninstall`, `migrate` |
 | `container` | `setup`, `dns`, `start`, `stop`, `status`, `doctor` |
+| `skill` | `install` |
 | `completion` | `bash`, `fish`, `zsh` |
 | `version` | (no verb) |
 
