@@ -34,6 +34,10 @@ let
         type = lib.types.attrsOf lib.types.str;
         default = { };
       };
+      environment.pathsToLink = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
       system.activationScripts = lib.mkOption {
         type = lib.types.attrsOf (lib.types.submodule {
           options.postActivation.text = lib.mkOption {
@@ -104,6 +108,8 @@ let
 
   checks = [
     goodAssertions
+    # The machctl agent skill is linked into /run/current-system/sw/share/mach.
+    (lib.elem "/share/mach" good.config.environment.pathsToLink)
     (goodDaemon.UserName == "root")
     (lib.all builtins.isString goodDaemon.ProgramArguments)
     (goodDaemon.RunAtLoad && goodDaemon.KeepAlive)
