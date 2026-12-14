@@ -1,0 +1,53 @@
+name: NixOS guest image
+
+# Builds the prebuilt NixOS guest that `machctl vm create nixos` downloads
+# when no --image is given, and publishes it as its own GitHub release. Run it
+# when nix/guest-module.nix, nix/nixos-guest-image.nix or nixpkgs changes,
+# then pin the release in Mach with `just nixos-image-pin RELEASE`.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release tag to create (nixos-image-YYYYMMDD)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Validate release name
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          [[ "$RELEASE" =~ ^nixos-image-[0-9]{8}(-[0-9]+)?$ ]] || { echo "release must look like nixos-image-YYYYMMDD" >&2; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      # systemd-repart assembles the disk without a VM, so no KVM is needed.
+      - name: Build image
+        run: nix build .#packages.aarch64-linux.nixos-guest-image --print-build-logs
+      - name: Package
+        run: |
+          mkdir -p out
+          cp result/nixos-guest.raw out/disk.raw
+          chmod 644 out/disk.raw
+          tar -C out --format=ustar -cf - disk.raw | xz -T0 -6 > nixos-guest-aarch64.tar.xz
+          sha256sum nixos-guest-aarch64.tar.xz | tee SHA256SUMS
+          ls -l nixos-guest-aarch64.tar.xz
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          sum=$(cut -d' ' -f1 SHA256SUMS)
+          gh release create "$RELEASE" nixos-guest-aarch64.tar.xz SHA256SUMS \
+            --target "$GITHUB_SHA" --latest=false \
+            --title "NixOS guest image ($RELEASE)" \
+            --notes "Prebuilt NixOS guest for \`machctl vm create nixos\`, built from \`nixosConfigurations.nixos-guest-example\` at $GITHUB_SHA. SHA256 \`$sum\`. Mach pins this file by checksum; customize the guest afterwards with \`nixos-rebuild switch\`."
+          echo "Pin with: just nixos-image-pin $RELEASE ($sum)" >> "$GITHUB_STEP_SUMMARY"
