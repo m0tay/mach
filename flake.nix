@@ -21,7 +21,6 @@
       mach = machFor pkgs;
       nixosGuest = import ./nix/nixos-guest-image.nix {
         inherit nixpkgs;
-        mach-guest = self.nixosModules.mach-guest;
       };
       nixosGuestCheck =
         checkPkgs:

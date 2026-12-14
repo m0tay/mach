@@ -1,1 +1,1 @@
-import ./nixos-guest/guest-module.nix
+import ./nixos-guest/mach-guest.nix

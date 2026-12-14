@@ -1,4 +1,4 @@
-{ nixpkgs, mach-guest }:
+{ nixpkgs }:
 
 # Example NixOS guest for `machctl vm create nixos --image`. The disk is built
 # with systemd-repart, which needs no virtual machine during the build, so it
@@ -7,7 +7,6 @@ nixpkgs.lib.nixosSystem {
   modules = [
     ./nixos-guest/configuration.nix
     "${nixpkgs}/nixos/modules/image/repart.nix"
-    mach-guest
     (
       {
         config,
@@ -22,7 +21,7 @@ nixpkgs.lib.nixosSystem {
           "flake.nix" = "${./nixos-guest/flake.nix}";
           "flake.lock" = "${../flake.lock}";
           "configuration.nix" = "${./nixos-guest/configuration.nix}";
-          "guest-module.nix" = "${./nixos-guest/guest-module.nix}";
+          "mach-guest.nix" = "${./nixos-guest/mach-guest.nix}";
         };
       in
       {

@@ -20,7 +20,34 @@ let
     "flake.nix" = "${./nixos-guest/flake.nix}";
     "flake.lock" = "${../flake.lock}";
     "configuration.nix" = "${./nixos-guest/configuration.nix}";
-    "guest-module.nix" = "${./nixos-guest/guest-module.nix}";
+    "mach-guest.nix" = "${./nixos-guest/mach-guest.nix}";
+  };
+
+  moduleOnly = nixpkgs.lib.nixosSystem {
+    modules = [
+      ./nixos-guest/mach-guest.nix
+      {
+        services.mach-guest.enable = true;
+        system.stateVersion = "26.11";
+      }
+    ];
+  };
+  moduleOnlyConfig = moduleOnly.config;
+  existingUser = nixpkgs.lib.nixosSystem {
+    modules = [
+      ./nixos-guest/mach-guest.nix
+      {
+        services.mach-guest = {
+          enable = true;
+          user = "you";
+        };
+        users.users.you = {
+          isNormalUser = true;
+          extraGroups = [ "docker" ];
+        };
+        system.stateVersion = "26.11";
+      }
+    ];
   };
 
   same =
@@ -84,6 +111,28 @@ let
     (same "guest and image base packages" (map (p: p.name) guestSystem.environment.systemPackages) (
       map (p: p.name) imageConfig.environment.systemPackages
     ))
+    (same "module-only default user" moduleOnlyConfig.services.mach-guest.user "mach")
+    (same "module-only user is a wheel user" [
+      moduleOnlyConfig.users.users.mach.isNormalUser
+      moduleOnlyConfig.users.users.mach.extraGroups
+    ] [ true [ "wheel" ] ])
+    (same "module-only passwordless sudo" moduleOnlyConfig.security.sudo.wheelNeedsPassword false)
+    (same "module-only flakes" moduleOnlyConfig.nix.settings.experimental-features [
+      "nix-command"
+      "flakes"
+    ])
+    (same "module-only root filesystem" moduleOnlyConfig.fileSystems."/".device
+      "/dev/disk/by-partlabel/nixos"
+    )
+    (same "module-only EFI filesystem" moduleOnlyConfig.fileSystems."/boot".device
+      "/dev/disk/by-partlabel/ESP"
+    )
+    (same "module-only host platform" moduleOnlyConfig.nixpkgs.hostPlatform.system "aarch64-linux")
+    (same "module-only OpenSSH stays off" moduleOnlyConfig.services.openssh.enable false)
+    (same "existing user is not duplicated" (builtins.attrNames (
+      pkgs.lib.filterAttrs (_: u: u.isNormalUser) existingUser.config.users.users
+    )) [ "you" ])
+    (same "existing user keeps its groups" existingUser.config.users.users.you.extraGroups [ "docker" ])
     (same "guest flake excludes image-only repart module" (guestNixos.options.image ? repart) false)
   ]
   ++ pkgs.lib.mapAttrsToList (

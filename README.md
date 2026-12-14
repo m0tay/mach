@@ -215,13 +215,28 @@ machctl vm create nixos --name dev --cpus 4 --memory 8192 --disk 40 --share-user
 mach -m dev
 ```
 
-With no `--image`, Mach downloads its prebuilt NixOS guest from a `nixos-image-*` GitHub release, checks it against the SHA256 pinned in Mach's source, and caches it under `~/.mach/cache`. The fresh guest includes its own editable `/etc/nixos/flake.nix`, `flake.lock`, `configuration.nix`, and local Mach guest module, with Vim and Git installed. It has user `mach` with passwordless sudo, SSH (no keys yet), flakes enabled, DHCP on the default NAT network, and optional `/Users` and Rosetta shares. The guest runs no cloud-init. The agent binary comes from the VM's seed, so it always matches the installed `machd`, and a Mach upgrade needs no guest rebuild.
+With no `--image`, Mach downloads its prebuilt NixOS guest from a `nixos-image-*` GitHub release, checks it against the SHA256 pinned in Mach's source, and caches it under `~/.mach/cache`. The fresh guest includes its own editable `/etc/nixos` flake: `flake.nix`, `flake.lock`, `configuration.nix` and `mach-guest.nix`. It has user `mach` with passwordless sudo, flakes enabled, no SSH server, DHCP on the default NAT network, and optional `/Users` and Rosetta shares. The guest runs no cloud-init. The agent binary comes from the VM's seed, so it always matches the installed `machd`, and a Mach upgrade needs no guest rebuild.
 
 Edit the guest's configuration and rebuild from inside the guest:
 
 ```bash
 sudoedit /etc/nixos/configuration.nix
 sudo nixos-rebuild switch
+```
+
+The starting `configuration.nix` is small. `mach-guest.nix` carries the disk, boot, network, user, sudo, flakes and agent defaults, all `mkDefault`:
+
+```nix
+{ lib, pkgs, ... }:
+{
+  imports = [ ./mach-guest.nix ];
+  services.mach-guest.enable = true; # disk, boot, network, the Mach agent
+
+  networking.hostName = lib.mkDefault "nixos";
+  environment.systemPackages = with pkgs; [ vim git ];
+
+  system.stateVersion = "26.11";
+}
 ```
 
 The lock file pins the same nixpkgs revision used to build the image. If you change the guest hostname, select the local configuration explicitly with `sudo nixos-rebuild switch --flake /etc/nixos#default`. Edits persist on the VM's disk across rebuilds and reboots. Each new VM starts with the image's original configuration, and packages come from cache.nixos.org.
@@ -238,7 +253,7 @@ nixosConfigurations.dev = mach.nixosConfigurations.nixos-guest-example.extendMod
 };
 # or, in your own configuration:
 #   imports = [ mach.nixosModules.mach-guest ];
-#   services.mach-guest = { enable = true; user = "you"; };   # an existing user
+#   services.mach-guest = { enable = true; user = "you"; };   # created unless you define it
 ```
 
 ```bash

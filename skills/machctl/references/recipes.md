@@ -24,8 +24,12 @@ machctl vm rm "$VM" --json          # a running VM is refused (exit 4): stop fir
   Linux ARM, experimental, a Mach-built image), or no distro (the
   `default_distro` setting, Debian by default). Each downloads a
   checksum-verified image on first use. A fresh prebuilt NixOS guest has its
-  own editable `/etc/nixos/flake.nix`, `flake.lock`, `configuration.nix` and
-  local Mach guest module, plus Vim and Git. Edit and rebuild inside the guest:
+  own editable `/etc/nixos` flake (`flake.nix`, `flake.lock`,
+  `configuration.nix`, `mach-guest.nix`). `configuration.nix` is minimal: it
+  imports `./mach-guest.nix`, sets `services.mach-guest.enable = true`, a
+  hostname, Vim and Git, and `system.stateVersion`; the module supplies the
+  `mach` user, sudo, flakes, disk, boot and network (no SSH server). Edit and
+  rebuild inside the guest:
 
   ```sh
   mach -m VM

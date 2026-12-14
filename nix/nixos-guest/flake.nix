@@ -5,12 +5,7 @@
 
   outputs = { nixpkgs, ... }: {
     nixosConfigurations = rec {
-      nixos = nixpkgs.lib.nixosSystem {
-        modules = [
-          ./guest-module.nix
-          ./configuration.nix
-        ];
-      };
+      nixos = nixpkgs.lib.nixosSystem { modules = [ ./configuration.nix ]; };
       default = nixos;
     };
   };

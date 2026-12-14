@@ -73,7 +73,12 @@ in
 
     user = lib.mkOption {
       type = lib.types.str;
-      description = "Existing NixOS user for portal commands run by mach-agent.";
+      default = "mach";
+      description = ''
+        User for portal commands run by mach-agent. It is created as a normal
+        wheel user with passwordless sudo unless the configuration already
+        defines it.
+      '';
     };
 
     shareUsers = lib.mkOption {
@@ -90,11 +95,19 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = lib.hasAttr cfg.user config.users.users;
-        message = "services.mach-guest.user must name an existing NixOS user";
-      }
+    nixpkgs.hostPlatform = lib.mkDefault "aarch64-linux";
+
+    # Defaults only: a user the configuration already defines keeps its own
+    # settings. No password; enter with Mach.
+    users.users.${cfg.user} = {
+      isNormalUser = lib.mkDefault true;
+      extraGroups = lib.mkDefault [ "wheel" ];
+    };
+    security.sudo.wheelNeedsPassword = lib.mkDefault false;
+
+    nix.settings.experimental-features = lib.mkDefault [
+      "nix-command"
+      "flakes"
     ];
 
     services.cloud-init.enable = lib.mkForce false;
@@ -118,7 +131,16 @@ in
     boot.loader.systemd-boot.enable = lib.mkDefault true;
     boot.loader.efi.canTouchEfiVariables = lib.mkDefault false;
     boot.growPartition = lib.mkDefault true;
-    fileSystems."/".autoResize = lib.mkDefault true;
+    fileSystems."/" = {
+      device = lib.mkDefault "/dev/disk/by-partlabel/nixos";
+      fsType = lib.mkDefault "ext4";
+      autoResize = lib.mkDefault true;
+    };
+    fileSystems."/boot" = {
+      device = lib.mkDefault "/dev/disk/by-partlabel/ESP";
+      fsType = lib.mkDefault "vfat";
+      options = lib.mkDefault [ "umask=0077" ];
+    };
     fileSystems."/Users" = lib.mkIf cfg.shareUsers {
       device = "mach_share";
       fsType = "virtiofs";
