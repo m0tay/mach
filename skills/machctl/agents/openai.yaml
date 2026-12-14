@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mach VMs"
+  short_description: "Run commands in and manage Mach Linux VMs"
+  default_prompt: "Use $machctl to create a disposable Mach VM, run a command in it, and delete it."

@@ -20,6 +20,8 @@ Docker and K3s share the protected `mach-system` infrastructure VM but use separ
 - Infrastructure Docker clients use `docker --context mach` with `~/.mach/run/docker.sock`.
 - Domain and published-port availability depends on controller, resolver, relay, and guest service health; configuration alone is not proof of reachability.
 
+`skills/machctl/` is the shipped skill for agents that *use* Mach (installed to `share/mach/skills/machctl`); `.agents/skills/` holds the skills for developing it. When a `machctl` verb or flag changes, update the user skill; `just agent-check` validates it against `machctl help`.
+
 Use `$review-mach-architecture` before changing these boundaries, VM ownership, host sharing, Docker/K3s storage, networking, or public claims.
 
 ## Canonical commands

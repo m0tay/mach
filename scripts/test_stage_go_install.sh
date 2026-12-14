@@ -31,6 +31,8 @@ files = {
     "assets/icon.png": (b"png", 0o777),
     "man/man1/mach.1": (b"mach manpage", 0o777),
     "man/man1/machctl.1": (b"machctl manpage", 0o777),
+    "skills/machctl/SKILL.md": (b"skill", 0o600),
+    "skills/machctl/references/recipes.md": (b"recipes", 0o600),
 }
 for name in ("machctl.bash", "machctl.fish", "mach.bash", "_mach", "_machctl", "mach.fish"):
     files[f"completions/{name}"] = (name.encode(), 0o644)
@@ -53,6 +55,7 @@ HOME="$home" "$repo/scripts/stage_go_install.sh" "$archive" "$destination"
 [[ -s "$destination/share/mach/assets/icon.png" ]]
 [[ -s "$destination/share/mach/entitlements.plist" ]]
 [[ -s "$destination/share/mach/completions/_machctl" ]]
+[[ -s "$destination/share/mach/skills/machctl/SKILL.md" && -s "$destination/share/mach/skills/machctl/references/recipes.md" ]]
 [[ -s "$destination/share/man/man1/mach.1" && -s "$destination/share/man/man1/machctl.1" ]]
 [[ -z $(find "$home" -mindepth 1 -print -quit) ]]
 
@@ -121,6 +124,8 @@ expected = {
     root / "bin/mach-agent": 0o755,
     root / "share/mach/entitlements.plist": 0o644,
     root / "share/mach/assets": 0o755,
+    root / "share/mach/skills/machctl/SKILL.md": 0o644,
+    root / "share/mach/skills/machctl/references": 0o755,
 }
 for path, mode in expected.items():
     actual = stat.S_IMODE(path.stat().st_mode)

@@ -38,7 +38,7 @@ cleanup() {
 }
 trap cleanup EXIT
 stage="$scratch/stage"
-mkdir -m 700 -p "$stage/assets" "$stage/man/man1" "$stage/completions"
+mkdir -m 700 -p "$stage/assets" "$stage/man/man1" "$stage/completions" "$stage/skills"
 
 version_flag="-X github.com/m0tay/mach/internal/version.Version=$version"
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -buildvcs=false -trimpath \
@@ -61,6 +61,8 @@ ln -s machd "$stage/machctl"
 cp entitlements.plist "$stage/"
 cp -R assets/. "$stage/assets/"
 cp man/man1/mach.1 man/man1/machctl.1 "$stage/man/man1/"
+# Agent skill for using Mach; installs to share/mach/skills/machctl.
+cp -R skills/machctl "$stage/skills/"
 "$stage/machctl" completion bash >"$stage/completions/machctl.bash"
 "$stage/machctl" completion zsh >"$stage/completions/_machctl"
 "$stage/machctl" completion fish >"$stage/completions/machctl.fish"

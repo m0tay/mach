@@ -68,6 +68,8 @@
       --bash machctl.bash --zsh machctl.zsh --fish machctl.fish
 
     install -Dm0644 -t $out/share/mach/assets assets/*.png
+    install -d $out/share/mach/skills
+    cp -R skills/machctl $out/share/mach/skills/
   '';
 
   # Virtualization.framework refuses unentitled processes; sign last so no

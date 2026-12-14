@@ -21,6 +21,7 @@ REQUIRED_FILES = {
     "completions/_mach",
     "completions/_machctl",
     "completions/mach.fish",
+    "skills/machctl/SKILL.md",
 }
 REQUIRED_LINKS = {"mach": "machd", "machctl": "machd"}
 MACHO_MAGICS = {

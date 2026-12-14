@@ -315,6 +315,9 @@ in
     lib.mkMerge [
       {
         environment.systemPackages = [ cfg.package ];
+        # Exposes share/mach/skills/machctl (the agent skill for using Mach)
+        # at /run/current-system/sw/share/mach.
+        environment.pathsToLink = [ "/share/mach" ];
         environment.variables = lib.mkIf (cfg.stateDir != defaultStateDir) {
           MACH_HOME = cfg.stateDir;
         };

@@ -95,6 +95,7 @@ go-check:
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_port_perf_extra.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_machine_guard.py
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_coverage.py
+    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_validate_user_skill.py
     ./scripts/test_stage_go_install.sh
     git diff --exit-code -- internal/gen
 
@@ -222,9 +223,11 @@ version-set version:
     python3 scripts/version.py set "$1"
     python3 scripts/version.py check
 
-# Validate portable agent instructions, adapters, and skills.
+# Validate portable agent instructions, adapters, and skills, including the
+# shipped machctl user skill against `machctl help`.
 agent-check: version-check
     python3 scripts/validate_agent_workflow.py
+    PYTHONDONTWRITEBYTECODE=1 python3 scripts/validate_user_skill.py
 
 # Run a supported coding agent in a clone-mode Docker Sandbox.
 agent agent:

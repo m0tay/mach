@@ -67,7 +67,7 @@ exact_files = {
     "completions/mach.fish",
 }
 exact_links = {"mach": "machd", "machctl": "machd"}
-allowed_directories = {"assets", "man", "man/man1", "completions"}
+allowed_directories = {"assets", "man", "man/man1", "completions", "skills"}
 
 staging = pathlib.Path(str(destination) + f".staging-{os.getpid()}")
 if staging.exists() or staging.is_symlink():
@@ -78,11 +78,11 @@ try:
         for member in archive:
             name = pathlib.PurePosixPath(member.name).as_posix()
             if member.isdir():
-                if name not in allowed_directories and not name.startswith("assets/"):
+                if name not in allowed_directories and not name.startswith(("assets/", "skills/")):
                     raise SystemExit(f"archive entry is not installable: {name}")
                 continue
             if member.isfile():
-                if name not in exact_files and not name.startswith("assets/"):
+                if name not in exact_files and not name.startswith(("assets/", "skills/")):
                     raise SystemExit(f"archive entry is not installable: {name}")
                 relative = {
                     "machd": pathlib.Path("bin/machd"),
@@ -90,7 +90,7 @@ try:
                     "entitlements.plist": pathlib.Path("share/mach/entitlements.plist"),
                 }.get(name)
                 if relative is None:
-                    relative = pathlib.Path("share/mach", name) if name.startswith(("assets/", "completions/")) else pathlib.Path("share", name)
+                    relative = pathlib.Path("share/mach", name) if name.startswith(("assets/", "completions/", "skills/")) else pathlib.Path("share", name)
                 target = staging / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 source = archive.extractfile(member)
