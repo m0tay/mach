@@ -1,0 +1,24 @@
+MACH 1.0.0  [ok] controller                                                10:00
+[1 VMs]  2 Networks   3 Engines   4 Events                                : more
+VM [focus]                                       │mach-system                   
+NAME                 STATE         DISTRO        │Mach's own VM. It runs Docker 
+debian (default)     [ok] running  debian        │and Kubernetes                
+nabo                 [off] stopped ubuntu        │for you and is managed by     
+mach-system (Mach)   [ok] running  debian        │Mach, not by you.             
+                                                 │                              
+                                                 │name: mach-system             
+                                                 │state: running                
+                                                 │distro: debian                
+                                                 │architecture:                 
+                                                 │ip:                           
+                                                 │cpus: 0                       
+                                                 │memory: 0 MiB                 
+                                                 │disk: 0 GiB                   
+                                                 │default: false                
+                                                 │system: true                  
+                                                 │isolated: false               
+                                                 │                              
+                                                 │                              
+                                                 │                              
+~ remove: system VMs cannot be deleted                                          
+j/k move  n create  enter open  a actions  / filter  : palette  ? help  q quit  

@@ -14,6 +14,8 @@ type formModel struct {
 	values  Values
 	focused int
 	errors  map[string]string
+	// title and submit name the form and its enter key; both are optional.
+	title, submitText string
 }
 
 func newForm(fields []Field) *formModel {
@@ -100,28 +102,178 @@ func fieldOption(options []FieldOption, value string) bool {
 	return false
 }
 
+func (f *formModel) submitLabel() string {
+	if f.submitText == "" {
+		return "submit"
+	}
+	return f.submitText
+}
+
+// hints lists only the keys that do something for the focused field.
+func (f *formModel) hints() []string {
+	var hints []string
+	if len(f.fields) > 1 {
+		hints = append(hints, "tab next")
+	}
+	if len(f.fields) > 0 && f.fields[f.focused].Kind != FieldText && f.fields[f.focused].Kind != "" {
+		hints = append(hints, "←→ choose")
+	}
+	return append(hints, "enter "+f.submitLabel(), "esc cancel")
+}
+
+// cycle moves the focused select or boolean field to its next value.
+func (f *formModel) cycle(delta int) {
+	if len(f.fields) == 0 {
+		return
+	}
+	field := f.fields[f.focused]
+	switch field.Kind {
+	case FieldBoolean:
+		f.set(field.Name, strconv.FormatBool(f.value(field.Name) != "true"))
+	case FieldSelect:
+		n := len(field.Options)
+		if n == 0 {
+			return
+		}
+		at := 0
+		for i, option := range field.Options {
+			if option.Value == f.value(field.Name) {
+				at = i
+			}
+		}
+		f.set(field.Name, field.Options[(at+delta%n+n)%n].Value)
+	}
+}
+
 func (f *formModel) view(width, height int, theme Theme) string {
-	lines := []string{theme.Bold("Form")}
+	title := f.title
+	if title == "" && f.submitText != "" {
+		title = strings.ToUpper(f.submitText[:1]) + f.submitText[1:]
+	}
+	if title == "" {
+		title = "Form"
+	}
+	labelWidth := 0
+	for _, field := range f.fields {
+		labelWidth = max(labelWidth, len([]rune(field.Label)))
+	}
+	// Expanded option lists are a luxury: keep them only while they fit.
+	need := 3
+	for _, field := range f.fields {
+		need += 1 + len(expandedOptions(field))
+	}
+	lines := []string{theme.Bold(title), ""}
 	for i, field := range f.fields {
+		focused := i == f.focused
 		marker := "  "
-		if i == f.focused {
-			marker = "> "
+		if focused {
+			marker = theme.Accent("› ")
 		}
-		label := field.Label
-		if field.Required {
-			label += " *"
+		label := padRight(field.Label, labelWidth)
+		if !focused {
+			label = theme.Dim(label)
 		}
-		line := marker + label + ": " + f.value(field.Name)
+		var line string
+		switch field.Kind {
+		case FieldBoolean:
+			box := "[ ]"
+			if f.value(field.Name) == "true" {
+				box = "[x]"
+			}
+			line = box
+		case FieldSelect:
+			if options := expandedOptions(field); len(options) > 0 && (focused || need <= height) {
+				lines = append(lines, marker+label)
+				lines = append(lines, f.optionLines(field, theme)...)
+				if err := f.errors[field.Name]; err != "" {
+					lines = append(lines, "    "+theme.Error(err))
+				}
+				continue
+			}
+			line = "‹ " + selectedLabel(field, f.value(field.Name)) + " ›"
+			if theme.ASCII() {
+				line = "< " + selectedLabel(field, f.value(field.Name)) + " >"
+			}
+		default:
+			line = f.value(field.Name)
+			if line == "" && field.Placeholder != "" {
+				line = theme.Dim(field.Placeholder)
+			}
+			if focused {
+				cursor := "▏"
+				if theme.ASCII() {
+					cursor = "_"
+				}
+				if f.value(field.Name) == "" {
+					line = cursor + line
+				} else {
+					line += cursor
+				}
+			}
+		}
 		if err := f.errors[field.Name]; err != "" {
-			line += " — " + err
+			line += "  " + theme.Error(err)
 		}
-		lines = append(lines, line)
-		if field.Help != "" && i == f.focused {
-			lines = append(lines, "  "+field.Help)
+		lines = append(lines, marker+label+"  "+line)
+		if field.Help != "" && focused {
+			lines = append(lines, "  "+padRight("", labelWidth)+"  "+theme.Dim(field.Help))
 		}
 	}
-	lines = append(lines, "tab next field  enter submit  esc cancel")
 	return overlayLines(lines, width, height)
+}
+
+// expandedOptions are the options of a select that shows a described list.
+func expandedOptions(field Field) []FieldOption {
+	if field.Kind != FieldSelect {
+		return nil
+	}
+	for _, option := range field.Options {
+		if option.Description != "" {
+			return field.Options
+		}
+	}
+	return nil
+}
+
+func (f *formModel) optionLines(field Field, theme Theme) []string {
+	titleWidth := 0
+	for _, option := range field.Options {
+		titleWidth = max(titleWidth, len([]rune(option.Label)))
+	}
+	on, off := "●", "○"
+	if theme.ASCII() {
+		on, off = "(*)", "( )"
+	}
+	var lines []string
+	for _, option := range field.Options {
+		chosen := option.Value == f.value(field.Name)
+		mark, name := off, padRight(option.Label, titleWidth)
+		if chosen {
+			mark, name = theme.Accent(on), theme.Bold(name)
+		}
+		line := "    " + mark + " " + name + "  " + theme.Dim(option.Description)
+		if option.Badge != "" {
+			line += " " + theme.Pending(option.Badge)
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+func selectedLabel(field Field, value string) string {
+	for _, option := range field.Options {
+		if option.Value == value {
+			return option.Label
+		}
+	}
+	return value
+}
+
+func padRight(s string, width int) string {
+	if n := len([]rune(s)); n < width {
+		return s + strings.Repeat(" ", width-n)
+	}
+	return s
 }
 
 // confirmModel supports both target-typed deletion and a default-No prompt.

@@ -1,0 +1,24 @@
+MACH 1.0.0  [ok] controller                                                10:00
+[1 VMs]  2 Networks   3 Engines   4 Events                                : more
+VM [focus]                                       │debian                        
+NAME                 STATE         DISTRO        │name: debian                  
+debian (default)     [ok] running  debian        │state: running                
+nabo                 [off] stopped ubuntu        │distro: debian                
+                                                 │architecture: aarch64         
+                                                 │ip: 192.168.64.2              
+                                                 │cpus: 2                       
+                                                 │memory: 2048 MiB              
+                                                 │disk: 20 GiB                  
+                                                 │default: true                 
+                                                 │system: false                 
+                                                 │isolated: false               
+                                                 │                              
+                                                 │                              
+                                                 │                              
+                                                 │                              
+                                                 │                              
+                                                 │                              
+                                                 │                              
+                                                 │                              
+[busy..] creating dev  Downloading image  5.0 MiB · 2.0 MiB/s  00:00            
+j/k move  n create  enter open  a actions  / filter  : palette  ? help  q quit  

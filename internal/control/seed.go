@@ -237,6 +237,18 @@ if [ -f /usr/local/libexec/mach-agent.next ]; then
     systemctl daemon-reload
 fi
 test -x /usr/local/bin/mach-agent
+# SELinux (Fedora): label the agent and helpers from policy (bin_t) so systemd
+# runs them unconfined instead of under a stray install/mv label. No-op where
+# restorecon is absent (Debian, Ubuntu, NixOS).
+if command -v restorecon >/dev/null 2>&1; then
+    restorecon -F /usr/local/bin/mach-agent /usr/local/libexec/mach-* \
+        /etc/systemd/system/mach-*.service 2>/dev/null || true
+fi
+# NetworkManager (Fedora) ignores netplan's dhcp-identifier; keep the MAC-based
+# client id the host's lease matching relies on.
+if [ -d /etc/NetworkManager/conf.d ]; then
+    printf '[connection-mach-dhcp]\nmatch-device=*\nipv4.dhcp-client-id=mac\n' > /etc/NetworkManager/conf.d/90-mach-dhcp-mac.conf
+fi
 systemctl enable --now mach-agent.service
 mkdir -p "${marker%/*}"
 printf '%s\n' "$machine_id" > "$marker"

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/m0tay/mach/internal/distro"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
 	"github.com/m0tay/mach/internal/networkhelper"
@@ -24,6 +25,7 @@ import (
 	"go.yaml.in/yaml/v3"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 var machineName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$|^[a-z0-9]$`)
@@ -53,6 +55,13 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	state, err := legacy.Load(s.root)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	if req.GetDistro() == "" || state.Config.ShareUsers && !req.GetShareUsers() && !req.GetIsolated() {
+		// Settings fill what the caller left unsaid: the default distro, and
+		// share_users unless this VM is explicitly isolated.
+		req = proto.Clone(req).(*api.CreateMachineRequest)
+		req.Distro = cmp.Or(req.GetDistro(), state.Config.DefaultDistro, distro.Default)
+		req.ShareUsers = req.GetShareUsers() || state.Config.ShareUsers && !req.GetIsolated()
 	}
 	cpus, memory, diskGiB := machineResources(req, state.Config)
 	if diskGiB > math.MaxInt64>>30 {

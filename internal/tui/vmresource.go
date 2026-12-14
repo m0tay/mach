@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/m0tay/mach/internal/distro"
 )
 
 type vmResource struct {
@@ -71,6 +73,10 @@ type dashboardVMResource struct {
 	b        DashboardBackend
 	machines map[string]Machine
 	notice   string
+	// showSystem reveals Mach's protected infrastructure VM; it is hidden by
+	// default because it is not one of the user's machines.
+	showSystem bool
+	defaults   CreateDefaults
 }
 
 func newDashboardVMResource(b DashboardBackend) *dashboardVMResource {
@@ -81,7 +87,7 @@ func (*dashboardVMResource) Name() string      { return "vm" }
 func (*dashboardVMResource) Aliases() []string { return []string{"vms", "machines"} }
 func (*dashboardVMResource) Columns() []Column {
 	return []Column{
-		{Title: "NAME", Width: 18},
+		{Title: "NAME", Width: 20},
 		{Title: "STATE", Width: 13},
 		{Title: "DISTRO", Width: 10},
 		{Title: "CPUS", Width: 5, Priority: 1},
@@ -99,10 +105,18 @@ func (r *dashboardVMResource) List(ctx context.Context) ([]Row, error) {
 	}
 	r.machines = make(map[string]Machine, len(machines))
 	rows := make([]Row, 0, len(machines))
+	var systemRows []Row
 	var notices []string
 	hasDefault := false
 	for _, machine := range machines {
 		r.machines[machine.Name] = machine
+		if machine.System {
+			// Mach's own VM goes last, behind the user's.
+			if r.showSystem {
+				systemRows = append(systemRows, machineRow(machine))
+			}
+			continue
+		}
 		rows = append(rows, machineRow(machine))
 		hasDefault = hasDefault || machine.Default
 		if machine.Problem != "" {
@@ -115,7 +129,12 @@ func (r *dashboardVMResource) List(ctx context.Context) ([]Row, error) {
 		}
 	}
 	r.notice = strings.Join(notices, "; ")
-	return rows, nil
+	if provider, ok := r.b.(CreateDefaultsProvider); ok {
+		if defaults, err := provider.CreateDefaults(ctx); err == nil {
+			r.defaults = defaults
+		}
+	}
+	return append(rows, systemRows...), nil
 }
 
 // Notice reports a broken VM or an unresolvable default from the last List.
@@ -130,9 +149,13 @@ func machineRow(machine Machine) Row {
 	if machine.Default {
 		name += " (default)"
 	}
+	if machine.System {
+		name += " (Mach)"
+	}
 	return Row{
 		ID:    machine.Name,
 		State: machine.State,
+		Muted: machine.System,
 		Cells: []string{name, machine.State, machine.Distro, strconv.FormatUint(uint64(machine.CPUs), 10), fmt.Sprintf("%d MiB", machine.MemoryMiB), machine.IP},
 	}
 }
@@ -151,7 +174,17 @@ func (r *dashboardVMResource) Describe(ctx context.Context, row Row) (string, er
 	return describeMachine(machine), nil
 }
 
+const systemNote = "Mach's own VM. It runs Docker and Kubernetes\nfor you and is managed by Mach, not by you.\n\n"
+
 func describeMachine(machine Machine) string {
+	text := describeMachineFields(machine)
+	if machine.System {
+		return systemNote + text
+	}
+	return text
+}
+
+func describeMachineFields(machine Machine) string {
 	lines := []string{
 		"name: " + machine.Name,
 		"state: " + machine.State,
@@ -327,21 +360,52 @@ func (r *dashboardVMResource) machineActions() []Action {
 }
 
 func (r *dashboardVMResource) GlobalActions() []Action {
+	r.mu.Lock()
+	defaults, showSystem := r.defaults, r.showSystem
+	r.mu.Unlock()
+	toggle := "show Mach VM"
+	if showSystem {
+		toggle = "hide Mach VM"
+	}
 	return []Action{{
-		ID: "vm.create", Key: "n", Label: "create", Fields: createMachineFields(),
+		ID: "vm.create", Key: "n", Label: "create", Title: "New VM", Fields: createMachineFields(defaults),
+		OperationLabel: func(_ Row, values Values) string {
+			if name := strings.TrimSpace(values.String("name")); name != "" {
+				return "creating " + name
+			}
+			return "creating " + values.String("distro") + " VM"
+		},
 		Execute: func(ctx context.Context, _ Row, values Values) (ActionResult, error) {
 			request, err := createMachineRequest(values)
 			if err != nil {
 				return ActionResult{}, err
 			}
-			_, err = r.b.CreateMachine(ctx, request)
+			if creator, ok := r.b.(ProgressCreator); ok {
+				_, err = creator.CreateMachineWithProgress(ctx, request, func(p CreateProgress) { reportProgress(ctx, p) })
+			} else {
+				_, err = r.b.CreateMachine(ctx, request)
+			}
 			return ActionResult{Refresh: err == nil}, err
+		},
+	}, {
+		ID: "vm.system", Key: "S", Label: toggle,
+		OperationLabel: func(Row, Values) string {
+			if showSystem {
+				return "hiding the Mach VM"
+			}
+			return "showing the Mach VM"
+		},
+		Execute: func(context.Context, Row, Values) (ActionResult, error) {
+			r.mu.Lock()
+			r.showSystem = !r.showSystem
+			r.mu.Unlock()
+			return ActionResult{Refresh: true, Quiet: true}, nil
 		},
 	}}
 }
 
 func (*dashboardVMResource) EmptyState() EmptyState {
-	return EmptyState{Title: "No VMs yet", Detail: "Create a Linux VM to get started.", NextAction: "n creates one"}
+	return EmptyState{Title: "No VMs yet", Detail: "Create a Linux VM to get started.", NextAction: "Press n to create your first VM"}
 }
 
 func (*dashboardVMResource) RefreshPolicy() RefreshPolicy {
@@ -382,16 +446,36 @@ func requiredValue(values Values, name string) (string, error) {
 	return value, nil
 }
 
-func createMachineFields() []Field {
+// createMachineFields builds the create form. Resources are prefilled from the
+// controller's defaults when known; the distro comes from the setup choice.
+func createMachineFields(defaults CreateDefaults) []Field {
+	chosen := distro.Default
+	if _, ok := distro.Lookup(defaults.Distro); ok {
+		chosen = defaults.Distro
+	}
+	options := make([]FieldOption, 0, len(distro.All()))
+	for _, d := range distro.All() {
+		option := FieldOption{Value: d.Name, Label: d.Title, Description: d.Description}
+		if d.Status == distro.Experimental {
+			option.Badge = "experimental"
+		}
+		options = append(options, option)
+	}
+	number := func(n uint64) string {
+		if n == 0 {
+			return ""
+		}
+		return strconv.FormatUint(n, 10)
+	}
 	return []Field{
-		requiredTextField("distro", "Distro"),
-		{Name: "name", Label: "Name", Kind: FieldText},
-		{Name: "cpus", Label: "CPUs", Kind: FieldText, Validate: positiveUintField("cpus", 32)},
-		{Name: "memory", Label: "Memory (MiB)", Kind: FieldText, Validate: positiveUintField("memory", 64)},
-		{Name: "disk", Label: "Disk (GiB)", Kind: FieldText, Validate: positiveUintField("disk", 64)},
-		{Name: "network", Label: "Network", Kind: FieldText},
-		{Name: "share-users", Label: "Share /Users", Kind: FieldBoolean, Default: "false"},
-		{Name: "isolated", Label: "Isolated", Kind: FieldBoolean, Default: "false"},
+		{Name: "distro", Label: "Distro", Kind: FieldSelect, Default: chosen, Required: true, Options: options},
+		{Name: "name", Label: "Name", Kind: FieldText, Placeholder: "chosen for you"},
+		{Name: "cpus", Label: "CPUs", Kind: FieldText, Default: number(uint64(defaults.CPUs)), Placeholder: "default", Validate: positiveUintField("cpus", 32)},
+		{Name: "memory", Label: "Memory (MiB)", Kind: FieldText, Default: number(defaults.MemoryMiB), Placeholder: "default", Validate: positiveUintField("memory", 64)},
+		{Name: "disk", Label: "Disk (GiB)", Kind: FieldText, Default: number(defaults.DiskGiB), Placeholder: "default", Validate: positiveUintField("disk", 64)},
+		{Name: "share-users", Label: "Share /Users", Kind: FieldBoolean, Default: "false", Help: "Guest commands can read your host files."},
+		{Name: "network", Label: "Network", Kind: FieldText, Placeholder: "NAT (default)", Help: "A named network from machctl network ls."},
+		{Name: "isolated", Label: "Isolated", Kind: FieldBoolean, Default: "false", Help: "No network identity shared with the host."},
 	}
 }
 
@@ -482,6 +566,9 @@ func transferAction(r *dashboardVMResource, id, key, label string, upload bool) 
 			return DangerConfirm
 		}(),
 		Availability: func(row Row) Availability {
+			if upload && r.machine(row).System {
+				return unavailable("system VMs are managed by Mach")
+			}
 			if !isRunning(row.State) {
 				return unavailable("VM is not running")
 			}

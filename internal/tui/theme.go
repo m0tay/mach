@@ -101,7 +101,7 @@ func (t Theme) StateMarker(state string) string {
 			return "[off]"
 		}
 		return t.Dim("●")
-	case "error", "failed", "unhealthy":
+	case "error", "failed", "unhealthy", "broken":
 		if t.Plain() {
 			return "[!]"
 		}
@@ -124,7 +124,7 @@ func (t Theme) State(state string) string {
 		return t.Pending(state)
 	case "stopped", "disabled", "off", "unavailable":
 		return t.Dim(state)
-	case "error", "failed", "unhealthy":
+	case "error", "failed", "unhealthy", "broken":
 		return t.Error(state)
 	default:
 		return state

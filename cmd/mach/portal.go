@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/m0tay/mach/internal/control"
+	"github.com/m0tay/mach/internal/distro"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"golang.org/x/term"
 	"google.golang.org/grpc/codes"
@@ -102,7 +103,17 @@ func ensureInteractiveDefault(ctx context.Context, machine api.MachineServiceCli
 	if !state.GetManagedVmCreation() {
 		return missing
 	}
-	if _, err := fmt.Fprint(prompt, "No default VM. Create an Ubuntu VM? [y/N] "); err != nil {
+	wanted := distro.Default
+	check, cancel = context.WithTimeout(ctx, control.RequestTimeout)
+	if entry, err := system.GetConfig(check, &api.GetConfigRequest{Key: "default_distro"}); err == nil && len(entry.GetEntries()) == 1 {
+		wanted = entry.GetEntries()[0].GetValue()
+	}
+	cancel()
+	title := wanted
+	if d, ok := distro.Lookup(wanted); ok {
+		title = d.Title
+	}
+	if _, err := fmt.Fprintf(prompt, "No default VM. Create a %s VM? [y/N] ", title); err != nil {
 		return err
 	}
 	line, err := bufio.NewReader(io.LimitReader(input, 4096)).ReadString('\n')
@@ -115,7 +126,7 @@ func ensureInteractiveDefault(ctx context.Context, machine api.MachineServiceCli
 	}
 	create, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	_, err = machine.CreateMachine(create, &api.CreateMachineRequest{Distro: "ubuntu", EnsureDefault: true})
+	_, err = machine.CreateMachine(create, &api.CreateMachineRequest{Distro: wanted, EnsureDefault: true})
 	return err
 }
 
@@ -136,6 +147,9 @@ func streamPortal(ctx context.Context, start *api.ExecStart, stdin *os.File, std
 	output, outputIsFile := stdout.(*os.File)
 	interactive := term.IsTerminal(fd) && outputIsFile && term.IsTerminal(int(output.Fd()))
 	if interactive && start.GetMachine() == "" && start.GetEphemeralDistro() == "" {
+		if code := portalFirstRun(ctx, stdin, output, stderr); code >= 0 {
+			return code
+		}
 		if err := ensureInteractiveDefault(ctx, machines, api.NewSystemServiceClient(conn), stdin, stderr); err != nil {
 			return portalError(stderr, err)
 		}

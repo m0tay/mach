@@ -102,7 +102,7 @@ func TestU7ConfigSettingMatrix(t *testing.T) {
 func TestU7ConfigGetListAndMissingKey(t *testing.T) {
 	s, _ := u7NewServerState(t)
 	all, err := s.GetConfig(t.Context(), &api.GetConfigRequest{})
-	if err != nil || len(all.GetEntries()) != 7 {
+	if err != nil || len(all.GetEntries()) != 9 {
 		t.Fatalf("config list = %v, %v", all, err)
 	}
 	for _, entry := range all.GetEntries() {

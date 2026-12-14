@@ -60,6 +60,7 @@ mach.darwinModules.default
   # programs.mach.settings = {        # each null by default: left to `machctl config`
   #   bootConcurrency = 3; rosetta = true; restoreVms = true;
   #   defaultCpus = 2; defaultMemoryMiB = 2048; defaultDiskGiB = 20;
+  #   defaultDistro = "debian"; shareUsers = false;   # setup skips keys set here
   # };
   # programs.mach.environment = { };  # extra controller env, overrides the above
 
@@ -150,13 +151,26 @@ Mach keeps its state under `~/.mach`. Disks and Docker/K3s state from a Rust-era
 
 ### First use
 
+The first time you run `mach` or `machctl` in a terminal, Mach offers a short setup. Press `enter` to accept the recommended defaults (a Debian VM, 2 CPUs, 2 GiB, 20 GiB, no host file sharing), or `c` to choose: the default distro, VM size, sharing `/Users`, Rosetta, `*.mach.local` DNS, the Docker and K3s engine, the Linux Nix builder, and whether to create your first VM now. `esc` cancels without changing anything. Run it again any time with `machctl setup`. Scripts, `--json`, `CI=1` and `MACH_NO_SETUP=1` never see it.
+
 ```bash
-mach                         # Open a shell in the default VM (offers to create an Ubuntu VM if none exists)
+mach                         # Open a shell in the default VM (first run: setup, then your first VM)
 mach uname -a                # Run a Linux command
 mach -m debian -u root whoami
-machctl vm create debian     # Create a Debian machine
-machctl vm ls                # NAME STATE DISTRO CPUS MEMORY DISK IP DEFAULT
+machctl vm create            # Create a VM of your default distro
+machctl vm create fedora     # ...or name one: debian, ubuntu, fedora, nixos, arch
+machctl                      # The dashboard: n creates a VM, S shows Mach's own system VM
 ```
+
+| Distro | Image | Notes |
+| --- | --- | --- |
+| `debian` | Debian 12 genericcloud, SHA512SUMS | The default, and the system VM's distro |
+| `ubuntu` | Ubuntu 24.04 LTS cloud image, SHA256SUMS | |
+| `fedora` | Fedora Cloud Base, CHECKSUM | SELinux enforcing |
+| `nixos` | Mach-built, pinned SHA-256 | Your config lives in `/etc/nixos` |
+| `arch` | Mach-built from the signed Arch Linux ARM rootfs, pinned SHA-256 | Experimental |
+
+FreeBSD and Plan 9 are not offered yet: neither has virtio-vsock (Mach's guest agent channel) or VirtioFS under Apple's Virtualization.framework, and 9front does not boot with its EFI firmware.
 
 ```
 $ machctl vm ls

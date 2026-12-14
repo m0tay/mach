@@ -24,6 +24,8 @@ Docker and K3s share the protected `mach-system` infrastructure VM but use separ
 
 Use `$review-mach-architecture` before changing these boundaries, VM ownership, host sharing, Docker/K3s storage, networking, or public claims.
 
+Use `$ship-mach-change` whenever user-facing behavior changes, to update docs, completion, and the shipped `machctl` skill.
+
 ## Canonical commands
 
 Use the root `justfile`; its language-neutral recipe names are the stable human and agent interface.
