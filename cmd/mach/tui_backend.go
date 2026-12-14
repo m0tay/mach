@@ -17,6 +17,7 @@ import (
 	"github.com/m0tay/mach/internal/machdns"
 	"github.com/m0tay/mach/internal/tui"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
 )
 
 // dashboardBackend translates the controller API and explicit host file
@@ -51,6 +52,18 @@ func (b dashboardBackend) GetMachine(ctx context.Context, name string) (tui.Mach
 		return tui.Machine{}, err
 	}
 	return dashboardMachine(response.GetMachine()), nil
+}
+
+// DefaultMachineProblem returns why the configured default VM cannot be
+// resolved, or "" when it resolves or no default is configured.
+func (b dashboardBackend) DefaultMachineProblem(ctx context.Context) string {
+	ctx, cancel := dashboardRPC(ctx, controlRequestTimeout)
+	defer cancel()
+	_, err := api.NewMachineServiceClient(b.conn).GetMachine(ctx, &api.GetMachineRequest{})
+	if message := status.Convert(err).Message(); err != nil && message != control.NoDefaultMachineMessage {
+		return message
+	}
+	return ""
 }
 
 func (b dashboardBackend) CreateMachine(ctx context.Context, request tui.CreateMachineRequest) (tui.Operation, error) {
@@ -388,6 +401,7 @@ func dashboardMachine(machine *api.Machine) tui.Machine {
 	return tui.Machine{
 		ID: machine.GetId(), Name: machine.GetName(), State: machine.GetState(), Distro: machine.GetDistro(), Architecture: machine.GetArchitecture(), IP: machine.GetIpAddress(),
 		CPUs: machine.GetCpus(), MemoryMiB: machine.GetMemoryMib(), DiskGiB: machine.GetDiskGib(), Default: machine.GetDefaultMachine(), System: machine.GetSystem(), Isolated: machine.GetIsolated(),
+		Problem: machine.GetProblem(),
 		Network: tui.NetworkAttachment{Name: network.GetName(), Identity: network.GetIdentity(), MAC: network.GetMacAddress(), Address: network.GetAddress(), State: network.GetState()},
 	}
 }

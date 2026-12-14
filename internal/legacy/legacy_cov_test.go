@@ -59,8 +59,8 @@ func TestU9LegacyLoadFailuresAndDefaults(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(machines, "bad", "machine.yaml"), []byte("id: x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(root); err == nil {
-		t.Fatal("incomplete machine accepted")
+	if state, err := Load(root); err != nil || len(state.Machines) != 0 || len(state.Broken) != 1 || state.Broken[0].Name != "bad" {
+		t.Fatalf("incomplete machine must be reported as broken: %+v, %v", state, err)
 	}
 	if !(Machine{Config: MachineConfig{Name: "mach-system"}}).IsSystem() || !(Machine{Config: MachineConfig{System: true}}).IsSystem() {
 		t.Fatal("system detection failed")

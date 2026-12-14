@@ -22,7 +22,11 @@ host administration commands; use `machctl` for those.
 ## `machctl` commands
 
 With no command, `machctl` opens the interactive dashboard. Use `machctl help`
-for the command overview. In the dashboard, `esc` (or `C-[`) and `ctrl+c` close
+for the command overview. `vm ls` lists a VM whose metadata cannot be read with state `broken` and warns
+on stderr; it also warns when the default names a VM that no longer exists.
+`mach` without `-m` and `vm default` then fail with that reason and exit
+non-zero; `vm default NAME` (or `*` in the dashboard) chooses another default.
+In the dashboard, `esc` (or `C-[`) and `ctrl+c` close
 any view, prompt, or form; `q` closes views where it is not typed text; and
 `:q` closes the innermost view from the command line. On the main view `q`,
 `:q`, and `ctrl+c` quit (`ctrl+c` first interrupts a running job).
@@ -87,7 +91,7 @@ are JSON strings because they are 64-bit protobuf integers. `vm logs` and
 
 | Object | Fields |
 | --- | --- |
-| `machine` | `id`, `name`, `distro`, `architecture`, `state`, `ip_address` (`string`); `cpus`, `pid` (`number`); `memory_mib`, `disk_gib` (`string`); `isolated`, `system`, `default_machine` (`boolean`); `network` (`network_attachment`, when attached) |
+| `machine` | `id`, `name`, `distro`, `architecture`, `state`, `ip_address` (`string`); `cpus`, `pid` (`number`); `memory_mib`, `disk_gib` (`string`); `isolated`, `system`, `default_machine` (`boolean`); `network` (`network_attachment`, when attached); `problem` (`string`, set when `state` is `broken`) |
 | `network_attachment` | `name`, `identity`, `mac_address`, `address`, `state` (`string`) |
 | `helper` | `available` (`boolean`); `socket`, `version`, `generation`, `message` (`string`) |
 | `network_definition` | `name`, `identity`, `mode`, `cidr`, `gateway`, `dhcp_start`, `dhcp_end`, `pool_start`, `pool_end`, `bridge_interface` (`string`); `mtu` (`number`); `healthy` (`boolean`); `machines` (`array<machine>`) |

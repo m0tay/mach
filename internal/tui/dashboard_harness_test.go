@@ -29,6 +29,19 @@ type dashFake struct {
 	calls     []string
 	actionErr error
 	logs      TextStream
+	// defaultProblem is returned by DefaultMachineProblem.
+	defaultProblem string
+}
+
+func (f *dashFake) SetDefaultMachine(_ context.Context, name string) (Machine, error) {
+	f.record("default " + name)
+	return Machine{Name: name, Default: true}, f.actionErr
+}
+
+func (f *dashFake) DefaultMachineProblem(context.Context) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.defaultProblem
 }
 
 func (f *dashFake) record(call string) {

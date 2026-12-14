@@ -20,6 +20,7 @@ import (
 	"github.com/m0tay/mach/internal/legacy"
 	"github.com/m0tay/mach/internal/worker"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
 )
 
 // errChecksFailed makes system doctor exit 1 after printing its table.
@@ -31,6 +32,9 @@ const (
 )
 
 func machineRow(m *api.Machine) []string {
+	if m.GetProblem() != "" {
+		return []string{m.GetName(), m.GetState(), "-", "-", "-", "-", "-", yesNo(m.GetDefaultMachine())}
+	}
 	return []string{m.GetName(), m.GetState(), m.GetDistro(), strconv.FormatUint(uint64(m.GetCpus()), 10),
 		humanMiB(m.GetMemoryMib()), humanGiB(m.GetDiskGib()), m.GetIpAddress(), yesNo(m.GetDefaultMachine())}
 }
@@ -53,8 +57,12 @@ func printMachines(out io.Writer, machines []*api.Machine) error {
 // printMachinesHint lists machines and, when protected infrastructure is
 // hidden, says so on stderr.
 func printMachinesHint(ctx context.Context, out, errOut io.Writer, conn *grpc.ClientConn, machines []*api.Machine, system bool) error {
-	if err := printMachines(out, machines); err != nil || system {
+	if err := printMachines(out, machines); err != nil {
 		return err
+	}
+	warnMachineProblems(ctx, errOut, conn, machines)
+	if system {
+		return nil
 	}
 	if all, err := api.NewMachineServiceClient(conn).ListMachines(ctx, &api.ListMachinesRequest{IncludeSystem: true}); err == nil {
 		if hidden := len(all.GetMachines()) - len(machines); hidden > 0 {
@@ -62,6 +70,25 @@ func printMachinesHint(ctx context.Context, out, errOut io.Writer, conn *grpc.Cl
 		}
 	}
 	return nil
+}
+
+// warnMachineProblems reports broken VMs and a default that no longer
+// resolves, so a listing never hides why `mach` would fail.
+func warnMachineProblems(ctx context.Context, errOut io.Writer, conn *grpc.ClientConn, machines []*api.Machine) {
+	hasDefault := false
+	for _, m := range machines {
+		if m.GetProblem() != "" {
+			fmt.Fprintf(errOut, "warning: %s is broken: %s\n", m.GetName(), m.GetProblem())
+		}
+		hasDefault = hasDefault || m.GetDefaultMachine()
+	}
+	if hasDefault {
+		return
+	}
+	_, err := api.NewMachineServiceClient(conn).GetMachine(ctx, &api.GetMachineRequest{})
+	if message := status.Convert(err).Message(); err != nil && message != control.NoDefaultMachineMessage {
+		fmt.Fprintf(errOut, "warning: %s\n", message)
+	}
 }
 
 func printMachine(out io.Writer, root string, m *api.Machine) error {

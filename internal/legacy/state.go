@@ -81,13 +81,34 @@ func (m Machine) IsSystem() bool {
 type State struct {
 	Config   Config
 	Machines []Machine
+	// Broken lists machine directories whose descriptor cannot be read. They
+	// are kept out of Machines so one damaged VM cannot hide the others.
+	Broken []BrokenMachine
+}
+
+// BrokenMachine is a machine directory with an unreadable or incomplete
+// descriptor. Name is the directory name, which is the VM name Mach created.
+type BrokenMachine struct {
+	Name, Directory string
+	Err             error
+}
+
+// FindBroken returns the broken machine whose directory name is name.
+func (s State) FindBroken(name string) (BrokenMachine, bool) {
+	for _, broken := range s.Broken {
+		if strings.EqualFold(broken.Name, name) {
+			return broken, true
+		}
+	}
+	return BrokenMachine{}, false
 }
 
 var ErrConfigPathOutsideRoot = errors.New("configured path is outside state root")
 
 // Load reads the metadata snapshot. YAML takes precedence over JSON. An
-// invalid descriptor is reported so callers cannot mistake an incomplete
-// inventory for an empty one.
+// invalid machine descriptor is reported in State.Broken, so callers cannot
+// mistake an incomplete inventory for an empty one, while the other machines
+// stay usable. An unreadable config or machines directory is still an error.
 func Load(root string) (State, error) {
 	state := State{Config: Config{Rosetta: true, RestoreVMs: true, BootConcurrency: 3, DataDir: root, MachinesDir: filepath.Join(root, "machines")}}
 	if err := readMetadata(root, "config", &state.Config); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -135,10 +156,13 @@ func Load(root string) (State, error) {
 		if err := readMetadata(dir, "machine", &machine); errors.Is(err, fs.ErrNotExist) {
 			continue
 		} else if err != nil {
-			return State{}, err
+			state.Broken = append(state.Broken, BrokenMachine{Name: directory.Name(), Directory: dir, Err: err})
+			continue
 		}
 		if machine.ID == "" || machine.Config.Name == "" || machine.State.Name == "" {
-			return State{}, fmt.Errorf("%s: machine descriptor is missing its id, name, or state", dir)
+			state.Broken = append(state.Broken, BrokenMachine{Name: directory.Name(), Directory: dir,
+				Err: fmt.Errorf("%s: machine descriptor is missing its id, name, or state", dir)})
+			continue
 		}
 		state.Machines = append(state.Machines, machine)
 	}

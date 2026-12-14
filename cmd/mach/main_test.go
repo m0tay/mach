@@ -99,7 +99,7 @@ func TestReadOnlyController(t *testing.T) {
 
 	startCode, startMessage := exitUnavailable, "native VM workers require"
 	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
-		startCode, startMessage = exitConflict, "resolve VM disk"
+		startCode, startMessage = exitConflict, `machine "baseline-user" has no disk`
 	}
 	for _, tc := range []struct {
 		args   string

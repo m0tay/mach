@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -248,7 +249,32 @@ func (s *server) ListMachines(_ context.Context, req *api.ListMachinesRequest) (
 		}
 		result.Machines = append(result.Machines, s.snapshot(state.Config, m))
 	}
+	for _, broken := range state.Broken {
+		if isProtectedName(broken.Name) && !req.GetIncludeSystem() {
+			continue
+		}
+		result.Machines = append(result.Machines, brokenSnapshot(state.Config, broken))
+	}
 	return result, nil
+}
+
+// brokenSnapshot describes a machine whose descriptor cannot be read.
+func brokenSnapshot(config legacy.Config, broken legacy.BrokenMachine) *api.Machine {
+	return &api.Machine{
+		Name: broken.Name, State: "broken", Problem: broken.Err.Error(),
+		System: isProtectedName(broken.Name), DefaultMachine: strings.EqualFold(broken.Name, config.DefaultMachine),
+	}
+}
+
+// brokenMachineError explains why a machine cannot be used and how to recover.
+func brokenMachineError(broken legacy.BrokenMachine, isDefault bool) error {
+	subject := fmt.Sprintf("machine %q", broken.Name)
+	next := "repair or remove " + broken.Directory
+	if isDefault {
+		subject = fmt.Sprintf("default machine %q", broken.Name)
+		next += ", or choose another default with 'machctl vm default NAME'"
+	}
+	return status.Errorf(codes.FailedPrecondition, "%s is broken (%v); %s", subject, broken.Err, next)
 }
 
 func (s *server) GetMachine(_ context.Context, req *api.GetMachineRequest) (*api.GetMachineResponse, error) {
@@ -257,7 +283,8 @@ func (s *server) GetMachine(_ context.Context, req *api.GetMachineRequest) (*api
 		return nil, err
 	}
 	name := req.GetName()
-	if name == "" {
+	isDefault := name == ""
+	if isDefault {
 		name = state.Config.DefaultMachine
 	}
 	if name == "" {
@@ -267,6 +294,12 @@ func (s *server) GetMachine(_ context.Context, req *api.GetMachineRequest) (*api
 		if strings.EqualFold(m.Config.Name, name) || strings.EqualFold(m.ID, name) {
 			return &api.GetMachineResponse{Machine: s.snapshot(state.Config, m)}, nil
 		}
+	}
+	if broken, ok := state.FindBroken(name); ok {
+		return nil, brokenMachineError(broken, isDefault)
+	}
+	if isDefault {
+		return nil, status.Errorf(codes.NotFound, MissingDefaultMachineMessage, name)
 	}
 	return nil, status.Errorf(codes.NotFound, "machine %q not found", name)
 }
@@ -324,6 +357,10 @@ func (s *server) snapshot(config legacy.Config, m legacy.Machine) *api.Machine {
 
 const RequestTimeout = 5 * time.Second
 const NoDefaultMachineMessage = "no default machine configured"
+
+// MissingDefaultMachineMessage reports a default that names a VM which no
+// longer exists (deleted outside Mach, or the config was edited by hand).
+const MissingDefaultMachineMessage = "default machine %q no longer exists; choose another with 'machctl vm default NAME'"
 
 func (s *server) managedVMCreation() bool {
 	return s.nativeWorkers

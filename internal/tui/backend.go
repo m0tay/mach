@@ -24,6 +24,14 @@ type Machine struct {
 	MemoryMiB, DiskGiB                        uint64
 	Default, System, Isolated                 bool
 	Network                                   NetworkAttachment
+	// Problem says why the machine cannot be used; State is then "broken".
+	Problem string
+}
+
+// DefaultMachineChecker is implemented by backends that can tell why the
+// configured default VM does not resolve (deleted, or its metadata broken).
+type DefaultMachineChecker interface {
+	DefaultMachineProblem(context.Context) string
 }
 
 // NetworkAttachment is a machine's connection to a named network.

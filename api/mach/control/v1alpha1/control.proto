@@ -103,6 +103,8 @@ message Machine {
   reserved 14;
   reserved "vmnet";
   NetworkAttachment network = 15;
+  // Why the machine cannot be used; set when state is "broken".
+  string problem = 16;
 }
 
 message ListMachinesRequest {

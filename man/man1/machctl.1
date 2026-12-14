@@ -139,7 +139,14 @@ keeps streaming the current console log until interrupted. Either implies
 Console logs are limited to 4 MiB per boot and apply to Go-managed machines.
 .TP
 .B vm default [machine]
-Print the default machine, or set it when a name is supplied.
+Print the default machine, or set it when a name is supplied (also
+.B *
+in the dashboard). If the default names a VM that no longer exists, or one
+whose metadata cannot be read, commands that rely on the default fail with a
+message saying so and exit non-zero; choose another default to recover.
+A VM with unreadable metadata is listed with state
+.B broken
+and a warning, and the other VMs keep working.
 .TP
 .BI vm " run --rm " distro " -- " command " [" args ...]"
 Run a command in a disposable full VM based on the selected distribution.

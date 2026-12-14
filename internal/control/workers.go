@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/netip"
 	"os"
@@ -163,6 +164,9 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 	root, rootErr := filepath.EvalSymlinks(s.root)
 	disk, diskErr := filepath.EvalSymlinks(filepath.Join(directory, "disk.raw"))
 	if rootErr != nil || diskErr != nil {
+		if errors.Is(diskErr, fs.ErrNotExist) {
+			return nil, status.Errorf(codes.FailedPrecondition, "machine %q has no disk at %s; restore disk.raw or delete the VM with 'machctl vm rm %s'", selected.Config.Name, filepath.Join(directory, "disk.raw"), selected.Config.Name)
+		}
 		return nil, status.Errorf(codes.FailedPrecondition, "resolve VM disk: %v", errors.Join(rootErr, diskErr))
 	}
 	relative, err := filepath.Rel(root, disk)

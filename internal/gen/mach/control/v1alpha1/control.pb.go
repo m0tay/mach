@@ -541,8 +541,10 @@ type Machine struct {
 	System         bool                   `protobuf:"varint,12,opt,name=system,proto3" json:"system,omitempty"`
 	DefaultMachine bool                   `protobuf:"varint,13,opt,name=default_machine,json=defaultMachine,proto3" json:"default_machine,omitempty"`
 	Network        *NetworkAttachment     `protobuf:"bytes,15,opt,name=network,proto3" json:"network,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Why the machine cannot be used; set when state is "broken".
+	Problem       string `protobuf:"bytes,16,opt,name=problem,proto3" json:"problem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Machine) Reset() {
@@ -671,6 +673,13 @@ func (x *Machine) GetNetwork() *NetworkAttachment {
 		return x.Network
 	}
 	return nil
+}
+
+func (x *Machine) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
 }
 
 type ListMachinesRequest struct {
@@ -4223,7 +4232,7 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"occurredAt\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x1a\n" +
 	"\bresource\x18\x04 \x01(\tR\bresource\x12\x18\n" +
-	"\amessage\x18\x05 \x01(\tR\amessage\"\xac\x03\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\"\xc6\x03\n" +
 	"\aMachine\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -4241,7 +4250,8 @@ const file_mach_control_v1alpha1_control_proto_rawDesc = "" +
 	"\bisolated\x18\v \x01(\bR\bisolated\x12\x16\n" +
 	"\x06system\x18\f \x01(\bR\x06system\x12'\n" +
 	"\x0fdefault_machine\x18\r \x01(\bR\x0edefaultMachine\x12B\n" +
-	"\anetwork\x18\x0f \x01(\v2(.mach.control.v1alpha1.NetworkAttachmentR\anetworkJ\x04\b\x0e\x10\x0fR\x05vmnet\"N\n" +
+	"\anetwork\x18\x0f \x01(\v2(.mach.control.v1alpha1.NetworkAttachmentR\anetwork\x12\x18\n" +
+	"\aproblem\x18\x10 \x01(\tR\aproblemJ\x04\b\x0e\x10\x0fR\x05vmnet\"N\n" +
 	"\x13ListMachinesRequest\x12%\n" +
 	"\x0einclude_system\x18\x01 \x01(\bR\rincludeSystemJ\x04\b\x02\x10\x03R\n" +
 	"vmnet_only\"R\n" +

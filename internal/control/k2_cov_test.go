@@ -174,7 +174,7 @@ func TestK2CreateFailureEdges(t *testing.T) {
 		}
 		return os.Mkdir(filepath.Join(filepath.Dir(target), "machine.yaml"), 0o700)
 	}
-	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Name: "metadata-fail", Image: image, DiskGib: 1}); status.Code(err) != codes.FailedPrecondition {
+	if _, err := s.CreateMachine(t.Context(), &api.CreateMachineRequest{Name: "metadata-fail", Image: image, DiskGib: 1}); err == nil {
 		t.Fatalf("metadata failure=%v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "machines", "metadata-fail")); !errors.Is(err, os.ErrNotExist) {

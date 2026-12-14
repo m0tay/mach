@@ -1113,6 +1113,8 @@ type dashboardView struct {
 	invalidating   bool
 	pending        bool
 	lastSuccessful time.Time
+	// notice is the resource's last reported warning, shown when it changes.
+	notice string
 }
 
 type dashboardLoadMsg struct {
@@ -1423,6 +1425,14 @@ func (m dashboardModel) updateLoad(msg dashboardLoadMsg) (tea.Model, tea.Cmd) {
 	}
 
 	var commands []tea.Cmd
+	if noticer, ok := view.resource.(NoticeResource); ok && msg.err == nil {
+		if notice := noticer.Notice(); notice != view.notice {
+			view.notice = notice
+			if notice != "" {
+				commands = append(commands, m.notify(notice, "warning"))
+			}
+		}
+	}
 	if view.pending {
 		view.pending = false
 		if cmd := m.invalidate(msg.index); cmd != nil {

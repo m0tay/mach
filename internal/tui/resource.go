@@ -140,6 +140,11 @@ type EmptyState struct {
 // EmptyResource optionally supplies the unfiltered empty state for a resource.
 type EmptyResource interface{ EmptyState() EmptyState }
 
+// NoticeResource reports a warning found while listing, such as a broken VM
+// or a default VM that no longer exists. The dashboard shows it when it
+// changes.
+type NoticeResource interface{ Notice() string }
+
 // RefreshPolicy identifies event-driven invalidation and optional polling for
 // views whose data can change outside the controller event stream.
 type RefreshPolicy struct {

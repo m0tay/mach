@@ -70,6 +70,7 @@ type dashboardVMResource struct {
 	mu       sync.Mutex // List and Describe run on command goroutines
 	b        DashboardBackend
 	machines map[string]Machine
+	notice   string
 }
 
 func newDashboardVMResource(b DashboardBackend) *dashboardVMResource {
@@ -98,11 +99,30 @@ func (r *dashboardVMResource) List(ctx context.Context) ([]Row, error) {
 	}
 	r.machines = make(map[string]Machine, len(machines))
 	rows := make([]Row, 0, len(machines))
+	var notices []string
+	hasDefault := false
 	for _, machine := range machines {
 		r.machines[machine.Name] = machine
 		rows = append(rows, machineRow(machine))
+		hasDefault = hasDefault || machine.Default
+		if machine.Problem != "" {
+			notices = append(notices, machine.Name+" is broken: "+machine.Problem)
+		}
 	}
+	if checker, ok := r.b.(DefaultMachineChecker); ok && !hasDefault {
+		if problem := checker.DefaultMachineProblem(ctx); problem != "" {
+			notices = append([]string{problem}, notices...)
+		}
+	}
+	r.notice = strings.Join(notices, "; ")
 	return rows, nil
+}
+
+// Notice reports a broken VM or an unresolvable default from the last List.
+func (r *dashboardVMResource) Notice() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.notice
 }
 
 func machineRow(machine Machine) Row {
@@ -120,6 +140,9 @@ func machineRow(machine Machine) Row {
 func (r *dashboardVMResource) Describe(ctx context.Context, row Row) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if cached, ok := r.machines[row.ID]; ok && cached.Problem != "" {
+		return "name: " + cached.Name + "\nstate: broken\nproblem: " + cached.Problem, nil
+	}
 	machine, err := r.b.GetMachine(ctx, row.ID)
 	if err != nil {
 		return "", err
@@ -161,7 +184,25 @@ func (r *dashboardVMResource) machine(row Row) Machine {
 	return Machine{Name: row.ID, State: row.State}
 }
 
+// Actions are unavailable on a broken VM; it has no readable descriptor.
 func (r *dashboardVMResource) Actions() []Action {
+	actions := r.machineActions()
+	for i := range actions {
+		availability := actions[i].Availability
+		actions[i].Availability = func(row Row) Availability {
+			if problem := r.machine(row).Problem; problem != "" {
+				return unavailable("VM is broken: " + problem)
+			}
+			if availability == nil {
+				return available()
+			}
+			return availability(row)
+		}
+	}
+	return actions
+}
+
+func (r *dashboardVMResource) machineActions() []Action {
 	return []Action{
 		{
 			ID: "vm.start", Key: "s", Label: "start", Availability: func(row Row) Availability {
