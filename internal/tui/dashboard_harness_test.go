@@ -293,6 +293,7 @@ func dashKey(k string) tea.KeyPressMsg {
 		"left":      {Code: tea.KeyLeft},
 		"right":     {Code: tea.KeyRight},
 		"ctrl+c":    {Code: 'c', Mod: tea.ModCtrl},
+		"ctrl+[":    {Code: '[', Mod: tea.ModCtrl},
 		"ctrl+d":    {Code: 'd', Mod: tea.ModCtrl},
 		"ctrl+u":    {Code: 'u', Mod: tea.ModCtrl},
 		"ctrl+n":    {Code: 'n', Mod: tea.ModCtrl},

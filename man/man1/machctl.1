@@ -297,6 +297,10 @@ state does not affect the exit status.
 With no command, open the interactive VM dashboard. Vim-style keys include
 \fBj\fR/\fBk\fR to move, \fBs\fR start, \fBx\fR stop, \fBr\fR restart,
 \fBD\fR delete, \fBl\fR logs, \fBenter\fR for a shell, and \fB?\fR for help.
+Every view, prompt, and form closes the same way: \fBesc\fR (or \fBC-[\fR)
+and \fBctrl+c\fR close it, \fBq\fR closes it where q is not typed text,
+and \fB:q\fR closes it from the command line. On the main view, \fBq\fR,
+\fB:q\fR, and \fBctrl+c\fR quit; \fBctrl+c\fR first interrupts a running job.
 .TP
 .BR completion " " bash | fish | zsh
 Emit shell completion code for the current public

@@ -288,6 +288,17 @@ func (m *jobsModel) closeStream(job *streamJob) (err error) {
 	return err
 }
 
+// isRunning reports whether job id is a command or stream still running.
+func (m jobsModel) isRunning(id int) bool {
+	if job := m.jobs[id]; job != nil && job.running {
+		return true
+	}
+	if job := m.streams[id]; job != nil && job.running {
+		return true
+	}
+	return false
+}
+
 func (m jobsModel) running() bool {
 	for _, job := range m.jobs {
 		if job.running {

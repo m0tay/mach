@@ -32,7 +32,7 @@ type KeyMap struct{ bindings []Binding }
 // DefaultKeyMap returns the dashboard bindings that are not resource actions.
 func DefaultKeyMap() KeyMap {
 	return KeyMap{bindings: []Binding{
-		{ID: "quit", Key: "q", Label: "quit", Scope: ScopeGlobal},
+		{ID: "quit", Key: "q", Label: "quit or close (also :q)", Scope: ScopeGlobal},
 		{ID: "interrupt", Key: "ctrl+c", Label: "interrupt job or quit", Scope: ScopeGlobal},
 		{ID: "view-vms", Key: "1", Label: "VMs", Scope: ScopeGlobal},
 		{ID: "view-networks", Key: "2", Label: "Networks", Scope: ScopeGlobal},
@@ -54,7 +54,7 @@ func DefaultKeyMap() KeyMap {
 		{ID: "primary", Key: "enter", Label: "primary action", Scope: ScopeList},
 		{ID: "inspector", Key: "i", Label: "inspector", Scope: ScopeList},
 		{ID: "actions", Key: "a", Label: "actions", Scope: ScopeList},
-		{ID: "close", Key: "esc", Label: "close or clear", Scope: ScopeOverlay},
+		{ID: "close", Key: "esc", Label: "close or clear (also C-[ and ctrl+c)", Scope: ScopeOverlay},
 		{ID: "focus-next", Key: "tab", Label: "next pane", Scope: ScopePane},
 		{ID: "focus-previous", Key: "shift+tab", Label: "previous pane", Scope: ScopePane},
 		{ID: "focus-left", Key: "h", Label: "previous pane", Scope: ScopePane},

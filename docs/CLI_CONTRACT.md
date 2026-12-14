@@ -22,7 +22,10 @@ host administration commands; use `machctl` for those.
 ## `machctl` commands
 
 With no command, `machctl` opens the interactive dashboard. Use `machctl help`
-for the command overview.
+for the command overview. In the dashboard, `esc` (or `C-[`) and `ctrl+c` close
+any view, prompt, or form; `q` closes views where it is not typed text; and
+`:q` closes the innermost view from the command line. On the main view `q`,
+`:q`, and `ctrl+c` quit (`ctrl+c` first interrupts a running job).
 
 `vm create DISTRO [--name NAME] [--image PATH|URL [--image-sha256 HEX]] ...`
 accepts `debian`, `ubuntu`, and `nixos`. NixOS requires an image; HTTPS images

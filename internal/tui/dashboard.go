@@ -86,13 +86,26 @@ func (m *dashboardModel) selectedRow() Row {
 
 // ---- keys ------------------------------------------------------------------
 
+// normalizeKey maps equivalent keys to one name. Terminals that report
+// modified keys distinctly (kitty keyboard protocol) send C-[ as "ctrl+[",
+// which every view treats as Escape.
+func normalizeKey(k string) string {
+	if k == "ctrl+[" {
+		return "esc"
+	}
+	return k
+}
+
+// Every view closes the same way: esc (or C-[) and ctrl+c close the innermost
+// view or prompt, q closes it where q is not text, and ":q" closes it from the
+// command line. At the base dashboard, q, ":q" and ctrl+c quit.
 func (m dashboardModel) updateKey(key tea.Key) (tea.Model, tea.Cmd) {
-	k := key.String()
+	k := normalizeKey(key.String())
 	switch {
-	case m.overlays.len() > 0:
-		return m.updateOverlayKey(k, key.Text)
 	case m.command:
 		return m.updateCommandKey(k, key.Text)
+	case m.overlays.len() > 0:
+		return m.updateOverlayKey(k, key.Text)
 	case m.filtering:
 		return m.updateFilterKey(k, key.Text)
 	case m.outputVisible:
@@ -101,8 +114,16 @@ func (m dashboardModel) updateKey(key tea.Key) (tea.Model, tea.Cmd) {
 
 	switch k {
 	case "q":
+		if m.detailOnly {
+			m.detailOnly, m.focus = false, dashboardList
+			return m, nil
+		}
 		return m, tea.Quit
 	case "ctrl+c":
+		if m.detailOnly {
+			m.detailOnly, m.focus = false, dashboardList
+			return m, nil
+		}
 		if m.jobs.running() {
 			return m, m.jobs.interrupt(m.jobs.last())
 		}
@@ -245,7 +266,7 @@ func (m dashboardModel) primaryAction() (tea.Model, tea.Cmd) {
 
 func (m dashboardModel) updateFilterKey(k, text string) (tea.Model, tea.Cmd) {
 	switch k {
-	case "esc":
+	case "esc", "ctrl+c":
 		m.filtering, m.filter = false, ""
 	case "enter":
 		m.filtering = false
@@ -268,7 +289,13 @@ func (m dashboardModel) updateOutputKey(k string) (tea.Model, tea.Cmd) {
 	case "esc", "q":
 		m.outputVisible = false
 	case "ctrl+c":
-		return m, m.jobs.interrupt(m.outputJob)
+		if m.jobs.isRunning(m.outputJob) {
+			return m, m.jobs.interrupt(m.outputJob)
+		}
+		m.outputVisible = false
+	case ":":
+		m.command, m.cmdline = true, commandLine{history: m.cmdline.history}
+		m.refreshCandidates()
 	case "j", "down":
 		m.output.scroll(1, area.Width, area.Height)
 	case "k", "up":
@@ -297,8 +324,11 @@ func (m dashboardModel) updateOverlayKey(k, text string) (tea.Model, tea.Cmd) {
 	switch top := m.overlays.top().(type) {
 	case *helpModel:
 		switch k {
-		case "esc", "q", "?":
+		case "esc", "ctrl+c", "q", "?":
 			m.overlays.pop()
+		case ":":
+			m.command, m.cmdline = true, commandLine{history: m.cmdline.history}
+			m.refreshCandidates()
 		case "j", "down":
 			top.move(1, m.height)
 		case "k", "up":
@@ -306,7 +336,7 @@ func (m dashboardModel) updateOverlayKey(k, text string) (tea.Model, tea.Cmd) {
 		}
 	case *actionPalette:
 		switch k {
-		case "esc":
+		case "esc", "ctrl+c":
 			m.overlays.pop()
 		case "up", "ctrl+p":
 			top.move(-1)
@@ -331,7 +361,7 @@ func (m dashboardModel) updateOverlayKey(k, text string) (tea.Model, tea.Cmd) {
 		}
 	case *formModel:
 		switch k {
-		case "esc":
+		case "esc", "ctrl+c":
 			m.overlays.pop()
 			m.pending = dashboardPendingAction{}
 		case "tab", "down":
@@ -359,7 +389,7 @@ func (m dashboardModel) updateOverlayKey(k, text string) (tea.Model, tea.Cmd) {
 	case *confirmModel:
 		pending := m.pending
 		switch k {
-		case "esc":
+		case "esc", "ctrl+c":
 			m.overlays.pop()
 			m.pending = dashboardPendingAction{}
 			return m, nil
@@ -375,7 +405,7 @@ func (m dashboardModel) updateOverlayKey(k, text string) (tea.Model, tea.Cmd) {
 				switch strings.ToLower(text) {
 				case "y":
 					top.selectYes(true)
-				case "n":
+				case "n", "q":
 					m.overlays.pop()
 					m.pending = dashboardPendingAction{}
 					return m, nil
@@ -589,6 +619,18 @@ func (m dashboardModel) runCommandLine(input string) (tea.Model, tea.Cmd) {
 	}
 	switch result.Builtin {
 	case BuiltinQuit:
+		switch {
+		case m.overlays.len() > 0:
+			m.overlays.pop()
+			m.pending, m.pendingRaw = dashboardPendingAction{}, nil
+			return m, nil
+		case m.outputVisible:
+			m.outputVisible = false
+			return m, nil
+		case m.detailOnly:
+			m.detailOnly, m.focus = false, dashboardList
+			return m, nil
+		}
 		return m, tea.Quit
 	case BuiltinHelp:
 		m.overlays.push(newHelp(m.keys, []KeyScope{ScopeGlobal, ScopeList, ScopePane, ScopeOverlay}, m.currentActions(), m.selectedRow()))
@@ -987,7 +1029,7 @@ func (m dashboardModel) renderHints(width int) string {
 	case m.overlays.len() > 0:
 		switch top := m.overlays.top().(type) {
 		case *helpModel:
-			hints = []string{"j/k scroll", "esc close"}
+			hints = []string{"j/k scroll", "q close"}
 		case *actionPalette:
 			hints = []string{"type search", "↑↓ choose", "enter run", "esc close"}
 		case *formModel:
@@ -1001,7 +1043,7 @@ func (m dashboardModel) renderHints(width int) string {
 	case m.filtering:
 		hints = []string{"type to filter", "enter keep", "esc clear"}
 	case m.outputVisible:
-		hints = []string{"j/k scroll", "f follow", "ctrl+c interrupt", "esc close"}
+		hints = []string{"j/k scroll", "f follow", "ctrl+c interrupt", "q close"}
 	default:
 		hints = []string{"j/k move", "enter open", "a actions", "/ filter", ": palette", "? help", "q quit"}
 		if m.focus == dashboardInspector {
