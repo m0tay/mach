@@ -286,6 +286,10 @@ func (f *firstRunClient) GetMachine(context.Context, *controlapi.GetMachineReque
 	return &controlapi.GetMachineResponse{}, f.lookupErr
 }
 
+func (f *firstRunClient) GetConfig(context.Context, *controlapi.GetConfigRequest, ...grpc.CallOption) (*controlapi.GetConfigResponse, error) {
+	return &controlapi.GetConfigResponse{Entries: []*controlapi.ConfigEntry{{Key: "default_distro", Value: "debian"}}}, nil
+}
+
 func (f *firstRunClient) Status(context.Context, *controlapi.StatusRequest, ...grpc.CallOption) (*controlapi.StatusResponse, error) {
 	return &controlapi.StatusResponse{ManagedVmCreation: f.managed}, nil
 }
@@ -320,7 +324,7 @@ func TestInteractiveDefaultCreation(t *testing.T) {
 		if err != want || (prompt.Len() > 0) != tc.prompted || (client.created != nil) != tc.created {
 			t.Fatalf("lookup=%v managed=%v answer=%q: prompt=%q request=%v err=%v", tc.lookup, tc.managed, tc.answer, prompt.String(), client.created, err)
 		}
-		if tc.created && (client.created.GetDistro() != "ubuntu" || !client.created.GetEnsureDefault()) {
+		if tc.created && (client.created.GetDistro() != "debian" || !client.created.GetEnsureDefault()) {
 			t.Fatalf("unexpected creation request: %v", client.created)
 		}
 	}

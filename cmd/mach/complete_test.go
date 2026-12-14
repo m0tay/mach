@@ -40,7 +40,7 @@ func TestCompleteMachctl(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{[]string{""}, []string{"vm", "docker", "builder", "k8s", "network", "dns", "config", "system", "container", "skill", "completion", "version", "help", "--help"}},
+		{[]string{""}, []string{"vm", "docker", "builder", "k8s", "network", "dns", "config", "system", "container", "skill", "completion", "setup", "version", "help", "--help"}},
 		{[]string{"v"}, []string{"vm", "version"}},
 		{[]string{"vm", ""}, []string{"create", "ls", "inspect", "start", "stop", "restart", "rm", "default", "logs", "run", "clone", "rename", "upload", "download", "export", "import"}},
 		{[]string{"builder", ""}, []string{"enable", "disable", "status", "gc"}},
@@ -53,7 +53,7 @@ func TestCompleteMachctl(t *testing.T) {
 		{[]string{"config", "get", ""}, []string{"dns.enabled"}},
 		{[]string{"builder", "status", "--"}, []string{"--json", "--help"}},
 		{[]string{"completion", ""}, []string{"bash", "fish", "zsh"}},
-		{[]string{"help", ""}, []string{"vm", "docker", "builder", "k8s", "network", "dns", "config", "system", "container", "skill", "completion", "version"}},
+		{[]string{"help", ""}, []string{"vm", "docker", "builder", "k8s", "network", "dns", "config", "system", "container", "skill", "completion", "setup", "version"}},
 	}
 	for _, test := range tests {
 		got := completionValues(completeMachctl(t.Context(), source, test.args))
@@ -64,7 +64,7 @@ func TestCompleteMachctl(t *testing.T) {
 }
 
 func TestMachctlUsageAndHiddenCompletion(t *testing.T) {
-	if got := machctlUsage([]string{"vm", "create", ""}); got != "machctl vm create DISTRO [--name NAME] [--image PATH|URL [--image-sha256 HEX]] [--cpus N] [--memory MIB] [--disk GIB] [--isolated | --network NAME] [--share-users]" {
+	if got := machctlUsage([]string{"vm", "create", ""}); got != "machctl vm create [DISTRO] [--name NAME] [--image PATH|URL [--image-sha256 HEX]] [--cpus N] [--memory MIB] [--disk GIB] [--isolated | --network NAME] [--share-users]" {
 		t.Fatalf("usage = %q", got)
 	}
 	for _, args := range [][]string{{"vm"}, {"vm", ""}, {"vm", "cre"}} {

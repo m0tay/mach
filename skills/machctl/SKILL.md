@@ -71,6 +71,9 @@ mach -m "$VM" -C /tmp -- uname -a
   `engine.diagnostic`. `builder disable` closes the endpoint and retains the
   store; `builder gc` collects unused store paths. Do not treat this as a
   disposable user VM or run it without the owner's opt-in.
+- `machctl setup` is an interactive first-run wizard for the owner; never run it
+  yourself (it needs a TTY). Scripts use `config set default_distro|share_users`.
+  `vm create` without a distro uses `default_distro` (Debian by default).
 - `machctl docker enable`, `dns enable`, `system install|uninstall`,
   `container setup` and `config set` change the user's machine-wide setup.
   Ask before running them.

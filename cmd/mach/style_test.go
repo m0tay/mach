@@ -10,7 +10,7 @@ import (
 func TestStyledHumanOutput(t *testing.T) {
 	style := styler{on: true}
 	help := adminUsageFor(style)
-	if !strings.Contains(help, "\x1b[1mvm\x1b[0m") || !strings.Contains(help, "\x1b[36mmachctl vm create DISTRO [flags]\x1b[0m") {
+	if !strings.Contains(help, "\x1b[1mvm\x1b[0m") || !strings.Contains(help, "\x1b[36mmachctl vm create [DISTRO] [flags]\x1b[0m") {
 		t.Fatalf("styled help = %q", help)
 	}
 	if got, want := style.ErrorPrefix(), "\x1b[1;31mError:\x1b[0m"; got != want {

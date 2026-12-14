@@ -13,7 +13,7 @@ type adminCommandMetadata struct {
 // surface. Internal fixture commands are dispatched separately and stay out of
 // help and shell completion.
 var publicAdminCommands = []adminCommandMetadata{
-	{group: "vm", verb: "create", usage: "vm create DISTRO [--name NAME] [--image PATH|URL [--image-sha256 HEX]] [--cpus N] [--memory MIB] [--disk GIB] [--isolated | --network NAME] [--share-users]", short: "vm create DISTRO [flags]", controller: true, desc: "Create a VM"},
+	{group: "vm", verb: "create", usage: "vm create [DISTRO] [--name NAME] [--image PATH|URL [--image-sha256 HEX]] [--cpus N] [--memory MIB] [--disk GIB] [--isolated | --network NAME] [--share-users]", short: "vm create [DISTRO] [flags]", controller: true, desc: "Create a VM"},
 	{group: "vm", verb: "ls", usage: "vm ls [--system]", controller: true, desc: "List VMs"},
 	{group: "vm", verb: "inspect", usage: "vm inspect [MACHINE]", controller: true, desc: "Show one VM"},
 	{group: "vm", verb: "start", usage: "vm start [MACHINE] [--no-wait]", short: "vm start [MACHINE] [flags]", controller: true, desc: "Start a VM; waits until ready"},
@@ -72,6 +72,7 @@ var publicAdminCommands = []adminCommandMetadata{
 	{group: "completion", verb: "bash", usage: "completion bash|fish|zsh", desc: "Shell completion script"},
 	{group: "completion", verb: "fish"},
 	{group: "completion", verb: "zsh"},
+	{group: "setup", usage: "setup", desc: "Choose defaults for new VMs (interactive)"},
 	{group: "version", usage: "version", desc: "Print the machctl version"},
 }
 

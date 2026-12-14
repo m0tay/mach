@@ -34,6 +34,8 @@ type Config struct {
 	DefaultMemoryMB  uint64       `json:"default_memory_mb" yaml:"default_memory_mb"`
 	DefaultDiskGiB   uint64       `json:"default_disk_gib" yaml:"default_disk_gib"`
 	DefaultDiskGB    uint64       `json:"default_disk_gb" yaml:"default_disk_gb"`
+	DefaultDistro    string       `json:"default_distro" yaml:"default_distro"`
+	ShareUsers       bool         `json:"share_users" yaml:"share_users"`
 	Docker           DockerConfig `json:"docker" yaml:"docker"`
 	K3s              K3sConfig    `json:"k8s" yaml:"k8s"`
 	DataDir          string       `json:"data_dir" yaml:"data_dir"`

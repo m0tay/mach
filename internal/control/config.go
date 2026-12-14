@@ -1,11 +1,14 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
+	"github.com/m0tay/mach/internal/distro"
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/legacy"
 	"google.golang.org/grpc/codes"
@@ -23,6 +26,8 @@ func (s *server) GetConfig(_ context.Context, req *api.GetConfigRequest) (*api.G
 		{Key: "default_cpus", Value: strconv.FormatUint(uint64(cpus), 10)},
 		{Key: "default_memory_mib", Value: strconv.FormatUint(memory, 10)},
 		{Key: "default_disk_gib", Value: strconv.FormatUint(disk, 10)},
+		{Key: "default_distro", Value: cmp.Or(state.Config.DefaultDistro, distro.Default)},
+		{Key: "share_users", Value: strconv.FormatBool(state.Config.ShareUsers)},
 		{Key: "rosetta", Value: strconv.FormatBool(state.Config.Rosetta)},
 		{Key: "dns.enabled", Value: strconv.FormatBool(state.Config.DNSEnabled)},
 		{Key: "restore_vms", Value: strconv.FormatBool(state.Config.RestoreVMs)},
@@ -74,7 +79,16 @@ func (s *server) SetConfig(ctx context.Context, req *api.SetConfigRequest) (*api
 func parseConfigSetting(key, input string) (any, error) {
 	var maximum uint64
 	switch key {
-	case "rosetta", "dns.enabled", "restore_vms":
+	case "default_distro":
+		if _, ok := distro.Lookup(input); !ok {
+			names := make([]string, 0, 4)
+			for _, d := range distro.All() {
+				names = append(names, d.Name)
+			}
+			return nil, status.Errorf(codes.InvalidArgument, "default_distro must be one of: %s", strings.Join(names, ", "))
+		}
+		return input, nil
+	case "rosetta", "dns.enabled", "restore_vms", "share_users":
 		if input != "true" && input != "false" {
 			return nil, status.Errorf(codes.InvalidArgument, "%s must be true or false", key)
 		}

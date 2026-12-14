@@ -345,6 +345,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			fmt.Fprintln(stderr, adminUsageFor(style))
 			return exitUsage
 		}
+		if code := firstRunGate(ctx, args, stdout, stderr); code >= 0 {
+			return code
+		}
 		return runTUI(ctx, stdout, stderr)
 	}
 	if slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
@@ -379,6 +382,12 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	if args[0] == "skill" {
 		return runSkill(args, stdout, stderr)
+	}
+	if args[0] == "setup" {
+		return runSetup(ctx, args[1:], stdout, stderr)
+	}
+	if code := firstRunGate(ctx, args, stdout, stderr); code >= 0 {
+		return code
 	}
 	if len(args) >= 2 && args[0] == "docker" && args[1] == "relay" {
 		if len(args) != 3 || args[2] == "" || os.Getenv("MACH_HOME") == "" {
@@ -935,8 +944,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			return adminCommand{}, false
 		}
 	}
-	if result.command == "vm create" && result.distro == "" ||
-		(result.command == "vm clone" || result.command == "vm rename") && (result.source == "" || result.name == "") || result.command == "vm rm" && result.name == "" ||
+	if (result.command == "vm clone" || result.command == "vm rename") && (result.source == "" || result.name == "") || result.command == "vm rm" && result.name == "" ||
 		result.command == "docker import" && result.sourceDirectory == "" ||
 		(result.command == "vm export" || result.command == "vm import") && (result.name == "" || result.path == "") ||
 		result.command == "network inspect" && result.name == "" {

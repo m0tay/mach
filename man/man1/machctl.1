@@ -10,6 +10,8 @@ machctl \- administer Mach virtual machines and host services
 .B machctl completion
 .BR bash | fish | zsh
 .br
+.B machctl setup
+.br
 .B machctl version
 .SH DESCRIPTION
 .B machctl
@@ -54,8 +56,18 @@ commands do not represent VM lifecycle operations.
 Migrate supported legacy state, or request the supported rollback path.
 .SH VM COMMANDS
 .TP
-.BI vm " create " distro " [--name " name "] [--image PATH|URL [--image-sha256 HEX]] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated | --network " name "] [--share-users]"
+.BI vm " create " "[distro]" " [--name " name "] [--image PATH|URL [--image-sha256 HEX]] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated | --network " name "] [--share-users]"
 Create a managed VM. Omitting
+.I distro
+uses the
+.B default_distro
+setting (Debian until changed), and
+.B --share-users
+defaults to the
+.B share_users
+setting unless
+.B --isolated
+is given. Omitting
 .B --network
 uses the default NAT attachment. Named networks are declared in nix-darwin;
 .B --isolated
@@ -257,6 +269,17 @@ defaults to true and restores VMs that were running when the controller last
 shut down. Setting it to false skips startup restoration while continuing to
 track the set of VMs that should be running.
 .TP
+.B default_distro
+(debian, ubuntu, fedora or nixos; default debian) is the distro used by
+.B vm create
+without one. It is validated against the distributions Mach ships.
+.TP
+.B share_users
+defaults to false and shares host
+.B /Users
+with new VMs unless they are created with
+.BR --isolated .
+.TP
 .BI config " get " key
 Print a configuration value.
 .TP
@@ -299,6 +322,43 @@ Report whether DNS is enabled, the host resolver file state
 Exits with the unavailable status when enabled but unreachable; the resolver
 state does not affect the exit status.
 .SH OTHER COMMANDS
+.TP
+.B setup
+Interactive first-run setup (needs a terminal). Asks for the default distro
+(Debian preselected), CPUs, memory, disk, host
+.B /Users
+sharing, Rosetta, DNS, the Docker and K3s engine, the Linux Nix builder, and
+whether to create the first VM, then applies the choices with
+.B config set
+and the existing
+.BR "dns enable" ,
+.BR "docker enable" ,
+.B builder enable
+and
+.B vm create
+paths. On the first screen
+.B enter
+accepts the recommended defaults,
+.B c
+customizes, and
+.B esc
+or
+.B q
+cancels without changing anything. Settings that nix-darwin manages
+(listed in
+.BR $MACH_HOME/nix-managed-settings )
+are not asked about and never written. Completion is recorded in the file
+.B setup
+in the state root. A terminal
+.B machctl
+or bare
+.B mach
+offers setup once on a state root with no VMs and no such file; no terminal,
+.BR --json ,
+.B MACH_NO_SETUP=1
+or
+.B CI
+never prompts.
 .TP
 .B builder enable
 Opt in to the Linux Nix builder in the existing protected
