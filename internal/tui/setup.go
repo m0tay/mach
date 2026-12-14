@@ -21,7 +21,6 @@ type SetupChoices struct {
 	Rosetta            bool
 	DNS                bool
 	Docker             bool
-	Builder            bool
 	CreateVM           bool
 }
 
@@ -35,7 +34,6 @@ const (
 	SetupRosetta  = "rosetta"
 	SetupDNS      = "dns.enabled"
 	SetupDocker   = "docker"
-	SetupBuilder  = "builder"
 	SetupCreateVM = "create_vm"
 )
 
@@ -143,7 +141,6 @@ func NewSetupModel(opts SetupOptions) SetupModel {
 		{SetupRosetta, "Rosetta", "Run x86_64 Linux binaries in new VMs.", d.Rosetta},
 		{SetupDNS, "*.mach.local DNS", "Resolve VM names on the host (may ask for sudo).", d.DNS},
 		{SetupDocker, "Docker and K3s engine", "Start the shared mach-system VM with Docker and K3s.", d.Docker},
-		{SetupBuilder, "Linux Nix builder", "Run a Linux builder for Nix inside mach-system.", d.Builder},
 		{SetupCreateVM, "Create your first VM now", "Uses the choices above and becomes the default VM.", d.CreateVM},
 	} {
 		options, cursor := yesNo(q.def)
@@ -190,8 +187,6 @@ func (m SetupModel) Choices() SetupChoices {
 			c.DNS = b
 		case SetupDocker:
 			c.Docker = b
-		case SetupBuilder:
-			c.Builder = b
 		case SetupCreateVM:
 			c.CreateVM = b
 		}
@@ -303,7 +298,6 @@ func SetupSummaryLines(c SetupChoices, managed map[string]bool) []string {
 		{SetupRosetta, "Rosetta", yn(c.Rosetta)},
 		{SetupDNS, "*.mach.local DNS", yn(c.DNS)},
 		{SetupDocker, "Docker and K3s", yn(c.Docker)},
-		{SetupBuilder, "Linux Nix builder", yn(c.Builder)},
 		{SetupCreateVM, "Create first VM", yn(c.CreateVM)},
 	}
 	lines := make([]string, len(rows))

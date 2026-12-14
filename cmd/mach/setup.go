@@ -176,9 +176,6 @@ func setupSteps(current, chosen tui.SetupChoices, managed map[string]bool) (sett
 	if chosen.Docker {
 		after = append(after, []string{"docker", "enable"})
 	}
-	if chosen.Builder {
-		after = append(after, []string{"builder", "enable"})
-	}
 	if chosen.CreateVM {
 		after = append(after, []string{"vm", "create", chosen.Distro})
 	}

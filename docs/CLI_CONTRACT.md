@@ -45,12 +45,13 @@ SHA-256 checksum.
 `machctl setup` is an interactive wizard (bubbletea; needs a TTY on stdin and
 stdout, else exit 2). On the first screen `enter` accepts the recommended
 defaults (Debian, current CPU/memory/disk, no `/Users` share, current Rosetta
-and DNS, no Docker/K3s, no builder, create the first VM), `c` customizes one
+and DNS, no Docker/K3s, create the first VM), `c` customizes one
 question at a time (`up`/`down`, `y`/`n`, `enter`, `left` to go back), and
 `esc`/`q` cancels without writing anything. Choices are applied through the
 existing paths: `config set default_distro|default_cpus|default_memory_mib|
 default_disk_gib|share_users|rosetta` (only values that changed), `dns
-enable|disable`, `docker enable`, `builder enable`, and `vm create DISTRO`.
+enable|disable`, `docker enable`, and `vm create DISTRO`. The optional Linux
+Nix builder is not part of setup; enable it later with `machctl builder enable`.
 
 Completion is a marker file `<state root>/setup` (`completed` or `skipped`), not
 a config key: it needs no controller, is not blocked by the "no running VMs"

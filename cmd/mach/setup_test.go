@@ -61,13 +61,13 @@ func TestSetupSteps(t *testing.T) {
 	current := builtinSetupDefaults()
 	chosen := current
 	chosen.Distro, chosen.CPUs, chosen.ShareUsers, chosen.Rosetta = "ubuntu", 4, true, false
-	chosen.DNS, chosen.Docker, chosen.Builder = true, true, true
+	chosen.DNS, chosen.Docker = true, true
 	settings, after := setupSteps(current, chosen, map[string]bool{"rosetta": true})
 	want := [][]string{{"config", "set", "default_distro", "ubuntu"}, {"config", "set", "default_cpus", "4"}, {"config", "set", "share_users", "true"}}
 	if !slices.EqualFunc(settings, want, slices.Equal) {
 		t.Fatalf("settings = %v", settings)
 	}
-	wantAfter := [][]string{{"dns", "enable"}, {"docker", "enable"}, {"builder", "enable"}, {"vm", "create", "ubuntu"}}
+	wantAfter := [][]string{{"dns", "enable"}, {"docker", "enable"}, {"vm", "create", "ubuntu"}}
 	if !slices.EqualFunc(after, wantAfter, slices.Equal) {
 		t.Fatalf("after = %v", after)
 	}

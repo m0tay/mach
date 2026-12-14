@@ -151,7 +151,7 @@ Mach keeps its state under `~/.mach`. Disks and Docker/K3s state from a Rust-era
 
 ### First use
 
-The first time you run `mach` or `machctl` in a terminal, Mach offers a short setup. Press `enter` to accept the recommended defaults (a Debian VM, 2 CPUs, 2 GiB, 20 GiB, no host file sharing), or `c` to choose: the default distro, VM size, sharing `/Users`, Rosetta, `*.mach.local` DNS, the Docker and K3s engine, the Linux Nix builder, and whether to create your first VM now. `esc` cancels without changing anything. Run it again any time with `machctl setup`. Scripts, `--json`, `CI=1` and `MACH_NO_SETUP=1` never see it.
+The first time you run `mach` or `machctl` in a terminal, Mach offers a short setup. Press `enter` to accept the recommended defaults (a Debian VM, 2 CPUs, 2 GiB, 20 GiB, no host file sharing), or `c` to choose: the default distro, VM size, sharing `/Users`, Rosetta, `*.mach.local` DNS, the Docker and K3s engine, and whether to create your first VM now. `esc` cancels without changing anything. Run it again any time with `machctl setup`. Scripts, `--json`, `CI=1` and `MACH_NO_SETUP=1` never see it.
 
 ```bash
 mach                         # Open a shell in the default VM (first run: setup, then your first VM)

@@ -61,7 +61,6 @@ func TestSetupCustomizeWalk(t *testing.T) {
 	m = setupKey(m, "enter") // rosetta stays
 	m = setupKey(m, "enter") // dns stays
 	m = setupKey(m, "y")     // docker
-	m = setupKey(m, "n")     // builder
 	m = setupKey(m, "n")     // create VM
 	if m.phase != setupSummary {
 		t.Fatalf("phase = %v, want summary", m.phase)
