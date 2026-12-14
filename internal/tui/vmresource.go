@@ -474,6 +474,8 @@ func createMachineFields(defaults CreateDefaults) []Field {
 		{Name: "memory", Label: "Memory (MiB)", Kind: FieldText, Default: number(defaults.MemoryMiB), Placeholder: "default", Validate: positiveUintField("memory", 64)},
 		{Name: "disk", Label: "Disk (GiB)", Kind: FieldText, Default: number(defaults.DiskGiB), Placeholder: "default", Validate: positiveUintField("disk", 64)},
 		{Name: "share-users", Label: "Share /Users", Kind: FieldBoolean, Default: "false", Help: "Guest commands can read your host files."},
+		{Name: "network", Label: "Network", Kind: FieldText, Placeholder: "NAT (default)", Help: "A named network from machctl network ls."},
+		{Name: "isolated", Label: "Isolated", Kind: FieldBoolean, Default: "false", Help: "No network identity shared with the host."},
 	}
 }
 
