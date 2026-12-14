@@ -237,7 +237,7 @@ func usageFlags(command adminCommandMetadata) []completionFlag {
 }
 
 func acceptsJSON(command string) bool {
-	return command != "system migrate" && command != "container start" && command != "container stop" && !isDockerMutation(command) && !isDNSMutation(command) && command != "docker import" && command != "vm start" && command != "vm stop" && command != "vm restart"
+	return command != "system migrate" && command != "container start" && command != "container stop" && !isDockerMutation(command) && !isBuilderMutation(command) && !isDNSMutation(command) && command != "docker import" && command != "vm start" && command != "vm stop" && command != "vm restart"
 }
 
 func usedFlags(args []string) map[string]struct{} {

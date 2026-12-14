@@ -7,8 +7,11 @@ let
     mkdir -p $out/bin $out/libexec/mach
   '';
 
-  stub = {
+  stub = { config, ... }: {
     options = {
+      nix.enable = lib.mkOption { type = lib.types.bool; default = true; };
+      nix.distributedBuilds = lib.mkOption { type = lib.types.bool; default = if config.nix.enable then false else throw "unmanaged nix.distributedBuilds was accessed"; };
+      nix.settings = lib.mkOption { type = lib.types.attrsOf lib.types.anything; default = if config.nix.enable then { } else throw "unmanaged nix.settings was accessed"; };
       assertions = lib.mkOption {
         type = lib.types.listOf lib.types.unspecified;
         default = [ ];
@@ -106,7 +109,44 @@ let
   # A bad network is rejected when evaluation throws or any assertion fails.
   rejected = extra: let result = bad extra; in !(result.success && result.value);
 
+  builder = evaluate {
+    programs.mach.enable = true;
+    programs.mach.package = testPackage;
+    programs.mach.linuxBuilder.enable = true;
+    programs.mach.stateDir = "/Users/alice/mach-alt";
+    programs.mach.environment.MACH_LINUX_BUILDER = "0";
+  };
+  unmanaged = evaluate {
+    nix.enable = false;
+    programs.mach.enable = true;
+    programs.mach.package = testPackage;
+    programs.mach.linuxBuilder.enable = true;
+  };
+  invalidBuilder = extra: let
+    evaluated = evaluate (lib.recursiveUpdate {
+      programs.mach.enable = true;
+      programs.mach.package = testPackage;
+      programs.mach.linuxBuilder.enable = true;
+    } extra);
+  in !(lib.all (entry: entry.assertion) evaluated.config.assertions);
+
   checks = [
+    (!disabled.config.nix.distributedBuilds)
+    (!(disabled.config.nix.settings ? builders))
+    (!(disabled.config.launchd.user.agents.mach-controller.serviceConfig ? RunAtLoad))
+    (!(disabled.config.launchd.user.agents.mach-controller.serviceConfig ? KeepAlive))
+    (!(disabled.config.launchd.user.agents.mach-controller.serviceConfig.EnvironmentVariables ? MACH_LINUX_BUILDER))
+    (builder.config.launchd.user.agents.mach-controller.serviceConfig.RunAtLoad)
+    (!builder.config.launchd.user.agents.mach-controller.serviceConfig.KeepAlive.SuccessfulExit)
+    (builder.config.launchd.user.agents.mach-controller.serviceConfig.EnvironmentVariables.MACH_LINUX_BUILDER == "1")
+    (builder.config.nix.distributedBuilds)
+    (builder.config.nix.settings.builders == "@/etc/nix/machines; @/Users/alice/mach-alt/linux-builder/machines")
+    (unmanaged.config.launchd.user.agents.mach-controller.serviceConfig.RunAtLoad)
+    (invalidBuilder { programs.mach.enable = false; })
+    (invalidBuilder { programs.mach.controller.enable = false; programs.mach.menu.enable = false; })
+    (invalidBuilder { programs.mach.stateDir = "/Users/alice/a b"; })
+    (invalidBuilder { programs.mach.stateDir = "/Users/alice/a#b"; })
+    (invalidBuilder { programs.mach.stateDir = "/Users/alice/a;b"; })
     goodAssertions
     # The machctl agent skill is linked into /run/current-system/sw/share/mach.
     (lib.elem "/share/mach" good.config.environment.pathsToLink)

@@ -40,9 +40,10 @@ func TestCompleteMachctl(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{[]string{""}, []string{"vm", "docker", "k8s", "network", "dns", "config", "system", "container", "skill", "completion", "version", "help", "--help"}},
+		{[]string{""}, []string{"vm", "docker", "builder", "k8s", "network", "dns", "config", "system", "container", "skill", "completion", "version", "help", "--help"}},
 		{[]string{"v"}, []string{"vm", "version"}},
 		{[]string{"vm", ""}, []string{"create", "ls", "inspect", "start", "stop", "restart", "rm", "default", "logs", "run", "clone", "rename", "upload", "download", "export", "import"}},
+		{[]string{"builder", ""}, []string{"enable", "disable", "status", "gc"}},
 		{[]string{"vm", "create", "--"}, []string{"--name", "--image", "--image-sha256", "--cpus", "--memory", "--disk", "--isolated", "--network", "--share-users", "--json", "--help"}},
 		{[]string{"vm", "create", "--name", ""}, nil},
 		{[]string{"vm", "create", ""}, []string{"debian", "ubuntu", "nixos"}},
@@ -50,8 +51,9 @@ func TestCompleteMachctl(t *testing.T) {
 		{[]string{"vm", "rm", "dev", "--"}, []string{"--force", "--json", "--help"}},
 		{[]string{"vm", "logs", "--follow", "--"}, []string{"--console", "--json", "--help"}},
 		{[]string{"config", "get", ""}, []string{"dns.enabled"}},
+		{[]string{"builder", "status", "--"}, []string{"--json", "--help"}},
 		{[]string{"completion", ""}, []string{"bash", "fish", "zsh"}},
-		{[]string{"help", ""}, []string{"vm", "docker", "k8s", "network", "dns", "config", "system", "container", "skill", "completion", "version"}},
+		{[]string{"help", ""}, []string{"vm", "docker", "builder", "k8s", "network", "dns", "config", "system", "container", "skill", "completion", "version"}},
 	}
 	for _, test := range tests {
 		got := completionValues(completeMachctl(t.Context(), source, test.args))

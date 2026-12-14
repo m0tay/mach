@@ -93,6 +93,52 @@ Then create VMs on a network with `machctl vm create debian --network dev`;
 `machctl network ls` shows the helper's networks and health. VMs without
 `--network` keep using NAT.
 
+#### Optional Linux Nix builder
+
+The opt-in builder runs a Nix daemon inside the existing protected
+`mach-system` VM and advertises `aarch64-linux`. On a fresh Mach installation,
+`machctl docker enable` initializes that infrastructure. Set
+`programs.mach.linuxBuilder.enable = true;` to start the builder with the
+controller. For nix-darwin-managed Nix, the module enables distributed builds
+and configures Nix to read `/etc/nix/machines` and the generated
+`$MACH_HOME/linux-builder/machines` record (default `~/.mach`).
+
+For Determinate Nix (`nix.enable = false`), enable the Mach option and add the
+record explicitly to Determinate's configuration. If the Determinate
+nix-darwin module manages this setting, put it in your Nix configuration:
+
+```nix
+determinateNix.customSettings.builders = "@/Users/OWNER/.mach/linux-builder/machines";
+```
+
+Otherwise replace the old `builders = ...` line in
+`/etc/nix/nix.custom.conf` with the actual state path, for example:
+
+```conf
+builders = @/Users/OWNER/.mach/linux-builder/machines
+```
+
+Use the Mach owner's state directory. If the daemon has yet to pick up the
+change, reload `systems.determinate.nix-daemon` with
+`sudo launchctl kickstart -k system/systems.determinate.nix-daemon`.
+Update the source configuration if it generates the old entry. The daemon
+runs as root and reads the machines record and its Mach-generated SSH key.
+
+Use `machctl builder status` to check readiness and `machctl builder gc` to
+collect unused store paths. Outside nix-darwin, opt in with `machctl builder
+enable`. Disable by clearing the module option or running `machctl builder
+disable` for a CLI-managed builder. The guest store persists across restarts
+and disable. After host registration, build a fresh derivation on the Linux
+builder and verify the resulting file contains `aarch64`.
+
+```sh
+out=$(nix build --impure --max-jobs 0 --no-link --print-out-paths --expr '
+  let pkgs = (builtins.getFlake "nixpkgs").legacyPackages.aarch64-linux;
+  in pkgs.runCommand "mach-builder-smoke-${toString builtins.currentTime}" {}
+    "uname -m > $out"')
+cat "$out"
+```
+
 Mach keeps its state under `~/.mach`. Disks and Docker/K3s state from a Rust-era (v0.15 and older) installation are user data and are never changed in place; import them explicitly (see `machctl docker import` and `machctl system migrate`).
 
 ### Known limitations

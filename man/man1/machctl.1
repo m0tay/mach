@@ -300,6 +300,48 @@ Exits with the unavailable status when enabled but unreachable; the resolver
 state does not affect the exit status.
 .SH OTHER COMMANDS
 .TP
+.B builder enable
+Opt in to the Linux Nix builder in the existing protected
+.B mach-system
+VM. It provisions the guest Nix daemon and exposes an SSH builder record at
+.B ~/.mach/linux-builder/machines
+(or under
+.BR $MACH_HOME ).
+Configure the host Nix daemon to use that record. For Determinate Nix, replace
+the old builder entry in
+.B /etc/nix/nix.custom.conf
+with, for example,
+.B builders = @/Users/OWNER/.mach/linux-builder/machines
+and reload the Nix daemon. For a service managed as
+.BR systems.determinate.nix-daemon ,
+the reload command is
+.B sudo launchctl kickstart -k system/systems.determinate.nix-daemon
+.
+Mach does not edit host Nix configuration.
+With nix-darwin-managed Nix,
+.B programs.mach.linuxBuilder.enable
+enables distributed builds and configures Nix to read the standard
+.B /etc/nix/machines
+list and the generated record.
+If a user-owned dotfile generates the old builder setting, update it too so it
+does not restore the previous value.
+.TP
+.B builder status
+.RB [ \-\-json ]
+Report
+.BR disabled ,
+.BR unavailable ,
+or
+.B running
+state and any diagnostic.
+.TP
+.B builder disable
+Close the builder endpoint and remove its machines record. The Nix store is
+retained.
+.TP
+.B builder gc
+Collect unused paths from the Linux Nix store while the builder is enabled.
+.TP
 .B machctl
 With no command, open the interactive VM dashboard. Vim-style keys include
 \fBj\fR/\fBk\fR to move, \fBs\fR start, \fBx\fR stop, \fBr\fR restart,

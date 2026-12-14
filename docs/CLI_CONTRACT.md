@@ -40,6 +40,7 @@ release). HTTPS images require a 64-character lowercase SHA-256 checksum.
 | --- | --- |
 | `vm` | `create`, `ls`, `inspect`, `start`, `stop`, `restart`, `rm`, `default`, `logs`, `run`, `clone`, `rename`, `upload`, `download`, `export`, `import` |
 | `docker` | `enable`, `disable`, `start`, `stop`, `restart`, `import`, `status`, `logs` |
+| `builder` | `enable`, `disable`, `status`, `gc` |
 | `k8s` | `status` |
 | `network` | `ls`, `inspect`, `status` |
 | `dns` | `enable`, `disable`, `status` |
@@ -83,6 +84,7 @@ are JSON strings because they are 64-bit protobuf integers. `vm logs` and
 | `vm create`, `vm rm`, `vm clone`, `vm rename`, `vm export`, `vm import` | `operation` (`operation`) |
 | `vm logs` | `data` (`base64 string`), one object per chunk |
 | `docker status`, `k8s status`, `container status`, `container doctor` | `engine` (`engine`) |
+| `builder status` | `engine` (`engine`; `name`, `state`, `diagnostic`) |
 | `docker logs` | `text` (`string`) |
 | `system status` | `version` (`string`), `state` (`string`), `socket_path` (`string`), `started_at` (RFC 3339 `string`), `managed_vm_creation` (`boolean`) |
 | `system doctor` | `minimum_cpus`, `maximum_cpus`, `minimum_memory_bytes`, `maximum_memory_bytes` (all `string`) |

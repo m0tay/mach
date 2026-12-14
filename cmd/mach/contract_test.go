@@ -50,6 +50,10 @@ func (contractController) GetEngine(_ context.Context, request *api.GetEngineReq
 	}}, nil
 }
 
+func (contractController) SetEngineState(_ context.Context, request *api.SetEngineStateRequest) (*api.SetEngineStateResponse, error) {
+	return &api.SetEngineStateResponse{Operation: &api.Operation{Resource: request.GetName(), State: request.GetDesiredState()}}, nil
+}
+
 func startContractController(t *testing.T) {
 	t.Helper()
 	root, err := os.MkdirTemp(os.TempDir(), "mach-contract-")
@@ -90,6 +94,7 @@ func TestJSONContractFields(t *testing.T) {
 		{"system status --json", map[string][]string{"": {"managed_vm_creation", "socket_path", "started_at", "state", "version"}}},
 		{"docker status --json", map[string][]string{"": {"engine"}, "engine": engineFields, "engine.clusters[]": {"id", "state"}}},
 		{"k8s status --json", map[string][]string{"": {"engine"}, "engine": engineFields, "engine.clusters[]": {"id", "state"}}},
+		{"builder status --json", map[string][]string{"": {"engine"}, "engine": engineFields, "engine.clusters[]": {"id", "state"}}},
 		{"network status --json", map[string][]string{"": {"helper", "machines"}, "helper": {"available", "generation", "message", "socket", "version"}, "machines[]": machineFields, "machines[].network": {"address", "identity", "mac_address", "name", "state"}}},
 	} {
 		t.Run(test.args, func(t *testing.T) {
@@ -105,6 +110,31 @@ func TestJSONContractFields(t *testing.T) {
 				t.Errorf("field sets = %#v, want %#v", got, test.fields)
 			}
 		})
+	}
+}
+
+func TestLinuxBuilderCLIRPC(t *testing.T) {
+	startContractController(t)
+	for _, test := range []struct{ verb, state string }{
+		{"enable", "enabled"}, {"disable", "disabled"}, {"gc", "gc"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(t.Context(), "machctl", []string{"builder", test.verb}, &stdout, &stderr); code != 0 {
+			t.Fatalf("builder %s exit=%d stdout=%q stderr=%q", test.verb, code, stdout.String(), stderr.String())
+		}
+		if want := "linux-builder: " + test.state + "\n"; stdout.String() != want {
+			t.Fatalf("builder %s output = %q, want %q", test.verb, stdout.String(), want)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), "machctl", []string{"builder", "status", "--json"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("builder status exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	var response struct {
+		Engine struct{ Name string }
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &response); err != nil || response.Engine.Name != "linux-builder" {
+		t.Fatalf("builder status = %q, error = %v", stdout.String(), err)
 	}
 }
 

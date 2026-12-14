@@ -33,6 +33,9 @@ func renderHuman(ctx context.Context, out, errOut io.Writer, conn *grpc.ClientCo
 			return true, renderDockerStatus(ctx, out, conn, root, message.GetEngine())
 		case "k8s status":
 			return true, renderK3sStatus(ctx, out, conn, root, message.GetEngine())
+		case "builder status":
+			engine := message.GetEngine()
+			return true, block(out, field{"state", engine.GetState()}, field{"diagnostic", engine.GetDiagnostic()})
 		default:
 			return true, renderContainerStatus(out, message.GetEngine())
 		}

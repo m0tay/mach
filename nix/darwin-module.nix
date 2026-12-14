@@ -105,7 +105,10 @@ let
   // lib.optionalAttrs cfg.networking.enable {
     MACH_NETWORK_SOCKET = networkSocket;
   }
-  // cfg.environment;
+  // cfg.environment
+  // lib.optionalAttrs cfg.linuxBuilder.enable {
+    MACH_LINUX_BUILDER = "1";
+  };
 
   # programs.mach.settings name -> `machctl config` key.
   settingKeys = {
@@ -167,6 +170,8 @@ in
       '';
     };
 
+    linuxBuilder.enable = lib.mkEnableOption "the controller-managed Linux Nix builder";
+
     menu.enable = mkOption {
       type = types.bool;
       default = cfg.controller.enable;
@@ -222,7 +227,8 @@ in
       };
       description = ''
         Extra environment for the controller and menu jobs. Entries override
-        the values derived from the options above.
+        the values derived from the options above, except that an enabled
+        linuxBuilder always sets MACH_LINUX_BUILDER=1.
       '';
     };
 
@@ -311,8 +317,14 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable (
-    lib.mkMerge [
+  config = lib.mkMerge [
+    {
+      assertions = [ {
+        assertion = cfg.linuxBuilder.enable -> (cfg.enable && cfg.controller.enable);
+        message = "programs.mach.linuxBuilder.enable requires programs.mach.enable and programs.mach.controller.enable.";
+      } ];
+    }
+    (lib.mkIf cfg.enable (lib.mkMerge [
       {
         environment.systemPackages = [ cfg.package ];
         # Exposes share/mach/skills/machctl (the agent skill for using Mach)
@@ -333,6 +345,10 @@ in
           {
             assertion = lib.hasPrefix "/" cfg.stateDir;
             message = "programs.mach.stateDir must be an absolute path.";
+          }
+          {
+            assertion = !cfg.linuxBuilder.enable || builtins.match ".*[[:space:]#;].*" cfg.stateDir == null;
+            message = "programs.mach.stateDir must not contain whitespace, #, or ; when the Linux builder is enabled.";
           }
           {
             assertion = builtins.stringLength "${cfg.stateDir}/run/machd.sock" < 104;
@@ -407,6 +423,11 @@ in
         ];
       })
 
+      (lib.mkIf (cfg.linuxBuilder.enable && config.nix.enable) {
+        nix.distributedBuilds = true;
+        nix.settings.builders = "@/etc/nix/machines; @${cfg.stateDir}/linux-builder/machines";
+      })
+
       (lib.mkIf cfg.networking.enable {
         launchd.daemons.mach-networkd.serviceConfig = {
           Label = "com.machvm.go.networkd";
@@ -442,6 +463,8 @@ in
           Program = machd;
           ProgramArguments = [ "machd" ];
           EnvironmentVariables = environment;
+          RunAtLoad = lib.mkIf cfg.linuxBuilder.enable true;
+          KeepAlive = lib.mkIf cfg.linuxBuilder.enable { SuccessfulExit = false; };
           StandardErrorPath = "${cfg.stateDir}/logs/machd.stderr.log";
           StandardOutPath = "${cfg.stateDir}/logs/machd.stderr.log";
           Sockets.Control = {
@@ -465,6 +488,6 @@ in
           KeepAlive.SuccessfulExit = false;
         };
       })
-    ]
-  );
+    ]))
+  ];
 }

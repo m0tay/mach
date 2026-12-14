@@ -51,7 +51,9 @@ type server struct {
 	guestAgent     []byte
 	dockerBackend  dockerBackend
 	dockerRelay    *managedDockerRelay
-	k3sRelay       *managedK3sRelay
+	k3sRelay       *managedTCPRelay
+	builderRelay   *linuxBuilderRelay
+	builderError   string
 	portForwarding *managedPortForwarding
 	dns            *managedDNS
 	dnsAddress     string
@@ -154,6 +156,7 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 		_ = s.stopDNSLocked(context.Background())
 		s.dnsMu.Unlock()
 		s.engineMu.Lock()
+		s.stopLinuxBuilderRelay()
 		s.stopManagedPortForwarding()
 		_ = s.stopManagedK3sRelay(context.Background())
 		_ = s.stopManagedDockerRelay(context.Background())
@@ -169,7 +172,11 @@ func serve(ctx context.Context, root string, fixtureWorkers bool) error {
 	api.RegisterEngineServiceServer(rpc, s)
 	healthapi.RegisterHealthServer(rpc, health.NewServer())
 	reflection.Register(rpc)
-	go s.restoreOnStartup(ctx)
+	s.removeBuilderMachines()
+	go func() {
+		s.restoreOnStartup(ctx)
+		s.restoreLinuxBuilder(ctx)
+	}()
 	stop := context.AfterFunc(ctx, rpc.Stop)
 	defer stop()
 	if err := rpc.Serve(listener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {

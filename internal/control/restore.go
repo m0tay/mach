@@ -25,7 +25,14 @@ var restoreStartMachine = func(ctx context.Context, s *server, machine *api.Mach
 }
 
 var restoreStartDockerState = func(ctx context.Context, s *server, _ *api.Machine) error {
-	_, err := s.setDockerState(ctx, "running")
+	policy, present, err := readDockerPolicy(s.root)
+	if err != nil {
+		return err
+	}
+	if !present || !policy.Enabled {
+		return nil
+	}
+	_, err = s.setDockerState(ctx, "running")
 	return err
 }
 
@@ -226,7 +233,7 @@ func (s *server) restoreOnStartup(ctx context.Context) {
 			MemoryMib: descriptor.Config.MemoryMiB, DiskGib: descriptor.Config.DiskGiB,
 			Isolated: descriptor.Config.Isolated, System: descriptor.IsSystem(),
 		}
-		if state := s.workers.state(id); state != "unknown" {
+		if state := s.workers.state(id); state != "unknown" && !machine.GetSystem() {
 			s.restoreResult(ctx, machine.GetName(), machine.GetName(), started, nil)
 			continue
 		}

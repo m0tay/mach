@@ -124,6 +124,47 @@ If Docker isn't enabled, ask the user before running `machctl docker enable`
 (it creates the infrastructure VM and downloads the engine).
 `mach docker ...` is different: it runs Docker *inside the selected user VM*.
 
+## Linux Nix builder
+
+The optional remote builder runs Nix inside the existing protected
+`mach-system` VM. It does not create another VM. An owner opts in explicitly:
+
+```sh
+machctl builder enable
+machctl builder status --json | jq -r '.engine | [.state, .diagnostic] | @tsv'
+```
+
+The generated machines record is `~/.mach/linux-builder/machines` by default
+(or `$MACH_HOME/linux-builder/machines`). Configure the host Nix daemon to
+use it before expecting Nix builds to be dispatched remotely. With
+nix-darwin-managed Nix, the Mach module enables distributed builds and
+configures Nix to read both `/etc/nix/machines` and this generated record.
+With Determinate Nix (`nix.enable = false`), configure the record in
+`determinateNix.customSettings.builders` when that nix-darwin module manages
+the setting:
+
+```nix
+determinateNix.customSettings.builders = "@/Users/OWNER/.mach/linux-builder/machines";
+```
+
+Otherwise replace the old `builders = ...` entry in
+`/etc/nix/nix.custom.conf` with:
+
+```conf
+builders = @/Users/OWNER/.mach/linux-builder/machines
+```
+
+Use the actual Mach state directory and reload the Determinate Nix daemon.
+If the daemon has not noticed the change, the documented reload for the
+`systems.determinate.nix-daemon` service is
+`sudo launchctl kickstart -k system/systems.determinate.nix-daemon`.
+Mach does not edit Nix host configuration. The daemon must be able to read the
+private builder key and machines record. `disable` closes the builder and
+removes the record while retaining the store; `gc` collects unused store
+paths while enabled. The record advertises only `aarch64-linux`.
+Update any user-owned dotfile that generates the old builder setting so it
+does not restore that value.
+
 ## Kubernetes (K3s)
 
 ```sh

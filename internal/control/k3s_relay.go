@@ -15,7 +15,7 @@ import (
 
 const defaultK3sPort = 26443
 
-type managedK3sRelay struct {
+type managedTCPRelay struct {
 	listener net.Listener
 	conn     *grpc.ClientConn
 	cancel   context.CancelFunc
@@ -56,7 +56,7 @@ func (s *server) startManagedK3sRelay(ctx context.Context, machine *api.Machine)
 		return status.Errorf(codes.Unavailable, "connect K3s relay to controller: %v", err)
 	}
 	relayCtx, cancel := context.WithCancel(context.Background())
-	relay := &managedK3sRelay{listener: listener, conn: conn, cancel: cancel, done: make(chan error, 1)}
+	relay := &managedTCPRelay{listener: listener, conn: conn, cancel: cancel, done: make(chan error, 1)}
 	s.k3sRelay = relay
 	go func() {
 		relay.done <- serveK3sConnections(relayCtx, listener, api.NewMachineServiceClient(conn), machine.GetId())
@@ -85,6 +85,13 @@ func (s *server) stopManagedK3sRelay(ctx context.Context) error {
 }
 
 func serveK3sConnections(ctx context.Context, listener net.Listener, client api.MachineServiceClient, id string) error {
+	if err := serveGuestTCPConnections(ctx, listener, client, id, "127.0.0.1:6443"); err != nil {
+		return fmt.Errorf("accept K3s compatibility connection: %w", err)
+	}
+	return nil
+}
+
+func serveGuestTCPConnections(ctx context.Context, listener net.Listener, client api.MachineServiceClient, id, address string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	defer func() {
@@ -100,7 +107,7 @@ func serveK3sConnections(ctx context.Context, listener net.Listener, client api.
 			if ctx.Err() != nil {
 				return nil
 			}
-			return fmt.Errorf("accept K3s compatibility connection: %w", err)
+			return err
 		}
 		select {
 		case active <- struct{}{}:
@@ -111,7 +118,7 @@ func serveK3sConnections(ctx context.Context, listener net.Listener, client api.
 		workers.Go(func() {
 			defer func() { <-active }()
 			defer conn.Close()
-			_ = proxyMachineConnection(ctx, client, id, conn, "tcp", "127.0.0.1:6443")
+			_ = proxyMachineConnection(ctx, client, id, conn, "tcp", address)
 		})
 	}
 }

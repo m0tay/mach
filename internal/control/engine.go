@@ -38,6 +38,8 @@ func (s *server) ListEngines(ctx context.Context, _ *api.ListEnginesRequest) (*a
 
 func (s *server) GetEngine(ctx context.Context, req *api.GetEngineRequest) (*api.GetEngineResponse, error) {
 	switch req.GetName() {
+	case "linux-builder":
+		return s.getLinuxBuilder(), nil
 	case "docker", "k3s":
 		engine, err := s.legacyEngine(ctx, req.GetName())
 		if err != nil {
@@ -65,6 +67,9 @@ func (s *server) GetEngine(ctx context.Context, req *api.GetEngineRequest) (*api
 }
 
 func (s *server) SetEngineState(ctx context.Context, req *api.SetEngineStateRequest) (*api.SetEngineStateResponse, error) {
+	if req.GetName() == "linux-builder" {
+		return s.setLinuxBuilder(ctx, req.GetDesiredState())
+	}
 	if req.GetName() == "docker" {
 		return s.setDockerState(ctx, req.GetDesiredState())
 	}

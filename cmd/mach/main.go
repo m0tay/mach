@@ -485,16 +485,22 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return 0
 	}
 	switch adminArgs.command {
-	case "docker status", "k8s status":
+	case "docker status", "k8s status", "builder status":
 		engine := "docker"
 		if adminArgs.command == "k8s status" {
 			engine = "k3s"
+		} else if adminArgs.command == "builder status" {
+			engine = "linux-builder"
 		}
 		response, err = api.NewEngineServiceClient(conn).GetEngine(request, &api.GetEngineRequest{Name: engine})
 	case "docker enable", "docker disable", "docker start", "docker stop", "docker restart":
 		engine, desired, _ := engineStateRequest(adminArgs.command)
 		response, err = api.NewEngineServiceClient(conn).SetEngineState(request,
 			&api.SetEngineStateRequest{Name: engine, DesiredState: desired})
+	case "builder enable", "builder disable", "builder gc":
+		desired := map[string]string{"builder enable": "enabled", "builder disable": "disabled", "builder gc": "gc"}[adminArgs.command]
+		response, err = api.NewEngineServiceClient(conn).SetEngineState(request,
+			&api.SetEngineStateRequest{Name: "linux-builder", DesiredState: desired})
 	case "docker import":
 		response, err = api.NewEngineServiceClient(conn).ImportDocker(request,
 			&api.ImportDockerRequest{SourceMachineDirectory: adminArgs.sourceDirectory})
@@ -681,7 +687,10 @@ func adminCommandTimeout(command string) time.Duration {
 		// The first enable or start on a fresh install creates mach-system and
 		// installs Docker and K3s inside it.
 		return 25 * time.Minute
-	case "docker disable", "docker stop", "docker restart",
+	case "builder enable", "builder gc":
+		// Provisioning installs guest packages; garbage collection can be lengthy.
+		return 25 * time.Minute
+	case "docker disable", "docker stop", "docker restart", "builder disable",
 		"vm start", "vm restart": // starts may queue behind the controller's boot gate
 		return 5 * time.Minute
 	case "docker import", "vm export", "vm import":
@@ -843,7 +852,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.console = true
 		case arg == "--rollback" && result.command == "system migrate" && !result.rollback:
 			result.rollback = true
-		case arg == "--json" && result.command != "system migrate" && result.command != "container start" && result.command != "container stop" && !isDockerMutation(result.command) && !isDNSMutation(result.command) && result.command != "docker import" && result.command != "vm start" && result.command != "vm stop" && result.command != "vm restart" && !result.json:
+		case arg == "--json" && acceptsJSON(result.command) && !result.json:
 			result.json = true
 		case arg == "--lines" && result.command == "docker logs" && result.lines == 0 && index+1 < len(args):
 			index++
@@ -947,6 +956,10 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		return adminCommand{}, false
 	}
 	return result, true
+}
+
+func isBuilderMutation(command string) bool {
+	return command == "builder enable" || command == "builder disable" || command == "builder gc"
 }
 
 func isDockerMutation(command string) bool {

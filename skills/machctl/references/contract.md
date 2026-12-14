@@ -33,6 +33,7 @@ Field names are protobuf snake_case. 64-bit integers (`memory_mib`,
 | `vm inspect`, `vm default` | `machine` |
 | `vm create`, `vm rm`, `vm clone`, `vm rename`, `vm export`, `vm import` | `operation`: `id`, `resource`, `state`, `error` |
 | `docker status`, `k8s status`, `container status`, `container doctor` | `engine`: `name`, `kind`, `version`, `state`, `diagnostic`, `primary`, `compatible`, `clusters` |
+| `builder status` | `engine`: `name`, `state`, `diagnostic` (`state`: `disabled`, `unavailable`, or `running`) |
 | `docker logs` | `text` |
 | `system status` | `version`, `state`, `socket_path`, `started_at`, `managed_vm_creation` |
 | `system doctor` | `minimum_cpus`, `maximum_cpus`, `minimum_memory_bytes`, `maximum_memory_bytes` |

@@ -12,7 +12,8 @@ Mach runs Linux VMs on Apple Silicon. One binary answers to two names:
   unchanged, so `mach ls`, `mach stop` or `mach docker ps` run *in the VM*.
   It starts the VM if needed and exits with the guest command's status (0-255).
 - `machctl` does all host administration: `vm`, `docker`, `k8s`, `network`,
-  `dns`, `config`, `system`, `container`, `skill`, `completion`, `version`.
+  `builder`, `dns`, `config`, `system`, `container`, `skill`, `completion`,
+  `version`.
 
 Install or refresh this skill with `machctl skill install claude` (or
 `codex`, or an absolute skills directory).
@@ -63,6 +64,13 @@ mach -m "$VM" -C /tmp -- uname -a
   unless the task needs host files; prefer `vm upload`/`vm download`.
 - Docker images and K3s images are separate stores: an image built with
   `docker --context mach` is not visible to Kubernetes.
+- The opt-in Linux Nix builder uses the protected `mach-system` VM and keeps
+  its Nix store separate from Docker and K3s. Enable it with
+  `machctl builder enable`; `builder status --json` reports `running`,
+  `unavailable`, or `disabled` in `engine.state` and any error in
+  `engine.diagnostic`. `builder disable` closes the endpoint and retains the
+  store; `builder gc` collects unused store paths. Do not treat this as a
+  disposable user VM or run it without the owner's opt-in.
 - `machctl docker enable`, `dns enable`, `system install|uninstall`,
   `container setup` and `config set` change the user's machine-wide setup.
   Ask before running them.
