@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -9,7 +8,7 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-func attachDirectoryShares(native objcRuntime, config objcID, shareUsers, rosetta bool) error {
+func attachDirectoryShares(native objcRuntime, config objcID, shares []HostShare, rosetta bool) error {
 	var send func(objcID, objcSelector) objcID
 	var release func(objcID, objcSelector)
 	var setObject func(objcID, objcSelector, objcID)
@@ -38,22 +37,27 @@ func attachDirectoryShares(native objcRuntime, config objcID, shareUsers, rosett
 		setObject(devices, sel("addObject:"), device)
 		return nil
 	}
-	if shareUsers {
-		path := fromCString(stringClass, sel("stringWithUTF8String:"), "/Users")
+	tags := ShareTags(shares)
+	for i, host := range shares {
+		if !shareAvailable(host) {
+			continue
+		}
+		path := fromCString(stringClass, sel("stringWithUTF8String:"), host.Path)
 		url := fromObject(objcID(native.getClass("NSURL")), sel("fileURLWithPath:"), path)
 		directoryClass := objcID(native.getClass("VZSharedDirectory"))
-		directory := sharedDirectory(send(directoryClass, sel("alloc")), sel("initWithURL:readOnly:"), url, false)
+		// readOnly is enforced by the host: the guest cannot remount it writable.
+		directory := sharedDirectory(send(directoryClass, sel("alloc")), sel("initWithURL:readOnly:"), url, host.ReadOnly)
 		if directory == 0 {
-			return errors.New("create shared /Users directory")
+			return fmt.Errorf("create shared directory %s", host.Path)
 		}
 		defer release(directory, sel("release"))
 		shareClass := objcID(native.getClass("VZSingleDirectoryShare"))
 		share := fromObject(send(shareClass, sel("alloc")), sel("initWithDirectory:"), directory)
 		if share == 0 {
-			return errors.New("create VirtioFS directory share")
+			return fmt.Errorf("create VirtioFS directory share for %s", host.Path)
 		}
 		defer release(share, sel("release"))
-		if err := addShare("mach_share", share); err != nil {
+		if err := addShare(tags[i], share); err != nil {
 			return err
 		}
 	}

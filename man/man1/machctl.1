@@ -56,7 +56,7 @@ commands do not represent VM lifecycle operations.
 Migrate supported legacy state, or request the supported rollback path.
 .SH VM COMMANDS
 .TP
-.BI vm " create " "[distro]" " [--name " name "] [--image PATH|URL [--image-sha256 HEX]] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated | --network " name "] [--share-users]"
+.BI vm " create " "[distro]" " [--name " name "] [--image PATH|URL [--image-sha256 HEX]] [--cpus " N "] [--memory " MiB "] [--disk " GiB "] [--isolated | --network " name "] [--share-users] [--share " PATH[:ro] "]..."
 Create a managed VM. Omitting
 .I distro
 uses the
@@ -83,6 +83,23 @@ option keeps network isolation and cannot be combined with
 .B --network
 or
 .B --share-users.
+.B --share
+.I PATH
+shares one absolute host directory at the same path in the guest, writable;
+.I PATH:ro
+shares it read-only, enforced by the host. It is repeatable (at most 8);
+.B --share-users
+means
+.BR "--share /Users" .
+Relative, missing, overlapping and duplicate paths, and paths on Linux system
+directories such as
+.BR /etc ,
+.B /nix
+or
+.BR /tmp ,
+are rejected. Shares are fixed at create time;
+.B vm inspect
+lists them and marks a share whose host directory is gone as missing.
 .TP
 .B vm ls [--system]
 List machines as a table with NAME, STATE, DISTRO, CPUS, MEMORY, DISK, IP, and
@@ -92,7 +109,7 @@ is supplied.
 .TP
 .B vm inspect [machine]
 Print one machine as aligned key: value lines (name, id, state, distro, arch,
-cpus, memory, disk, ip, mac, path, share users, created). Named-network
+cpus, memory, disk, ip, mac, path, shares, created). Named-network
 machines also show network, network address, and network state. Defaults to the
 configured default machine.
 .TP
@@ -132,7 +149,7 @@ adjacent
 sidecar. The controller verifies the copy and never overwrites an existing
 destination.
 .TP
-.BI vm " import " absolute-raw-disk " " name " [--share-users]"
+.BI vm " import " absolute-raw-disk " " name " [--share-users] [--share " PATH[:ro] "]..."
 Copy a raw arm64 disk into managed state with a new machine identity. If a
 schema-1
 .B .mach-meta
@@ -141,7 +158,10 @@ is never modified. By default the imported machine is isolated; use
 .B --share-users
 to seed the host
 .B /Users
-share.
+share, or
+.B --share
+as for
+.BR "vm create" .
 .TP
 .B vm logs [machine] [--console] [--previous | --follow]
 Print machine worker logs.

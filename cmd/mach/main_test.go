@@ -288,6 +288,21 @@ func TestParseMachineMutationCommands(t *testing.T) {
 	if imported, ok := parseAdminCommand([]string{"vm", "import", "/tmp/dev.raw", "restored"}); !ok || imported.name != "restored" || imported.path != "/tmp/dev.raw" {
 		t.Fatalf("import parse: %+v, %v", imported, ok)
 	}
+	created, ok = parseAdminCommand(strings.Fields("vm create debian --share /Users/me/src --share /Users/me/.dotfiles:ro --share /x:ro/"))
+	if !ok || len(created.shares) != 3 ||
+		created.shares[0].GetPath() != "/Users/me/src" || created.shares[0].GetReadOnly() ||
+		created.shares[1].GetPath() != "/Users/me/.dotfiles" || !created.shares[1].GetReadOnly() ||
+		created.shares[2].GetPath() != "/x:ro" || created.shares[2].GetReadOnly() {
+		t.Fatalf("create shares parse: %+v, %v", created.shares, ok)
+	}
+	if imported, ok := parseAdminCommand(strings.Fields("vm import /tmp/dev.raw restored --share /opt/data:ro")); !ok || imported.path != "/tmp/dev.raw" || len(imported.shares) != 1 || !imported.shares[0].GetReadOnly() {
+		t.Fatalf("import shares parse: %+v, %v", imported, ok)
+	}
+	for _, invalid := range []string{"vm create debian --share", "vm create debian --share src", "vm create debian --share src:ro", "vm create debian --isolated --share /opt", "vm start dev --share /opt"} {
+		if parsed, ok := parseAdminCommand(strings.Fields(invalid)); ok {
+			t.Errorf("invalid share command accepted: %q => %+v", invalid, parsed)
+		}
+	}
 	for _, invalid := range []string{"vm logs dev --previous --follow", "vm logs dev --follow --previous", "system logs --previous", "vm clone", "vm clone dev", "vm clone dev copy extra", "vm rename", "vm rename dev", "vm rename dev new extra", "vm export dev relative.raw", "vm import relative.raw dev", "vm import /tmp/dev.raw", "vm create debian --cpus nope", "vm create debian --vmnet-shared", "vm create debian --vmnet 10.0.0.0/24 10.0.0.2", "vm rm", "vm default one two"} {
 		if parsed, ok := parseAdminCommand(strings.Fields(invalid)); ok {
 			t.Errorf("invalid command accepted: %q => %+v", invalid, parsed)

@@ -65,9 +65,9 @@ func TestP13UnsupportedWorkerEntrypoints(t *testing.T) {
 		"boot":            BootSmoke(context.Background(), disk, "1", "1"),
 		"agent empty":     CheckGuestAgent(context.Background(), disk, "1", "1", ""),
 		"agent boot":      CheckGuestAgent(context.Background(), disk, "1", "1", "id"),
-		"serve empty":     ServeGuestAgent(context.Background(), nil, disk, "1", "1", "id", false, false, false, nil, "", false),
-		"serve boot":      ServeGuestAgent(context.Background(), nil, disk, "1", "1", "id", false, false, false, nil, "", false),
-		"serve network":   ServeGuestAgent(context.Background(), nil, disk, "1", "1", "id", true, true, true, &FileHandleNetwork{}, "", true),
+		"serve empty":     ServeGuestAgent(context.Background(), nil, disk, "1", "1", "id", false, nil, false, nil, "", false),
+		"serve boot":      ServeGuestAgent(context.Background(), nil, disk, "1", "1", "id", false, nil, false, nil, "", false),
+		"serve network":   ServeGuestAgent(context.Background(), nil, disk, "1", "1", "id", true, []HostShare{{Path: "/Users"}}, true, &FileHandleNetwork{}, "", true),
 		"ephemeral":       BootEphemeralSmoke(context.Background(), disk, "1", "1", root),
 		"ephemeral agent": ServeEphemeralGuest(context.Background(), nil, disk, "1", "1", root, "id", "", false),
 	} {
@@ -86,7 +86,7 @@ func TestP13ServeGuestArgumentBranches(t *testing.T) {
 	if err := os.WriteFile(disk, make([]byte, 512), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ServeGuestAgent(context.Background(), nil, disk, "1", "1", "id", false, false, false, &FileHandleNetwork{}, "aa", false); err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
+	if err := ServeGuestAgent(context.Background(), nil, disk, "1", "1", "id", false, nil, false, &FileHandleNetwork{}, "aa", false); err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
 		t.Fatalf("network conflict: %v", err)
 	}
 	if err := ServeEphemeralGuest(context.Background(), nil, disk, "1", "1", root, "", "", false); err == nil || !strings.Contains(err.Error(), "expected template") {

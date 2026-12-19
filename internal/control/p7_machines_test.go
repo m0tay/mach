@@ -73,7 +73,7 @@ func TestP7SeedBuildAndRefresh(t *testing.T) {
 	t.Cleanup(func() { seedImageBuilder = old })
 	seedImageBuilder = func(_ context.Context, seed, _ string) error { return os.WriteFile(seed, make([]byte, 512), 0o600) }
 	directory := t.TempDir()
-	if err := createAgentSeed(t.Context(), directory, "machine", "host", []byte("agent"), true, "00:11:22:33:44:55"); err != nil {
+	if err := createAgentSeed(t.Context(), directory, "machine", "host", []byte("agent"), usersShares(true), "00:11:22:33:44:55"); err != nil {
 		t.Fatal(err)
 	}
 	p7TarSeed(t, filepath.Join(directory, "cidata.iso"), "machine", "version: 1\nconfig: []\n")

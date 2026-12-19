@@ -13,7 +13,7 @@ type adminCommandMetadata struct {
 // surface. Internal fixture commands are dispatched separately and stay out of
 // help and shell completion.
 var publicAdminCommands = []adminCommandMetadata{
-	{group: "vm", verb: "create", usage: "vm create [DISTRO] [--name NAME] [--image PATH|URL [--image-sha256 HEX]] [--cpus N] [--memory MIB] [--disk GIB] [--isolated | --network NAME] [--share-users]", short: "vm create [DISTRO] [flags]", controller: true, desc: "Create a VM"},
+	{group: "vm", verb: "create", usage: "vm create [DISTRO] [--name NAME] [--image PATH|URL [--image-sha256 HEX]] [--cpus N] [--memory MIB] [--disk GIB] [--isolated | --network NAME] [--share-users] [--share PATH[:ro]]...", short: "vm create [DISTRO] [flags]", controller: true, desc: "Create a VM"},
 	{group: "vm", verb: "ls", usage: "vm ls [--system]", controller: true, desc: "List VMs"},
 	{group: "vm", verb: "inspect", usage: "vm inspect [MACHINE]", controller: true, desc: "Show one VM"},
 	{group: "vm", verb: "start", usage: "vm start [MACHINE] [--no-wait]", short: "vm start [MACHINE] [flags]", controller: true, desc: "Start a VM; waits until ready"},
@@ -28,7 +28,7 @@ var publicAdminCommands = []adminCommandMetadata{
 	{group: "vm", verb: "upload", usage: "vm upload MACHINE GUEST_PATH", desc: "Copy stdin to GUEST_PATH (absolute)"},
 	{group: "vm", verb: "download", usage: "vm download MACHINE GUEST_PATH", desc: "Copy GUEST_PATH (absolute) to stdout"},
 	{group: "vm", verb: "export", usage: "vm export MACHINE RAW_DISK", controller: true, desc: "Write disk to RAW_DISK (absolute)"},
-	{group: "vm", verb: "import", usage: "vm import RAW_DISK NAME [--share-users]", short: "vm import RAW_DISK NAME [flags]", controller: true, desc: "Create a VM from RAW_DISK (absolute)"},
+	{group: "vm", verb: "import", usage: "vm import RAW_DISK NAME [--share-users] [--share PATH[:ro]]...", short: "vm import RAW_DISK NAME [flags]", controller: true, desc: "Create a VM from RAW_DISK (absolute)"},
 	{group: "docker", verb: "enable", usage: "docker enable", controller: true, desc: "Opt in to the Docker engine VM"},
 	{group: "docker", verb: "disable", usage: "docker disable", controller: true, desc: "Opt out and stop the Docker engine"},
 	{group: "docker", verb: "start", usage: "docker start", controller: true, desc: "Start the Docker engine"},

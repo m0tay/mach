@@ -210,7 +210,8 @@ func runWithLogging(ctx context.Context, name string, args []string, stdout, std
 		bootstrap := len(args) > 0 && args[0] == "worker-agent-bootstrap"
 		var network *worker.FileHandleNetwork
 		var natMAC string
-		var shareUsers, rosetta bool
+		var shares []worker.HostShare
+		var rosetta bool
 		var err error
 		if managed && len(args) >= 5 {
 			extra := args[5:]
@@ -219,9 +220,17 @@ func runWithLogging(ctx context.Context, name string, args []string, stdout, std
 				rosetta = false
 				extra = extra[1:]
 			}
+			// --share-users is what a controller before per-path shares passes.
 			if len(extra) > 0 && extra[0] == "--share-users" {
-				shareUsers = true
+				shares = []worker.HostShare{{Path: worker.UsersSharePath}}
 				extra = extra[1:]
+			}
+			for err == nil && len(extra) >= 2 && extra[0] == "--share" {
+				var share worker.HostShare
+				if share, err = worker.ParseShareArg(extra[1]); err == nil {
+					shares = append(shares, share)
+					extra = extra[2:]
+				}
 			}
 			if len(extra) >= 2 && extra[0] == "--nat" {
 				natMAC = extra[1]
@@ -255,7 +264,7 @@ func runWithLogging(ctx context.Context, name string, args []string, stdout, std
 				listener, err = control.ListenGuest(root, args[4])
 				if err == nil {
 					defer listener.Close()
-					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed || bootstrap, shareUsers, rosetta, network, natMAC, managed)
+					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed || bootstrap, shares, rosetta, network, natMAC, managed)
 				}
 			}
 			if err != nil {
@@ -597,7 +606,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 		createRequest := &api.CreateMachineRequest{
 			Name: adminArgs.name, Distro: adminArgs.distro, Image: image, Cpus: adminArgs.cpus,
-			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated, ShareUsers: adminArgs.shareUsers,
+			MemoryMib: adminArgs.memory, DiskGib: adminArgs.disk, Isolated: adminArgs.isolated, ShareUsers: adminArgs.shareUsers, Shares: adminArgs.shares,
 			Network: adminArgs.network, ImageSha256: adminArgs.imageSHA256,
 		}
 		client := api.NewMachineServiceClient(conn)
@@ -617,7 +626,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			&api.ExportMachineRequest{Name: adminArgs.name, Destination: adminArgs.path})
 	case "vm import":
 		response, err = api.NewMachineServiceClient(conn).ImportMachine(request,
-			&api.ImportMachineRequest{Source: adminArgs.path, Name: adminArgs.name, ShareUsers: adminArgs.shareUsers})
+			&api.ImportMachineRequest{Source: adminArgs.path, Name: adminArgs.name, ShareUsers: adminArgs.shareUsers, Shares: adminArgs.shares})
 	case "vm rm":
 		response, err = api.NewMachineServiceClient(conn).DeleteMachine(request,
 			&api.DeleteMachineRequest{Name: adminArgs.name, Force: adminArgs.force})
@@ -808,8 +817,20 @@ type adminCommand struct {
 	request         string
 	since           time.Duration
 	shareUsers      bool
+	shares          []*api.HostShare
 	noWait          bool
 	network         string
+}
+
+// parseHostShare reads one --share value: an absolute host path, writable,
+// or read-only with a trailing ":ro". A path that really ends in ":ro" is
+// written with a trailing slash.
+func parseHostShare(value string) (*api.HostShare, bool) {
+	path, readOnly := strings.CutSuffix(value, ":ro")
+	if !filepath.IsAbs(path) {
+		return nil, false
+	}
+	return &api.HostShare{Path: filepath.Clean(path), ReadOnly: readOnly}, true
 }
 
 func containsAdminFlag(args []string, flag string) bool {
@@ -920,6 +941,13 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 			result.noWait = true
 		case arg == "--isolated" && result.command == "vm create" && !result.isolated:
 			result.isolated = true
+		case arg == "--share" && (result.command == "vm create" || result.command == "vm import") && index+1 < len(args):
+			index++
+			share, ok := parseHostShare(args[index])
+			if !ok {
+				return adminCommand{}, false
+			}
+			result.shares = append(result.shares, share)
 		case arg == "--share-users" && result.command == "vm create" && !result.shareUsers:
 			result.shareUsers = true
 		case arg == "--network" && result.command == "vm create" && result.network == "" && index+1 < len(args) && args[index+1] != "" && !strings.HasPrefix(args[index+1], "-"):
@@ -957,7 +985,7 @@ func parseAdminCommand(args []string) (adminCommand, bool) {
 		result.command == "network inspect" && result.name == "" {
 		return adminCommand{}, false
 	}
-	if result.command == "vm create" && result.isolated && result.shareUsers {
+	if result.command == "vm create" && result.isolated && (result.shareUsers || len(result.shares) > 0) {
 		return adminCommand{}, false
 	}
 	if result.command == "vm create" && result.isolated && result.network != "" {

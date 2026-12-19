@@ -44,7 +44,7 @@ func TestCompleteMachctl(t *testing.T) {
 		{[]string{"v"}, []string{"vm", "version"}},
 		{[]string{"vm", ""}, []string{"create", "ls", "inspect", "start", "stop", "restart", "rm", "default", "logs", "run", "clone", "rename", "upload", "download", "export", "import"}},
 		{[]string{"builder", ""}, []string{"enable", "disable", "status", "gc"}},
-		{[]string{"vm", "create", "--"}, []string{"--name", "--image", "--image-sha256", "--cpus", "--memory", "--disk", "--isolated", "--network", "--share-users", "--json", "--help"}},
+		{[]string{"vm", "create", "--"}, []string{"--name", "--image", "--image-sha256", "--cpus", "--memory", "--disk", "--isolated", "--network", "--share-users", "--share", "--json", "--help"}},
 		{[]string{"vm", "create", "--name", ""}, nil},
 		{[]string{"vm", "create", ""}, []string{"debian", "ubuntu", "fedora", "nixos", "arch"}},
 		{[]string{"vm", "stop", ""}, []string{"dev"}},
@@ -65,7 +65,7 @@ func TestCompleteMachctl(t *testing.T) {
 }
 
 func TestMachctlUsageAndHiddenCompletion(t *testing.T) {
-	if got := machctlUsage([]string{"vm", "create", ""}); got != "machctl vm create [DISTRO] [--name NAME] [--image PATH|URL [--image-sha256 HEX]] [--cpus N] [--memory MIB] [--disk GIB] [--isolated | --network NAME] [--share-users]" {
+	if got := machctlUsage([]string{"vm", "create", ""}); got != "machctl vm create [DISTRO] [--name NAME] [--image PATH|URL [--image-sha256 HEX]] [--cpus N] [--memory MIB] [--disk GIB] [--isolated | --network NAME] [--share-users] [--share PATH[:ro]]..." {
 		t.Fatalf("usage = %q", got)
 	}
 	for _, args := range [][]string{{"vm"}, {"vm", ""}, {"vm", "cre"}} {

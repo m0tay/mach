@@ -224,7 +224,7 @@ func TestImportDockerCleansFailedStagingAndRejectsExternalMachinesDir(t *testing
 func stubDockerImportSeed(t *testing.T, result error) {
 	t.Helper()
 	previous := createDockerImportSeed
-	createDockerImportSeed = func(_ context.Context, directory, id, _ string, _ []byte, _ bool, _ string) error {
+	createDockerImportSeed = func(_ context.Context, directory, id, _ string, _ []byte, _ []HostShare, _ string) error {
 		if result != nil {
 			return result
 		}

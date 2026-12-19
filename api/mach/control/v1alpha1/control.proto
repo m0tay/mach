@@ -106,6 +106,8 @@ message Machine {
   NetworkAttachment network = 15;
   // Why the machine cannot be used; set when state is "broken".
   string problem = 16;
+  // Host directories the machine sees, at the same path in the guest.
+  repeated HostShare shares = 17;
 }
 
 message ListMachinesRequest {
@@ -142,6 +144,13 @@ message CreateMachineRequest {
   bool share_users = 14;
   string network = 15;
   string image_sha256 = 16;
+  // Host directories the VM sees at the same path; share_users adds /Users.
+  repeated HostShare shares = 17;
+}
+
+message HostShare {
+  string path = 1;
+  bool read_only = 2;
 }
 
 message NetworkAttachment {
@@ -254,6 +263,7 @@ message ImportMachineRequest {
   string source = 1;
   string name = 2;
   bool share_users = 3;
+  repeated HostShare shares = 4;
 }
 
 message ImportMachineResponse {

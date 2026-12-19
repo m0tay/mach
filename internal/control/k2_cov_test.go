@@ -123,7 +123,7 @@ func TestK2CreateManagedBranches(t *testing.T) {
 	previousAgent := machineBundledGuestAgent
 	t.Cleanup(func() { createMachineSeed = previousSeed })
 	t.Cleanup(func() { machineBundledGuestAgent = previousAgent })
-	createMachineSeed = func(context.Context, string, string, string, []byte, bool, string) error {
+	createMachineSeed = func(context.Context, string, string, string, []byte, []HostShare, string) error {
 		return errors.New("seed failed")
 	}
 	machineBundledGuestAgent = func() ([]byte, error) { return []byte("agent"), nil }
@@ -507,7 +507,7 @@ func TestK2ImportMachineErrors(t *testing.T) {
 
 	previousSeed := createMachineImportSeed
 	t.Cleanup(func() { createMachineImportSeed = previousSeed })
-	createMachineImportSeed = func(context.Context, string, string, string, []byte, bool, string) error { return nil }
+	createMachineImportSeed = func(context.Context, string, string, string, []byte, []HostShare, string) error { return nil }
 	source := k2ImportSource(t, validMetadata)
 	s := &server{root: t.TempDir(), guestAgent: []byte("agent")}
 	if _, err := s.ImportMachine(t.Context(), &api.ImportMachineRequest{Source: source, Name: "restored"}); err != nil {
@@ -561,7 +561,7 @@ func TestK2ImportMachineErrors(t *testing.T) {
 	cloneOpenFile = previousClone
 
 	failing := errors.New("seed import failed")
-	createMachineImportSeed = func(context.Context, string, string, string, []byte, bool, string) error { return failing }
+	createMachineImportSeed = func(context.Context, string, string, string, []byte, []HostShare, string) error { return failing }
 	failedSource := k2ImportSource(t, validMetadata)
 	failedRoot := t.TempDir()
 	failedServer := &server{root: failedRoot, guestAgent: []byte("agent")}

@@ -18,8 +18,8 @@ Docker, Kubernetes, DNS, proxy, and coverage settings. Coverage is copied to
 
 Cases should call `harness.Start(t)` and use `Env.Machctl` or `Env.Mach`. Use
 `Env.VM("debian")` for the default 1 CPU, 1024 MiB, 8 GiB isolated fixture;
-`harness.CPUs`, `MemoryMiB`, `DiskGiB`, `Image`, and `SharedUsers` are the VM
-options. Use `harness.Require` before cases needing Docker, K3s, networking, or
+`harness.CPUs`, `MemoryMiB`, `DiskGiB`, `Image`, `SharedUsers`, and `Shares` are
+the VM options. Use `harness.Require` before cases needing Docker, K3s, networking, or
 the `/Users` share. `Env.TUI` is the private tmux dashboard driver.
 
 Safety rules are strict: never use the real `~/.mach`, Docker, Kubernetes, or

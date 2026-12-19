@@ -8,7 +8,7 @@ The current implementation includes a controller (`machd`) with a Linux guest ag
 
 v0.16.0 was the Go cutover; v0.18.0 is the first Go release published to GitHub. `docs/GO_PORT_PLAN.md` holds the gate record and the remaining open items (performance). NAT is the default VM network. Named shared, host, and bridged networks use the root `mach-networkd` helper installed by the nix-darwin module through `programs.mach.networking`; the ad-hoc-signed Mach binary cannot use vmnet directly. The earlier Rust implementation (last release v0.15.0) is retired from this tree; its source lives in git history and the `v0.15.0` tag. Rust-era `~/.mach` state is user data: Mach imports disks, images, and assets explicitly (`machctl docker import`, `machctl system migrate`, legacy tooling) and never migrates or rolls it back automatically in place.
 
-Docker and K3s share the protected `mach-system` infrastructure VM but use separate dockerd and K3s containerd image stores. Docker images are not automatically available to Kubernetes. Host `/Users` sharing exposes host files to guest commands.
+Docker and K3s share the protected `mach-system` infrastructure VM but use separate dockerd and K3s containerd image stores. Docker images are not automatically available to Kubernetes. Host shares (`--share-users`, `--share PATH[:ro]`) expose those host files to guest commands; read-only shares are enforced by the host.
 
 ## Interface contracts
 
@@ -79,7 +79,7 @@ Never treat `go build`, `go vet`, or source inspection as proof of live VM behav
 - Never use blanket `killall mach`, broad `pkill`, or delete user machines.
 - Preserve failure logs before cleanup and restore prior service/default-machine state where practical.
 - Do not expose or commit credentials, private keys, `.env` files, machine data, or local agent settings.
-- Treat guest commands as able to access shared host paths under `/Users`.
+- Treat guest commands as able to access every host path the VM shares (`/Users` with `--share-users`).
 - Treat Rust-era `~/.mach` contents as user data; never modify them in tests or tooling except through explicit import.
 
 ## Technical invariants

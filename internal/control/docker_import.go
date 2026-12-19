@@ -162,7 +162,7 @@ func (s *server) ImportDocker(ctx context.Context, req *api.ImportDockerRequest)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	if err := createDockerImportSeed(ctx, staging, id, name, agent, false, mac); err != nil {
+	if err := createDockerImportSeed(ctx, staging, id, name, agent, nil, mac); err != nil {
 		return nil, dockerImportError(codes.Internal, err)
 	}
 	imported := descriptor

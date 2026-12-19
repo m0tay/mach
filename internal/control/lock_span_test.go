@@ -166,7 +166,7 @@ func TestL1ImportUnlocksMetadataReservesNameAndCleansFailure(t *testing.T) {
 	s := &server{root: root, guestAgent: []byte("test-agent")}
 	previousCopy, previousSeed := importCopyDisk, createMachineImportSeed
 	t.Cleanup(func() { importCopyDisk, createMachineImportSeed = previousCopy, previousSeed })
-	createMachineImportSeed = func(_ context.Context, directory, id, _ string, _ []byte, _ bool, _ string) error {
+	createMachineImportSeed = func(_ context.Context, directory, id, _ string, _ []byte, _ []HostShare, _ string) error {
 		return os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(id), 0o600)
 	}
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -216,7 +216,7 @@ func TestL1CloneUnlocksMetadataReservesNameAndHoldsSourceLease(t *testing.T) {
 	s, source := l1ManagedSource(t)
 	previousCopy, previousSeed := cloneMachineDisk, createMachineSeed
 	t.Cleanup(func() { cloneMachineDisk, createMachineSeed = previousCopy, previousSeed })
-	createMachineSeed = func(_ context.Context, directory, id, _ string, _ []byte, _ bool, _ string) error {
+	createMachineSeed = func(_ context.Context, directory, id, _ string, _ []byte, _ []HostShare, _ string) error {
 		return os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(id), 0o600)
 	}
 	entered, release := make(chan struct{}), make(chan struct{})

@@ -330,12 +330,11 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 		args = append(args, "--no-rosetta")
 	}
 	if workerCommand == "worker-agent-serve-managed" && !machine.GetIsolated() {
-		info, err := os.Lstat(filepath.Join(directory, hostShareMarker))
-		if err == nil && info.Mode().IsRegular() {
-			args = append(args, "--share-users")
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, status.Error(codes.FailedPrecondition, "cannot inspect host sharing marker")
+		shareArgs, err := hostShareArgs(directory)
+		if err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "cannot read host shares: %v", err)
 		}
+		args = append(args, shareArgs...)
 	}
 	// A named-network VM gets its helper NIC (--network below) instead of NAT.
 	if workerCommand == "worker-agent-serve-managed" && !machine.GetIsolated() && marker == nil {

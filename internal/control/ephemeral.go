@@ -255,7 +255,7 @@ func prepareCloudTemplate(ctx context.Context, root, scratch, distro, id string)
 	defer cancel()
 	disk, err := ensurePreparedImage(prepare, root, distro)
 	if err == nil {
-		err = createAgentSeed(prepare, scratch, id, id, agent, false, "")
+		err = createAgentSeed(prepare, scratch, id, id, agent, nil, "")
 	}
 	if err != nil {
 		if prepare.Err() != nil {

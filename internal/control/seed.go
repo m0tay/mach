@@ -117,6 +117,20 @@ temporary=$marker.tmp.$$
 printf '%s\n' "$machine_id" > "$temporary"
 chmod 0600 "$temporary"
 mv -f "$temporary" "$marker"
+# Host shares, best effort: a share the host could not attach is logged and
+# skipped so it never keeps the agent down. Each line is "TAG MODE PATH".
+if [ -f "$mountpoint/mach-shares" ]; then
+    while IFS=' ' read -r tag mode path; do
+        case $mode in ro | rw) ;; *) continue ;; esac
+        case $path in /*) ;; *) continue ;; esac
+        mountpoint -q "$path" 2>/dev/null && continue
+        if mkdir -p "$path" 2>/dev/null &&
+            timeout --kill-after=1s 5s mount -t virtiofs -o "$mode" "$tag" "$path" 2>/dev/null; then
+            continue
+        fi
+        echo "Mach host share $path is not available" >&2
+    done < "$mountpoint/mach-shares"
+fi
 if ! timeout --kill-after=1s 5s umount "$mountpoint"; then
     echo "Mach cidata device could not be unmounted" >&2
     exit 1
@@ -353,19 +367,17 @@ ethernets:
 `, networkMAC, address, network.Gateway.String(), network.Gateway.String())
 }
 
-func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkMAC string) error {
-	return createAgentSeedWithConfig(ctx, directory, id, name, agent, shareUsers, agentNetworkConfig(networkMAC))
+func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shares []HostShare, networkMAC string) error {
+	return createAgentSeedWithConfig(ctx, directory, id, name, agent, shares, agentNetworkConfig(networkMAC))
 }
 
-func createAgentSeedWithConfig(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkConfig string) error {
+func createAgentSeedWithConfig(ctx context.Context, directory, id, name string, agent []byte, shares []HostShare, networkConfig string) error {
 	started := time.Now()
-	if err := writeAgentSeed(ctx, directory, id, name, agent, shareUsers, networkConfig); err != nil {
+	if err := writeAgentSeed(ctx, directory, id, name, agent, shares, networkConfig); err != nil {
 		return err
 	}
-	if shareUsers {
-		if err := os.WriteFile(filepath.Join(directory, hostShareMarker), nil, 0o600); err != nil {
-			return err
-		}
+	if err := writeHostShares(directory, shares); err != nil {
+		return err
 	}
 	if err := os.WriteFile(filepath.Join(directory, seedStampFile), []byte(seedStamp(agent)), 0o600); err != nil {
 		return err
@@ -377,8 +389,8 @@ func createAgentSeedWithConfig(ctx context.Context, directory, id, name string, 
 	return err
 }
 
-func createNamedAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkMAC, address string, network networkhelper.Network) error {
-	return createAgentSeedWithConfig(ctx, directory, id, name, agent, shareUsers, agentNamedNetworkConfig(networkMAC, &network, address))
+func createNamedAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shares []HostShare, networkMAC, address string, network networkhelper.Network) error {
+	return createAgentSeedWithConfig(ctx, directory, id, name, agent, shares, agentNamedNetworkConfig(networkMAC, &network, address))
 }
 
 // seedStamp identifies the seed format and bundled agent a seed was built from.
@@ -388,7 +400,7 @@ func seedStamp(agent []byte) string {
 }
 
 // writeAgentSeed builds directory/cidata.iso.
-func writeAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkConfig string) error {
+func writeAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shares []HostShare, networkConfig string) error {
 	source, err := os.MkdirTemp(directory, ".cidata-")
 	if err != nil {
 		return err
@@ -402,7 +414,7 @@ func writeAgentSeed(ctx context.Context, directory, id, name string, agent []byt
 	if err != nil {
 		return err
 	}
-	userData, err := agentUserData(id, identity, shareUsers)
+	userData, err := agentUserData(id, identity, sharesWritableUsers(shares))
 	if err != nil {
 		return err
 	}
@@ -416,6 +428,13 @@ func writeAgentSeed(ctx context.Context, directory, id, name string, agent []byt
 		{"user-data", userData, 0o600},
 		{seedAgentFile, agent, 0o755},
 		{"network-config", []byte(networkConfig), 0o600},
+	}
+	if len(shares) > 0 {
+		files = append(files, struct {
+			name string
+			data []byte
+			mode os.FileMode
+		}{shareTableFile, shareTable(shares), 0o600})
 	}
 	for _, file := range files {
 		if err := os.WriteFile(filepath.Join(source, file.name), file.data, file.mode); err != nil {
@@ -469,10 +488,8 @@ func refreshManagedAgentSeed(ctx context.Context, directory, id, name string, ag
 		}
 		networkConfig = []byte(agentNamedNetworkConfig(marker.MAC, network, marker.Address))
 	}
-	shareUsers := false
-	if info, err := os.Lstat(filepath.Join(directory, hostShareMarker)); err == nil {
-		shareUsers = info.Mode().IsRegular()
-	} else if !errors.Is(err, os.ErrNotExist) {
+	shares, err := ReadHostShares(directory)
+	if err != nil {
 		return false, err
 	}
 	staging, err := os.MkdirTemp(directory, ".seed-refresh-")
@@ -480,7 +497,7 @@ func refreshManagedAgentSeed(ctx context.Context, directory, id, name string, ag
 		return false, err
 	}
 	defer os.RemoveAll(staging)
-	if err := writeAgentSeed(ctx, staging, id, name, agent, shareUsers, string(networkConfig)); err != nil {
+	if err := writeAgentSeed(ctx, staging, id, name, agent, shares, string(networkConfig)); err != nil {
 		return false, err
 	}
 	if err := os.Rename(filepath.Join(staging, "cidata.iso"), seed); err != nil {

@@ -14,7 +14,7 @@ import (
 func TestRefreshAgentSeedRebuildsStaleSeedOnce(t *testing.T) {
 	directory := t.TempDir()
 	const id, network = "vm-refresh", "version: 2\nethernets: {}\n"
-	if err := writeAgentSeed(t.Context(), directory, id, "debian", []byte("old agent"), true, network); err != nil {
+	if err := writeAgentSeed(t.Context(), directory, id, "debian", []byte("old agent"), usersShares(true), network); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(directory, hostShareMarker), nil, 0o600); err != nil {
@@ -49,7 +49,7 @@ func TestRefreshAgentSeedRebuildsStaleSeedOnce(t *testing.T) {
 
 func TestRefreshAgentSeedRefusesForeignSeed(t *testing.T) {
 	directory := t.TempDir()
-	if err := writeAgentSeed(t.Context(), directory, "other-vm", "debian", []byte("agent"), false, "version: 1\nconfig: []\n"); err != nil {
+	if err := writeAgentSeed(t.Context(), directory, "other-vm", "debian", []byte("agent"), nil, "version: 1\nconfig: []\n"); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(filepath.Join(directory, "cidata.iso"))

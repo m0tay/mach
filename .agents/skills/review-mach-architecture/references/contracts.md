@@ -14,7 +14,7 @@
 
 ## Trust boundaries
 
-- VirtioFS host `/Users` sharing gives guest processes access to host files available through the share.
+- VirtioFS host shares (`--share-users` for `/Users`, `--share PATH[:ro]` per directory) give guest processes access to the shared host paths, at the same path in the guest; read-only shares are enforced by the host. Shares never cover Linux system directories.
 - The bridge is not localhost-only; it validates peers while listening on `0.0.0.0:32222`.
 - Mach uses a dedicated SSH key to avoid agent key exhaustion and authentication ambiguity.
 

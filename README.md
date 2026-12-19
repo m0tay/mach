@@ -291,7 +291,7 @@ machctl vm logs dev
 machctl system doctor
 ```
 
-VMs can opt into host `/Users` sharing with `machctl vm create --share-users`; it uses VirtioFS, so guest access includes host files. Treat guest commands as having access to those shared files. APFS cloning can share disk blocks, but subsequent writes consume storage. Guest RAM allocations, VM processes, and background services all contribute to total host memory use.
+VMs can opt into host sharing at create time: `machctl vm create --share-users` shares all of `/Users`, and `--share PATH[:ro]` (repeatable) shares one directory at the same path in the guest, writable or read-only (`:ro`, enforced by the host). For example, `machctl vm create debian --share ~/src/app --share ~/.config/nvim:ro` lets the VM edit one project and read your editor config, but not `~/.ssh`. Shares use VirtioFS, so guest access includes the shared host files. Treat guest commands as having access to those shared files. APFS cloning can share disk blocks, but subsequent writes consume storage. Guest RAM allocations, VM processes, and background services all contribute to total host memory use.
 
 Run `mach --help`, `machctl help`, or `machctl help GROUP` for options. Unix documentation is installed as `man mach` and `man machctl`.
 
