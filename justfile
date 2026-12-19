@@ -24,6 +24,18 @@ build:
     ln -sf machd .build/mach
     ln -sf machd .build/machctl
 
+# Run a dev controller beside the installed Mach, in the foreground (private state in ~/.mach-dev).
+dev-controller: build
+    scripts/dev.sh controller
+
+# Run the dev machctl against the dev controller, e.g. `just dev vm create debian`.
+dev *ARGS:
+    scripts/dev.sh machctl "$@"
+
+# Enter a dev VM through the dev portal, e.g. `just dev-mach -m debian uname -a`.
+dev-mach *ARGS:
+    scripts/dev.sh mach "$@"
+
 # Format Go and protobuf sources.
 fmt:
     go fmt ./...

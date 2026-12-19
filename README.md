@@ -38,6 +38,10 @@ just install
 
 This builds the signed archive and stages it under `~/.local` (override with `MACH_PREFIX`), linking `mach` and `machctl` into `~/.local/bin`. It does not touch launchd or `~/.mach`. Check `command -v mach` and `mach --version` to confirm which installation your shell uses; an earlier `PATH` entry wins. For a development build without installing, `just build` writes signed binaries to `.build/`. `just package` writes the distribution archive to `dist/`.
 
+#### Developing beside an installed Mach
+
+`just dev-controller` runs a dev build in the foreground with its own state in `~/.mach-dev`, its own DNS and proxy ports, and no named networks; `just dev vm create debian` and `just dev-mach -m debian` use it. The installed Mach and its VMs keep running untouched, which matters when you work inside a Mach VM.
+
 #### nix-darwin configuration
 
 The flake exposes `packages.aarch64-darwin.default` (signed `machd` with the virtualization entitlements, the guest agent, man pages, and completions), `overlays.default` (`pkgs.mach`), and `darwinModules.default`:
