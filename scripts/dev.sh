@@ -47,6 +47,12 @@ case "$command" in
     exec "$bin/machd"
     ;;
   machctl | mach)
+    # launchd labels are global, so system lifecycle verbs would target the
+    # installed agents; the dev controller runs in the foreground instead.
+    if [ "$command" = machctl ] && [ "${1:-}" = system ] && [[ "${2:-}" =~ ^(start|stop|restart|install|uninstall)$ ]]; then
+      echo "the dev controller is not a launch agent; run or stop 'just dev-controller' instead" >&2
+      exit 2
+    fi
     exec "$bin/$command" "$@"
     ;;
   *)
