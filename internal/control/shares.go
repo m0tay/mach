@@ -9,17 +9,15 @@ import (
 	"strings"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
+	"github.com/m0tay/mach/internal/worker"
 )
 
 // HostShare is one host directory a VM sees at the same path in the guest.
-type HostShare struct {
-	Path     string `json:"path"`
-	ReadOnly bool   `json:"read_only"`
-}
+type HostShare = worker.HostShare
 
 const (
 	hostSharesFile  = "mach-shares.json"
-	usersSharePath  = "/Users"
+	usersSharePath  = worker.UsersSharePath
 	maxHostShares   = 8
 	hostSharesLimit = 64 << 10
 )
@@ -158,4 +156,17 @@ func ReadHostShares(directory string) ([]HostShare, error) {
 		return nil, fmt.Errorf("%s is not a regular file", hostShareMarker)
 	}
 	return usersShares(true), nil
+}
+
+// hostShareArgs renders a machine's recorded shares as worker arguments.
+func hostShareArgs(directory string) ([]string, error) {
+	shares, err := ReadHostShares(directory)
+	if err != nil {
+		return nil, err
+	}
+	var args []string
+	for _, share := range shares {
+		args = append(args, "--share", worker.ShareArg(share))
+	}
+	return args, nil
 }

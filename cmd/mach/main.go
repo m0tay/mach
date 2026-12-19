@@ -210,7 +210,8 @@ func runWithLogging(ctx context.Context, name string, args []string, stdout, std
 		bootstrap := len(args) > 0 && args[0] == "worker-agent-bootstrap"
 		var network *worker.FileHandleNetwork
 		var natMAC string
-		var shareUsers, rosetta bool
+		var shares []worker.HostShare
+		var rosetta bool
 		var err error
 		if managed && len(args) >= 5 {
 			extra := args[5:]
@@ -219,9 +220,17 @@ func runWithLogging(ctx context.Context, name string, args []string, stdout, std
 				rosetta = false
 				extra = extra[1:]
 			}
+			// --share-users is what a controller before per-path shares passes.
 			if len(extra) > 0 && extra[0] == "--share-users" {
-				shareUsers = true
+				shares = []worker.HostShare{{Path: worker.UsersSharePath}}
 				extra = extra[1:]
+			}
+			for err == nil && len(extra) >= 2 && extra[0] == "--share" {
+				var share worker.HostShare
+				if share, err = worker.ParseShareArg(extra[1]); err == nil {
+					shares = append(shares, share)
+					extra = extra[2:]
+				}
 			}
 			if len(extra) >= 2 && extra[0] == "--nat" {
 				natMAC = extra[1]
@@ -255,7 +264,7 @@ func runWithLogging(ctx context.Context, name string, args []string, stdout, std
 				listener, err = control.ListenGuest(root, args[4])
 				if err == nil {
 					defer listener.Close()
-					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed || bootstrap, shareUsers, rosetta, network, natMAC, managed)
+					err = worker.ServeGuestAgent(ctx, listener, args[1], args[2], args[3], args[4], managed || bootstrap, shares, rosetta, network, natMAC, managed)
 				}
 			}
 			if err != nil {

@@ -330,14 +330,11 @@ func (s *server) startWorkerMode(ctx context.Context, machine *api.Machine, prot
 		args = append(args, "--no-rosetta")
 	}
 	if workerCommand == "worker-agent-serve-managed" && !machine.GetIsolated() {
-		shares, err := ReadHostShares(directory)
+		shareArgs, err := hostShareArgs(directory)
 		if err != nil {
 			return nil, status.Errorf(codes.FailedPrecondition, "cannot read host shares: %v", err)
 		}
-		// Phase 2 attaches every share; until then only writable /Users.
-		if sharesWritableUsers(shares) {
-			args = append(args, "--share-users")
-		}
+		args = append(args, shareArgs...)
 	}
 	// A named-network VM gets its helper NIC (--network below) instead of NAT.
 	if workerCommand == "worker-agent-serve-managed" && !machine.GetIsolated() && marker == nil {

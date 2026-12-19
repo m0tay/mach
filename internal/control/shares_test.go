@@ -156,3 +156,17 @@ func TestCreateMachineWithShares(t *testing.T) {
 		}
 	}
 }
+
+func TestHostShareArgs(t *testing.T) {
+	directory := t.TempDir()
+	if args, err := hostShareArgs(directory); err != nil || args != nil {
+		t.Fatalf("unshared args = %v, %v", args, err)
+	}
+	if err := writeHostShares(directory, []HostShare{{Path: "/Users/me/src"}, {Path: "/opt/data", ReadOnly: true}}); err != nil {
+		t.Fatal(err)
+	}
+	args, err := hostShareArgs(directory)
+	if want := []string{"--share", "rw:/Users/me/src", "--share", "ro:/opt/data"}; err != nil || !slices.Equal(args, want) {
+		t.Fatalf("args = %v, %v; want %v", args, err, want)
+	}
+}

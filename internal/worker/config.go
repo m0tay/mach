@@ -33,7 +33,7 @@ type bootOptions struct {
 	natMAC                string
 	writable              bool
 	persistentEFI         bool
-	shareUsers            bool
+	shares                []HostShare
 	rosetta               bool
 	seedPath              string
 	consolePath           string // guest serial console log; empty disables capture
@@ -71,7 +71,7 @@ func CheckGuestAgent(ctx context.Context, disk, cpuArg, memoryArg, machineID str
 }
 
 // ServeGuestAgent boots a fixture and relays its agent to a local listener.
-func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, machineID string, writable, shareUsers, rosetta bool, network *FileHandleNetwork, natMAC string, recordCloneCapability bool) error {
+func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, memoryArg, machineID string, writable bool, shares []HostShare, rosetta bool, network *FileHandleNetwork, natMAC string, recordCloneCapability bool) error {
 	if network != nil {
 		defer network.Close()
 	}
@@ -79,7 +79,7 @@ func ServeGuestAgent(ctx context.Context, listener net.Listener, disk, cpuArg, m
 		return fmt.Errorf("expected guest machine ID must not be empty")
 	}
 	return withDiskOptions(disk, cpuArg, memoryArg, func(path string, cpus, memory uint64) error {
-		options := bootOptions{expectedAgent: machineID, listener: listener, writable: writable, shareUsers: shareUsers, rosetta: rosetta, persistentEFI: writable, natMAC: natMAC, recordCloneCapability: recordCloneCapability}
+		options := bootOptions{expectedAgent: machineID, listener: listener, writable: writable, shares: shares, rosetta: rosetta, persistentEFI: writable, natMAC: natMAC, recordCloneCapability: recordCloneCapability}
 		if natMAC != "" && network != nil {
 			return errors.New("NAT and file-handle network attachments are mutually exclusive")
 		}
