@@ -59,9 +59,12 @@ mach -m "$VM" -C /tmp -- uname -a
   Docker/K3s VM, listed only with `vm ls --system`).
 - **Don't change the default VM** (`machctl vm default NAME`) unless asked or
   repairing a broken default the user agreed to fix.
-- **Host `/Users` sharing is opt-in** (`vm create ... --share-users`). It lets
-  every guest command read and write the user's home files. Leave it off
-  unless the task needs host files; prefer `vm upload`/`vm download`.
+- **Host sharing is opt-in.** `vm create ... --share-users` lets every guest
+  command read and write the user's whole home. Prefer the narrowest share:
+  `--share /Users/me/project` (one directory, writable) or
+  `--share /Users/me/data:ro` (read-only, enforced by the host). The guest
+  sees each at the same path. Shares are fixed at create time; leave them off
+  unless the task needs host files, and prefer `vm upload`/`vm download`.
 - Docker images and K3s images are separate stores: an image built with
   `docker --context mach` is not visible to Kubernetes.
 - The opt-in Linux Nix builder uses the protected `mach-system` VM and keeps

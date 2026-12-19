@@ -227,6 +227,9 @@ func (e *Env) VM(distro string, opts ...VMOption) string {
 	if settings.shareUsers {
 		args = append(args, "--share-users")
 	}
+	for _, share := range settings.shares {
+		args = append(args, "--share", share)
+	}
 	if settings.isolated {
 		args = append(args, "--isolated")
 	}
@@ -258,6 +261,7 @@ type vmOptions struct {
 	image        string
 	isolated     bool
 	shareUsers   bool
+	shares       []string
 	network      string
 }
 
@@ -278,6 +282,11 @@ func Image(path string) VMOption { return func(o *vmOptions) { o.image = path } 
 
 // SharedUsers enables the host /Users share for a VM.
 func SharedUsers() VMOption { return func(o *vmOptions) { o.isolated, o.shareUsers = false, true } }
+
+// Shares adds host shares, each "PATH" (writable) or "PATH:ro".
+func Shares(shares ...string) VMOption {
+	return func(o *vmOptions) { o.isolated, o.shares = false, append(o.shares, shares...) }
+}
 
 // NamedNetwork attaches the VM to a helper network instead of NAT.
 func NamedNetwork(name string) VMOption {

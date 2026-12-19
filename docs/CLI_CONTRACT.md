@@ -40,6 +40,18 @@ prebuilt image (NixOS and Arch: Mach's pinned `nixos-image-*` and
 `arch-image-*` GitHub releases). HTTPS images require a 64-character lowercase
 SHA-256 checksum.
 
+`vm create` and `vm import` take `--share PATH[:ro]`, repeatable (at most 8):
+the VM sees the absolute host directory PATH at the same path, writable, or
+read-only with `:ro`, which the host enforces (a path that really ends in
+`:ro` is written with a trailing `/`). `--share-users` means `--share /Users`.
+The controller rejects relative, missing, non-directory, duplicate and
+overlapping paths, paths on or under Linux system directories (`/etc`, `/nix`,
+`/tmp`, `/home`, `/usr`, `/var`, ...), and shares with `--isolated`; an
+explicit `--share` turns off the `share_users` default for that VM. Shares are
+fixed at create time and kept by `vm clone`; `vm import` takes its own. The
+guest mounts each share when its agent starts; a share whose host directory
+is gone is skipped and `vm inspect` marks it `missing`.
+
 `vm stop [MACHINE] [--force]` asks the guest to power off and is bounded: the
 worker gives the guest 30 seconds, then up to 15 seconds for a hard VM stop,
 and the controller kills a worker still running 50 seconds after the stop, so

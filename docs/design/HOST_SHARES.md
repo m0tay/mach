@@ -1,6 +1,6 @@
 # Per-path and read-only host shares
 
-Status: in progress (phases 1–3 implemented).
+Status: implemented (phases 1–4). New NixOS VMs mount `--share` paths once the NixOS image is rebuilt with the updated module.
 
 ## Why
 
