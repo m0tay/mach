@@ -138,7 +138,7 @@ func printMachine(out io.Writer, root string, m *api.Machine) error {
 	return block(out, fields...)
 }
 
-// sharesText renders shares as "/Users (rw), /opt/src (ro)", or "none".
+// sharesText renders shares as "/Users (rw), /opt/src (ro, missing)", or "none".
 func sharesText(shares []*api.HostShare) string {
 	if len(shares) == 0 {
 		return "none"
@@ -148,6 +148,10 @@ func sharesText(shares []*api.HostShare) string {
 		mode := "rw"
 		if share.GetReadOnly() {
 			mode = "ro"
+		}
+		// The worker skips a share whose host directory is gone; say so.
+		if info, err := os.Stat(share.GetPath()); err != nil || !info.IsDir() {
+			mode += ", missing"
 		}
 		parts = append(parts, share.GetPath()+" ("+mode+")")
 	}

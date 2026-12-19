@@ -1,6 +1,6 @@
 # Per-path and read-only host shares
 
-Status: proposed (design only, nothing implemented).
+Status: in progress (phases 1 and 2 implemented).
 
 ## Why
 
@@ -88,11 +88,15 @@ machctl vm import RAW_DISK NAME [--share-users | --share PATH[:ro]]...
 
 ### Worker
 
-- Arguments: `--share PATH[:ro]`, repeatable (`--share-users` stays accepted
-  as an alias, for workers started by an older controller during an upgrade).
+- Arguments: `--share ro:PATH` or `--share rw:PATH`, repeatable. The mode
+  comes first so any path, including one ending in `:ro`, round-trips.
+  `--share-users` stays accepted as an alias, for workers started by an older
+  controller during an upgrade.
 - One VirtioFS device per share, each a `VZSingleDirectoryShare` of a
   `VZSharedDirectory` created with `readOnly:` set from the share. **The host
-  enforces read-only**: the guest cannot remount a read-only device writable.
+  enforces read-only**: verified live, creating a file fails with `EPERM` and
+  appending with `EACCES`; a guest `mount -o remount,rw` succeeds as a guest
+  flag, but writes still fail afterwards.
 - Tags: the writable `/Users` share keeps tag `mach_share`, so existing guests
   (old seeds, old NixOS modules) keep mounting it. Other shares use
   `mach_share_1`…`mach_share_8` in the order given.
@@ -128,9 +132,10 @@ machctl vm import RAW_DISK NAME [--share-users | --share PATH[:ro]]...
 - **New VM, old Mach** (downgrade): only `/Users`-exactly VMs keep their share
   (via the marker). Other VMs boot without shares, because the old controller
   ignores `mach-shares.json`. Documented in the release notes.
-- **Host path deleted or renamed** after create: the worker fails to create
-  that `VZSharedDirectory`. Proposed: skip that share with a warning on the
-  console and in `vm inspect`, instead of refusing to boot.
+- **Host path deleted or renamed** after create: the worker skips that share
+  with a warning in its run log, the VM boots without it, and `vm inspect`
+  marks it `missing`. Tags are assigned over the full recorded list, so the
+  other shares keep their tags.
 - **UID mapping:** files on any share appear as they do on `/Users` today. This
   change does not alter ownership mapping.
 - **Contracts reference:** the `/Users` sentence becomes "VirtioFS host shares
@@ -145,8 +150,8 @@ machctl vm import RAW_DISK NAME [--share-users | --share PATH[:ro]]...
 - **CLI:** `just test-cli` for the new flags, errors and exit codes; completion
   and `machctl help` (`just agent-check` checks the shipped skill against it).
 - **Live** (`$validate-mach-go-live`, private `MACH_HOME`), as a new e2e test:
-  - a read-only share: reading works, writing fails with `EROFS`, and
-    `mount -o remount,rw` fails;
+  - a read-only share: reading works, writing fails (`EPERM`/`EACCES`), and
+    still fails after `mount -o remount,rw`;
   - a writable share works;
   - an unshared host path is absent;
   - shares survive restart, clone and export/import;
