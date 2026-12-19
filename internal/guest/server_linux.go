@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -74,11 +75,20 @@ func requireDeadline(ctx context.Context, request any, _ *grpc.UnaryServerInfo, 
 }
 
 func (a *Agent) Health(ctx context.Context, _ *api.HealthRequest) (*api.HealthResponse, error) {
-	addresses, err := net.InterfaceAddrs()
+	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "enumerate guest network addresses: %v", err)
 	}
-	result := globalIPv4Addresses(addresses)
+	byInterface := make(map[string][]net.Addr, len(interfaces))
+	for _, link := range interfaces {
+		if addresses, err := link.Addrs(); err == nil {
+			byInterface[link.Name] = addresses
+		}
+	}
+	result := globalIPv4Addresses(nicAddresses(byInterface, func(name string) bool {
+		_, err := os.Stat("/sys/class/net/" + name + "/device")
+		return err == nil
+	}))
 	if connection, err := (&net.Dialer{}).DialContext(ctx, "udp4", "192.0.2.1:9"); err == nil {
 		if local, ok := connection.LocalAddr().(*net.UDPAddr); ok {
 			result = prioritizeAddress(result, local.IP.String())

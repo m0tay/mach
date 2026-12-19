@@ -36,3 +36,26 @@ func prioritizeAddress(addresses []string, preferred string) []string {
 	result[0] = preferred
 	return result
 }
+
+// nicAddresses keeps the addresses of interfaces backed by a device: the
+// VM's own NICs. Bridges and virtual links (docker0, br-*, cni0, veth*,
+// tailscale0) have no device, and their addresses are not the VM's host
+// address. While a NIC exists but has no address yet (DHCP, or a networkd
+// restart) it reports nothing, so the controller retries instead of keeping
+// a bridge address. Only a guest without any device-backed interface (no
+// sysfs) falls back to every address.
+func nicAddresses(byInterface map[string][]net.Addr, hasDevice func(string) bool) []net.Addr {
+	var nic, all []net.Addr
+	hasNIC := false
+	for name, addresses := range byInterface {
+		all = append(all, addresses...)
+		if hasDevice(name) {
+			hasNIC = true
+			nic = append(nic, addresses...)
+		}
+	}
+	if hasNIC {
+		return nic
+	}
+	return all
+}
