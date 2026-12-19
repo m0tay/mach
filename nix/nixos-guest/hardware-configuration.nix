@@ -44,6 +44,7 @@ let
     printf '%s\n' "$machine_id" > "$temporary"
     ${pkgs.coreutils}/bin/chmod 0600 "$temporary"
     ${pkgs.coreutils}/bin/mv -f "$temporary" "$marker"
+    ${lib.optionalString cfg.shareUsers mountShares}
     ${pkgs.coreutils}/bin/mkdir -p -m 0700 /run/mach
     ${pkgs.coreutils}/bin/install -m 0755 "$mountpoint/mach-agent" /run/mach/mach-agent
     if ! ${pkgs.coreutils}/bin/timeout --kill-after=1s 5s ${pkgs.util-linux}/bin/umount "$mountpoint"; then
@@ -51,6 +52,23 @@ let
       exit 1
     fi
     exec /run/mach/mach-agent --machine-id "$machine_id" --user "${cfg.user}"
+  '';
+  # Host shares, best effort: the host lists them on cidata as "TAG MODE
+  # PATH" lines. A share the host could not attach is logged and skipped so it
+  # never keeps the agent down.
+  mountShares = ''
+    if [ -f "$mountpoint/mach-shares" ]; then
+      while IFS=' ' read -r tag mode path; do
+        case $mode in ro | rw) ;; *) continue ;; esac
+        case $path in /*) ;; *) continue ;; esac
+        ${pkgs.util-linux}/bin/mountpoint -q "$path" 2>/dev/null && continue
+        if ${pkgs.coreutils}/bin/mkdir -p "$path" 2>/dev/null &&
+          ${pkgs.coreutils}/bin/timeout --kill-after=1s 5s ${pkgs.util-linux}/bin/mount -t virtiofs -o "$mode" "$tag" "$path" 2>/dev/null; then
+          continue
+        fi
+        echo "Mach host share $path is not available" >&2
+      done < "$mountpoint/mach-shares"
+    fi
   '';
   mountUsers = pkgs.writeShellScript "mach-mount-users" ''
     ${pkgs.util-linux}/bin/mountpoint -q /Users && exit 0
@@ -97,7 +115,7 @@ in
     shareUsers = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Mount the host /Users share when it is present.";
+      description = "Mount the host shares this VM was created with (/Users with --share-users, and each --share).";
     };
 
     rosetta = lib.mkOption {

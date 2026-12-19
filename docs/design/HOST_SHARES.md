@@ -1,6 +1,6 @@
 # Per-path and read-only host shares
 
-Status: in progress (phases 1 and 2 implemented).
+Status: in progress (phases 1–3 implemented).
 
 ## Why
 
@@ -103,21 +103,34 @@ machctl vm import RAW_DISK NAME [--share-users | --share PATH[:ro]]...
 
 ### Guest
 
-- The seed gains a share table, `mach-shares` on the cidata volume:
-  one line per share, `TAG PATH ro|rw`.
-- **cloud-init distros:** `agentUserData` writes one `.mount` unit per share
-  (`What=TAG`, `Type=virtiofs`, `Options=ro` or `rw`, `Where=PATH`), and
-  `mach-agent.service` gets `RequiresMountsFor=` each path. The `/Users`-only
-  case renders exactly today's `Users.mount`.
-- **NixOS:** the guest module's mount step reads the table from cidata (the
-  agent launcher already mounts cidata) and mounts each share, so the NixOS
-  configuration does not have to repeat the host's choice.
-  `services.mach-guest.shareUsers` stays as the switch for mounting shares at
-  all. The existing `mountUsers` script generalizes to "mount every row of the
-  table" with the same best-effort timeout; without a table it keeps today's
-  behavior (try `mach_share` at `/Users`), so old seeds still work.
-- A share the guest cannot mount is logged and skipped. It does not block the
-  agent, which matches today's best-effort `/Users` mount.
+- The seed gains a share table, `mach-shares` on the cidata volume: one line
+  per share, `TAG MODE PATH` (`MODE` is `ro` or `rw`; the path comes last so
+  it may contain spaces). Paths with control characters or trailing
+  whitespace are rejected at create time.
+- **Both launchers** (the cloud-init `mach-agent-launch` and the NixOS
+  module's launcher) already mount cidata to read the machine ID. Before
+  unmounting it they mount each row: `mount -t virtiofs -o MODE TAG PATH`
+  with a 5 s timeout, skipping a path that is already a mount point. A share
+  that fails is logged (`Mach host share PATH is not available`) and skipped;
+  it never keeps the agent down. The guest `ro` option makes writes fail with
+  `EROFS`; the host's read-only flag is what actually enforces it.
+- The existing `/Users` paths stay as they are: cloud-init distros keep
+  `Users.mount` for writable `/Users`, and NixOS keeps its `mountUsers`
+  pre-start script, so old guests and the current NixOS image are unchanged.
+  The table's `/Users` row is then already a mount point and skipped.
+- **NixOS:** `services.mach-guest.shareUsers` stays the switch for mounting
+  shares at all. Existing NixOS VMs keep the module in their own
+  `/etc/nixos/hardware-configuration.nix`, so they mount new-style shares only
+  after updating that file. Shares cannot be added to an existing VM anyway,
+  so this matters only for new VMs, which need a NixOS image rebuilt with the
+  new module.
+- cloud-init writes the launcher once per instance, so existing cloud-init VMs
+  keep their launcher. Again only new VMs (and clones, which get a new
+  instance) can have new-style shares.
+- **Reserved paths.** The guest path equals the host path, so a share on or
+  under a Linux system directory (`/bin /boot /dev /etc /home /lib /lib64 /nix
+  /proc /root /run /sbin /srv /sys /tmp /usr /var`) is rejected: it would hide
+  the guest's own directory. macOS `/tmp` is reachable as `/private/tmp`.
 
 ### Unchanged
 
@@ -145,8 +158,8 @@ machctl vm import RAW_DISK NAME [--share-users | --share PATH[:ro]]...
 ## Validation (per AGENTS.md tiers)
 
 - **Unit:** flag parsing and validation; `mach-shares.json` read/write and
-  marker fallback; seed rendering (mount units, share table, the `/Users`-only
-  case byte-identical to today); worker argument rendering.
+  marker fallback; seed rendering (share table, `Users.mount` kept for
+  writable `/Users`); reserved paths; worker argument rendering.
 - **CLI:** `just test-cli` for the new flags, errors and exit codes; completion
   and `machctl help` (`just agent-check` checks the shipped skill against it).
 - **Live** (`$validate-mach-go-live`, private `MACH_HOME`), as a new e2e test:

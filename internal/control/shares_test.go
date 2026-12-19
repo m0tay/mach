@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -168,5 +169,49 @@ func TestHostShareArgs(t *testing.T) {
 	args, err := hostShareArgs(directory)
 	if want := []string{"--share", "rw:/Users/me/src", "--share", "ro:/opt/data"}; err != nil || !slices.Equal(args, want) {
 		t.Fatalf("args = %v, %v; want %v", args, err, want)
+	}
+}
+
+func TestShareTableAndReservedPaths(t *testing.T) {
+	got := string(shareTable([]HostShare{{Path: "/Users/me/my src", ReadOnly: true}, {Path: "/Users"}}))
+	if want := "mach_share_1 ro /Users/me/my src\nmach_share rw /Users\n"; got != want {
+		t.Fatalf("table = %q, want %q", got, want)
+	}
+	for _, path := range []string{"/etc", "/nix/store", "/tmp", "/home/me", "/usr/local", "/a\nb", "/a\tb", "/trailing "} {
+		if err := checkHostShares([]HostShare{{Path: path}}); err == nil {
+			t.Errorf("share %q accepted", path)
+		}
+	}
+	for _, path := range []string{"/Users/me/etc", "/opt/src", "/Volumes/data", "/private/tmp/x", "/nixos"} {
+		if err := checkHostShares([]HostShare{{Path: path}}); err != nil {
+			t.Errorf("share %q rejected: %v", path, err)
+		}
+	}
+}
+
+func TestSeedCarriesShareTable(t *testing.T) {
+	previous := seedImageBuilder
+	t.Cleanup(func() { seedImageBuilder = previous })
+	var table []byte
+	var tableErr error
+	seedImageBuilder = func(_ context.Context, seed, source string) error {
+		table, tableErr = os.ReadFile(filepath.Join(source, shareTableFile))
+		return os.WriteFile(seed, make([]byte, 512), 0o600)
+	}
+	directory := t.TempDir()
+	if err := createAgentSeed(t.Context(), directory, "id", "name", []byte("agent"), []HostShare{{Path: "/opt/src", ReadOnly: true}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if tableErr != nil || string(table) != "mach_share_1 ro /opt/src\n" {
+		t.Fatalf("seed table = %q, %v", table, tableErr)
+	}
+	if err := createAgentSeed(t.Context(), t.TempDir(), "id", "name", []byte("agent"), nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !os.IsNotExist(tableErr) {
+		t.Fatalf("unshared seed has a share table: %q, %v", table, tableErr)
+	}
+	if !strings.Contains(launchGuestAgent, `"$mountpoint/mach-shares"`) {
+		t.Fatal("cloud-init launcher does not mount the share table")
 	}
 }

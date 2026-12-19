@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	api "github.com/m0tay/mach/internal/gen/mach/control/v1alpha1"
 	"github.com/m0tay/mach/internal/worker"
@@ -86,6 +87,14 @@ func checkHostShares(shares []HostShare) error {
 		if share.Path == "" || !filepath.IsAbs(share.Path) || filepath.Clean(share.Path) != share.Path || share.Path == "/" {
 			return fmt.Errorf("share path %q must be an absolute, clean path other than /", share.Path)
 		}
+		if strings.IndexFunc(share.Path, unicode.IsControl) >= 0 || strings.TrimRightFunc(share.Path, unicode.IsSpace) != share.Path {
+			return fmt.Errorf("share path %q must not contain control characters or end in whitespace", share.Path)
+		}
+		for _, reserved := range guestSystemPaths {
+			if share.Path == reserved || nestedPath(reserved, share.Path) {
+				return fmt.Errorf("share %s would hide the guest's %s; share a directory outside it", share.Path, reserved)
+			}
+		}
 		for _, other := range shares[:i] {
 			switch {
 			case other.Path == share.Path:
@@ -97,6 +106,10 @@ func checkHostShares(shares []HostShare) error {
 	}
 	return nil
 }
+
+// guestSystemPaths are Linux directories a share must not cover: the guest
+// path equals the host path, so a share there would hide the guest's own.
+var guestSystemPaths = []string{"/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/nix", "/proc", "/root", "/run", "/sbin", "/srv", "/sys", "/tmp", "/usr", "/var"}
 
 func nestedPath(parent, child string) bool {
 	return strings.HasPrefix(child, parent+"/")
@@ -169,4 +182,21 @@ func hostShareArgs(directory string) ([]string, error) {
 		args = append(args, "--share", worker.ShareArg(share))
 	}
 	return args, nil
+}
+
+// shareTableFile is the cidata file listing the shares the guest mounts.
+const shareTableFile = "mach-shares"
+
+// shareTable renders the guest's share table, one "TAG MODE PATH" line per
+// share; the path comes last so it may contain spaces.
+func shareTable(shares []HostShare) []byte {
+	var table strings.Builder
+	for i, tag := range worker.ShareTags(shares) {
+		mode := "rw"
+		if shares[i].ReadOnly {
+			mode = "ro"
+		}
+		fmt.Fprintf(&table, "%s %s %s\n", tag, mode, shares[i].Path)
+	}
+	return []byte(table.String())
 }
