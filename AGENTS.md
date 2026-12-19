@@ -34,6 +34,7 @@ Use the root `justfile`; its language-neutral recipe names are the stable human 
 | --- | --- |
 | List commands | `just` |
 | Build signed debug binaries into `.build/` | `just build` |
+| Run the dev build beside the installed Mach | `just dev-controller`, then `just dev ARGS` / `just dev-mach ARGS` |
 | Format | `just fmt` |
 | Metadata, lint and type checks | `just check` |
 | Unit and example tests | `just test` |
@@ -54,6 +55,10 @@ Use the root `justfile`; its language-neutral recipe names are the stable human 
 | Clone-mode Claude sandbox | `just agent-claude` |
 
 `just install` never touches launchd or `~/.mach`; an earlier `mach` on `PATH` still wins. It warns if a nix-darwin `mach` is already on `PATH`.
+
+## Developing beside the installed Mach
+
+`just dev-controller` builds and runs `.build/machd` in the foreground with private state (`~/.mach-dev`, override with `MACH_DEV_HOME`), private DNS and proxy addresses, a private `HOME`/`DOCKER_CONFIG`/`KUBECONFIG`, and no root network helper, the same isolation as the e2e harness. `just dev ARGS` and `just dev-mach ARGS` talk only to it. The installed Mach, its launchd controller, its VMs and the user's `mach` Docker context are never touched, so a broken dev build cannot take down the machine the developer works in. `scripts/dev.sh` refuses `~/.mach` as the dev root.
 
 ## Validation tiers
 
