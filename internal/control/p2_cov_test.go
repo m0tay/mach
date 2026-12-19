@@ -336,7 +336,7 @@ func TestP2ImportValidationAndRollback(t *testing.T) {
 	importCopyDisk = oldCopy
 	oldSeed := createMachineImportSeed
 	t.Cleanup(func() { createMachineImportSeed = oldSeed })
-	createMachineImportSeed = func(_ context.Context, directory, id, _ string, _ []byte, _ bool, _ string) error {
+	createMachineImportSeed = func(_ context.Context, directory, id, _ string, _ []byte, _ []HostShare, _ string) error {
 		return os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(id), 0o600)
 	}
 	imported, err := s.ImportMachine(t.Context(), &api.ImportMachineRequest{Name: "restored", Source: source})
@@ -350,7 +350,7 @@ func TestP2SeedFailureAndNetworkVariants(t *testing.T) {
 	oldBuilder := seedImageBuilder
 	t.Cleanup(func() { seedImageBuilder = oldBuilder })
 	seedImageBuilder = func(context.Context, string, string) error { return errors.New("hdiutil failed") }
-	if err := createAgentSeed(t.Context(), directory, "id", "name", []byte("agent"), false, ""); err == nil {
+	if err := createAgentSeed(t.Context(), directory, "id", "name", []byte("agent"), nil, ""); err == nil {
 		t.Fatal("seed builder failure was ignored")
 	}
 	if _, err := seedFile(t.Context(), filepath.Join(directory, "missing.iso"), "meta-data"); err == nil {
@@ -362,7 +362,7 @@ func TestP2SeedFailureAndNetworkVariants(t *testing.T) {
 			seedImageBuilder = func(_ context.Context, seed, _ string) error {
 				return os.WriteFile(seed, make([]byte, 512), 0o600)
 			}
-			if err := createAgentSeed(t.Context(), dir, "id", "name", []byte("agent"), share, ""); err != nil {
+			if err := createAgentSeed(t.Context(), dir, "id", "name", []byte("agent"), usersShares(share), ""); err != nil {
 				t.Fatal(err)
 			}
 			_, err := os.Stat(filepath.Join(dir, hostShareMarker))

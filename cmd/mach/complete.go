@@ -79,7 +79,7 @@ var completionFlagDescriptions = map[string]string{
 	"--name": "VM name", "--network": "named network", "--cpus": "virtual CPUs", "--memory": "memory in MiB", "--disk": "disk size in GiB",
 	"--image": "local image file or HTTPS URL", "--image-sha256": "HTTPS image checksum", "--isolated": "no share or stable NAT MAC", "--no-wait": "return before the VM is ready", "--force": "even if running or changed", "--system": "include system VMs",
 	"--json": "JSON output", "--follow": "keep streaming", "--console": "guest console log", "--previous": "previous boot",
-	"--lines": "line count", "--rollback": "undo the last migration", "--share-users": "share host /Users", "--package": "package file",
+	"--lines": "line count", "--rollback": "undo the last migration", "--share-users": "share host /Users", "--share": "share a host directory (PATH or PATH:ro)", "--package": "package file",
 	"--file": "log file to read", "--level": "minimum log level", "--request": "request ID", "--since": "only recent logs",
 	"--verify-only": "only verify the service", "--help": "show help",
 }

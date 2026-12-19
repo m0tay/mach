@@ -165,8 +165,8 @@ func TestExportImportMachineDiskRoundTrip(t *testing.T) {
 	}
 
 	previousSeed := createMachineImportSeed
-	createMachineImportSeed = func(_ context.Context, directory, id, _ string, _ []byte, shareUsers bool, _ string) error {
-		if shareUsers {
+	createMachineImportSeed = func(_ context.Context, directory, id, _ string, _ []byte, shares []HostShare, _ string) error {
+		if len(shares) > 0 {
 			t.Fatal("isolated export unexpectedly enabled host sharing")
 		}
 		return os.WriteFile(filepath.Join(directory, managedDiskMarker), []byte(id), 0o600)

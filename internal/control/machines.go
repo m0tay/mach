@@ -56,12 +56,21 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
-	if req.GetDistro() == "" || state.Config.ShareUsers && !req.GetShareUsers() && !req.GetIsolated() {
+	if req.GetDistro() == "" || state.Config.ShareUsers && !req.GetShareUsers() && !req.GetIsolated() && len(req.GetShares()) == 0 {
 		// Settings fill what the caller left unsaid: the default distro, and
-		// share_users unless this VM is explicitly isolated.
+		// share_users unless this VM is isolated or names its own shares.
 		req = proto.Clone(req).(*api.CreateMachineRequest)
 		req.Distro = cmp.Or(req.GetDistro(), state.Config.DefaultDistro, distro.Default)
-		req.ShareUsers = req.GetShareUsers() || state.Config.ShareUsers && !req.GetIsolated()
+		req.ShareUsers = req.GetShareUsers() || state.Config.ShareUsers && !req.GetIsolated() && len(req.GetShares()) == 0
+	}
+	if req.GetIsolated() && len(req.GetShares()) > 0 {
+		return nil, status.Error(codes.InvalidArgument, "an isolated VM cannot have host shares")
+	}
+	var shares []HostShare
+	if !req.GetIsolated() {
+		if shares, err = requestedHostShares(req.GetShareUsers(), req.GetShares()); err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
 	}
 	cpus, memory, diskGiB := machineResources(req, state.Config)
 	if diskGiB > math.MaxInt64>>30 {
@@ -245,10 +254,10 @@ func (s *server) createManagedMachine(ctx context.Context, req *api.CreateMachin
 			if markerErr != nil {
 				seedErr = markerErr
 			} else {
-				seedErr = createNamedAgentSeed(ctx, directory, id, name, agent, req.GetShareUsers(), marker.MAC, marker.Address, selectedNetwork)
+				seedErr = createNamedAgentSeed(ctx, directory, id, name, agent, shares, marker.MAC, marker.Address, selectedNetwork)
 			}
 		} else {
-			seedErr = createMachineSeed(ctx, directory, id, name, agent, req.GetShareUsers() && !req.GetIsolated(), mac)
+			seedErr = createMachineSeed(ctx, directory, id, name, agent, shares, mac)
 		}
 		if seedErr != nil {
 			return nil, status.Error(codes.Internal, seedErr.Error())
@@ -380,15 +389,9 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 	if err != nil || !diskInfo.Mode().IsRegular() || diskInfo.Size() == 0 || diskInfo.Size()%512 != 0 {
 		return nil, status.Error(codes.FailedPrecondition, "source disk must be a nonempty aligned regular file")
 	}
-	shareUsers := false
-	shareInfo, err := os.Lstat(filepath.Join(sourceDirectory, hostShareMarker))
-	if err == nil {
-		if !shareInfo.Mode().IsRegular() || source.Config.Isolated {
-			return nil, status.Error(codes.FailedPrecondition, "source host-sharing marker is inconsistent")
-		}
-		shareUsers = true
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, status.Error(codes.FailedPrecondition, "cannot inspect source host-sharing marker")
+	shares, err := ReadHostShares(sourceDirectory)
+	if err != nil || len(shares) > 0 && source.Config.Isolated {
+		return nil, status.Error(codes.FailedPrecondition, "source host-sharing state is inconsistent")
 	}
 	sourceNetwork, err := networkMarkerForMachine(sourceDirectory)
 	if err != nil {
@@ -480,10 +483,10 @@ func (s *server) CloneMachine(ctx context.Context, req *api.CloneMachineRequest)
 		if markerErr != nil {
 			seedErr = markerErr
 		} else {
-			seedErr = createNamedAgentSeed(ctx, staging, id, name, agent, shareUsers, marker.MAC, marker.Address, selectedNetwork)
+			seedErr = createNamedAgentSeed(ctx, staging, id, name, agent, shares, marker.MAC, marker.Address, selectedNetwork)
 		}
 	} else {
-		seedErr = createMachineSeed(ctx, staging, id, name, agent, shareUsers, networkMAC)
+		seedErr = createMachineSeed(ctx, staging, id, name, agent, shares, networkMAC)
 	}
 	if seedErr != nil {
 		return nil, status.Error(codes.Internal, seedErr.Error())

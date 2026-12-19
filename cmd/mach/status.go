@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -92,15 +91,13 @@ func warnMachineProblems(ctx context.Context, errOut io.Writer, conn *grpc.Clien
 }
 
 func printMachine(out io.Writer, root string, m *api.Machine) error {
-	var path, share, created string
+	var path, created string
 	if state, err := legacy.Load(root); err == nil {
 		for _, descriptor := range state.Machines {
 			if descriptor.ID != m.GetId() {
 				continue
 			}
 			path = descriptor.Directory
-			_, markerErr := os.Lstat(filepath.Join(descriptor.Directory, "mach-share-users"))
-			share = yesNo(markerErr == nil)
 			if !descriptor.CreatedAt.IsZero() {
 				created = descriptor.CreatedAt.UTC().Format("2006-01-02 15:04 UTC")
 			}
@@ -124,7 +121,7 @@ func printMachine(out io.Writer, root string, m *api.Machine) error {
 		field{"mac", mac},
 		field{"pid", pidText(m.GetPid())},
 		field{"path", path},
-		field{"share users", share},
+		field{"shares", sharesText(m.GetShares())},
 		field{"created", created},
 		field{"default", yesNo(m.GetDefaultMachine())},
 		field{"isolated", yesNo(m.GetIsolated())},
@@ -139,6 +136,22 @@ func printMachine(out io.Writer, root string, m *api.Machine) error {
 		)
 	}
 	return block(out, fields...)
+}
+
+// sharesText renders shares as "/Users (rw), /opt/src (ro)", or "none".
+func sharesText(shares []*api.HostShare) string {
+	if len(shares) == 0 {
+		return "none"
+	}
+	parts := make([]string, 0, len(shares))
+	for _, share := range shares {
+		mode := "rw"
+		if share.GetReadOnly() {
+			mode = "ro"
+		}
+		parts = append(parts, share.GetPath()+" ("+mode+")")
+	}
+	return strings.Join(parts, ", ")
 }
 
 func pidText(pid uint32) string {

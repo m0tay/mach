@@ -256,7 +256,7 @@ func TestK1StatusEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := printMachine(&out, root, &api.Machine{Id: "dev-id", Name: "dev", State: "running"}); err != nil || !strings.Contains(out.String(), "share users") || !strings.Contains(out.String(), "2026-12-07") {
+	if err := printMachine(&out, root, &api.Machine{Id: "dev-id", Name: "dev", State: "running"}); err != nil || !strings.Contains(out.String(), "shares") || !strings.Contains(out.String(), "2026-12-07") {
 		t.Fatalf("machine detail: %v %q", err, out.String())
 	}
 	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("k8s:\n  port: 12345\n"), 0o600); err != nil {

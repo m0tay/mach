@@ -83,7 +83,7 @@ func startContractController(t *testing.T) {
 
 func TestJSONContractFields(t *testing.T) {
 	startContractController(t)
-	machineFields := []string{"architecture", "cpus", "default_machine", "disk_gib", "distro", "id", "ip_address", "isolated", "memory_mib", "name", "network", "pid", "problem", "state", "system"}
+	machineFields := []string{"architecture", "cpus", "default_machine", "disk_gib", "distro", "id", "ip_address", "isolated", "memory_mib", "name", "network", "pid", "problem", "shares", "state", "system"}
 	engineFields := []string{"clusters", "compatible", "diagnostic", "kind", "name", "primary", "state", "version"}
 	for _, test := range []struct {
 		args   string

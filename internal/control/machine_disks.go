@@ -177,6 +177,10 @@ func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineReques
 	if !machineName.MatchString(name) || isProtectedName(name) {
 		return nil, status.Error(codes.InvalidArgument, "machine name must contain only lowercase letters, digits, and internal hyphens")
 	}
+	shares, err := requestedHostShares(req.GetShareUsers(), req.GetShares())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
 	state, err := legacy.Load(s.root)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
@@ -294,19 +298,19 @@ func (s *server) ImportMachine(ctx context.Context, req *api.ImportMachineReques
 		}
 	}
 	mac := ""
-	if req.GetShareUsers() {
+	if len(shares) > 0 {
 		mac, err = worker.GuestNATMAC(id)
 		if err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 	}
-	if err := createMachineImportSeed(ctx, staging, id, name, agent, req.GetShareUsers(), mac); err != nil {
+	if err := createMachineImportSeed(ctx, staging, id, name, agent, shares, mac); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	lifecycleStep(ctx, "import", "seed build", time.Now(), "directory", staging)
 	imported := legacy.Machine{ID: id, Directory: target, CreatedAt: time.Now().UTC(), State: legacy.RecordedState{Name: "stopped"},
 		Config: legacy.MachineConfig{Name: name, Distro: strings.ToLower(metadata.Distro), Architecture: "aarch64", CPUs: metadata.CPUs,
-			MemoryMiB: metadata.MemoryMiB, DiskGiB: metadata.DiskGiB, Isolated: !req.GetShareUsers()}, IPAddress: netip.Addr{}}
+			MemoryMiB: metadata.MemoryMiB, DiskGiB: metadata.DiskGiB, Isolated: len(shares) == 0}, IPAddress: netip.Addr{}}
 	encoded, err := yaml.Marshal(imported)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

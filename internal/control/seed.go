@@ -353,19 +353,17 @@ ethernets:
 `, networkMAC, address, network.Gateway.String(), network.Gateway.String())
 }
 
-func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkMAC string) error {
-	return createAgentSeedWithConfig(ctx, directory, id, name, agent, shareUsers, agentNetworkConfig(networkMAC))
+func createAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shares []HostShare, networkMAC string) error {
+	return createAgentSeedWithConfig(ctx, directory, id, name, agent, shares, agentNetworkConfig(networkMAC))
 }
 
-func createAgentSeedWithConfig(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkConfig string) error {
+func createAgentSeedWithConfig(ctx context.Context, directory, id, name string, agent []byte, shares []HostShare, networkConfig string) error {
 	started := time.Now()
-	if err := writeAgentSeed(ctx, directory, id, name, agent, shareUsers, networkConfig); err != nil {
+	if err := writeAgentSeed(ctx, directory, id, name, agent, sharesWritableUsers(shares), networkConfig); err != nil {
 		return err
 	}
-	if shareUsers {
-		if err := os.WriteFile(filepath.Join(directory, hostShareMarker), nil, 0o600); err != nil {
-			return err
-		}
+	if err := writeHostShares(directory, shares); err != nil {
+		return err
 	}
 	if err := os.WriteFile(filepath.Join(directory, seedStampFile), []byte(seedStamp(agent)), 0o600); err != nil {
 		return err
@@ -377,8 +375,8 @@ func createAgentSeedWithConfig(ctx context.Context, directory, id, name string, 
 	return err
 }
 
-func createNamedAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shareUsers bool, networkMAC, address string, network networkhelper.Network) error {
-	return createAgentSeedWithConfig(ctx, directory, id, name, agent, shareUsers, agentNamedNetworkConfig(networkMAC, &network, address))
+func createNamedAgentSeed(ctx context.Context, directory, id, name string, agent []byte, shares []HostShare, networkMAC, address string, network networkhelper.Network) error {
+	return createAgentSeedWithConfig(ctx, directory, id, name, agent, shares, agentNamedNetworkConfig(networkMAC, &network, address))
 }
 
 // seedStamp identifies the seed format and bundled agent a seed was built from.
@@ -469,12 +467,11 @@ func refreshManagedAgentSeed(ctx context.Context, directory, id, name string, ag
 		}
 		networkConfig = []byte(agentNamedNetworkConfig(marker.MAC, network, marker.Address))
 	}
-	shareUsers := false
-	if info, err := os.Lstat(filepath.Join(directory, hostShareMarker)); err == nil {
-		shareUsers = info.Mode().IsRegular()
-	} else if !errors.Is(err, os.ErrNotExist) {
+	shares, err := ReadHostShares(directory)
+	if err != nil {
 		return false, err
 	}
+	shareUsers := sharesWritableUsers(shares)
 	staging, err := os.MkdirTemp(directory, ".seed-refresh-")
 	if err != nil {
 		return false, err

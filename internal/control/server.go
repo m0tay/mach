@@ -359,6 +359,11 @@ func (s *server) snapshot(config legacy.Config, m legacy.Machine) *api.Machine {
 		State: state, IpAddress: ipAddress,
 	}
 	machine.Network = networkAttachmentForMachine(s, m, ipAddress)
+	if shares, err := ReadHostShares(m.Directory); err == nil {
+		for _, share := range shares {
+			machine.Shares = append(machine.Shares, &api.HostShare{Path: share.Path, ReadOnly: share.ReadOnly})
+		}
+	}
 	return machine
 }
 

@@ -135,7 +135,7 @@ are JSON strings because they are 64-bit protobuf integers. `vm logs` and
 
 | Object | Fields |
 | --- | --- |
-| `machine` | `id`, `name`, `distro`, `architecture`, `state`, `ip_address` (`string`); `cpus`, `pid` (`number`); `memory_mib`, `disk_gib` (`string`); `isolated`, `system`, `default_machine` (`boolean`); `network` (`network_attachment`, when attached); `problem` (`string`, set when `state` is `broken`) |
+| `machine` | `id`, `name`, `distro`, `architecture`, `state`, `ip_address` (`string`); `cpus`, `pid` (`number`); `memory_mib`, `disk_gib` (`string`); `isolated`, `system`, `default_machine` (`boolean`); `network` (`network_attachment`, when attached); `problem` (`string`, set when `state` is `broken`); `shares` (array of `{path: string, read_only: boolean}`, empty when the VM has none) |
 | `network_attachment` | `name`, `identity`, `mac_address`, `address`, `state` (`string`) |
 | `helper` | `available` (`boolean`); `socket`, `version`, `generation`, `message` (`string`) |
 | `network_definition` | `name`, `identity`, `mode`, `cidr`, `gateway`, `dhcp_start`, `dhcp_end`, `pool_start`, `pool_end`, `bridge_interface` (`string`); `mtu` (`number`); `healthy` (`boolean`); `machines` (`array<machine>`) |
