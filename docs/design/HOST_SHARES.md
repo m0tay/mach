@@ -33,8 +33,12 @@ with read-only enforced by the host.
 - **Guest, cloud-init distros:** the seed writes `/etc/systemd/system/Users.mount`
   and makes `mach-agent.service` `RequiresMountsFor=/Users`
   (`agentUserData` in `seed.go`).
-- **Guest, NixOS:** `services.mach-guest.shareUsers` mounts tag `mach_share` at
-  `/Users` (`nix/guest-module.nix` / `nix/nixos-guest/hardware-configuration.nix`).
+- **Guest, NixOS:** `services.mach-guest.shareUsers` makes the agent unit run a
+  best-effort `ExecStartPre=-` script (`mountUsers` in
+  `nix/nixos-guest/hardware-configuration.nix`, imported by
+  `nix/guest-module.nix`) that mounts tag `mach_share` at `/Users` with a 5 s
+  timeout and does nothing when the share is absent. There is no
+  `fileSystems."/Users"` entry, so a VM without the share has no failed units.
 - **Infrastructure:** `mach-system` (Docker/K3s) is created with
   `ShareUsers: true` so bind mounts of host paths work
   (`internal/control/engine_provision_flow.go`).
@@ -105,8 +109,9 @@ machctl vm import RAW_DISK NAME [--share-users | --share PATH[:ro]]...
   agent launcher already mounts cidata) and mounts each share, so the NixOS
   configuration does not have to repeat the host's choice.
   `services.mach-guest.shareUsers` stays as the switch for mounting shares at
-  all. The fixed `fileSystems."/Users"` entry becomes conditional on the table
-  listing `/Users`.
+  all. The existing `mountUsers` script generalizes to "mount every row of the
+  table" with the same best-effort timeout; without a table it keeps today's
+  behavior (try `mach_share` at `/Users`), so old seeds still work.
 - A share the guest cannot mount is logged and skipped. It does not block the
   agent, which matches today's best-effort `/Users` mount.
 
